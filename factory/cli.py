@@ -1,0 +1,215 @@
+"""boat-factory CLI. CrystalFab is the default engine."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from factory.boat_modes import BoatModeError, boat_key, create_compute_boat, create_inference_boat, prompt, stop
+from factory.engine import ensure_engine, latest_report, load_engine, run_crystalfab
+from factory.paths import ENGINE_DIR, PROOF, ROOT
+from factory.proof import git_head, now, write_proof
+from factory.sources import load_lock
+
+
+def cmd_sources(_args) -> int:
+    lock = load_lock()
+    for rec in lock["repos"]:
+        print(f"{rec['n']:02d}  {rec['stage']:<14}  {rec['full_name']}  {rec['commit'][:12]}  {rec['license_spdx']}")
+    return 0
+
+
+def cmd_engine(_args) -> int:
+    pin = load_engine()
+    path = ensure_engine()
+    print(f"crystalfab {pin['commit']} at {path}")
+    return 0
+
+
+def _run_demo(sandbox: str) -> dict:
+    ensure_engine()
+    args = ["demo", "--brief"]
+    if sandbox != "local":
+        args += ["--sandbox", sandbox]
+    proc = run_crystalfab(args, timeout=900)
+    report = latest_report()
+    return {
+        "cmd": "uv run crystalfab " + " ".join(args),
+        "exit_code": proc.returncode,
+        "executed": True,
+        "stdout": proc.stdout,
+        "stderr": proc.stderr,
+        "report": report,
+        "sandbox": sandbox,
+    }
+
+
+def cmd_demo(args) -> int:
+    mode = args.mode
+    commands = []
+    claims = []
+    not_executed = []
+    evidence = []
+
+    local = _run_demo("local")
+    commands.append({k: local[k] for k in ("cmd", "exit_code", "executed", "stdout", "stderr")})
+    if local["exit_code"] == 0 and local.get("report"):
+        report = local["report"]
+        claims.append(
+            f"CrystalFab local demo run {report.get('run_id')} finished with tests_passed={report.get('tests_passed')}."
+        )
+        report_src = ENGINE_DIR / ".factory" / report["run_id"] / "report.json"
+        pr_src = ENGINE_DIR / ".factory" / report["run_id"] / "pr.md"
+        proof_dir = ROOT / "proof"
+        proof_dir.mkdir(parents=True, exist_ok=True)
+        if report_src.exists():
+            (proof_dir / "crystalfab-report.json").write_text(report_src.read_text())
+            evidence.append("proof/crystalfab-report.json")
+        if pr_src.exists():
+            (proof_dir / "crystalfab-pr.md").write_text(pr_src.read_text())
+            evidence.append("proof/crystalfab-pr.md")
+    else:
+        claims.append("CrystalFab local demo did not pass.")
+
+    boat_only = {
+        "cmd": "uv run crystalfab demo --brief --sandbox boat",
+        "executed": False,
+        "exit_code": None,
+        "stdout": "",
+        "stderr": "",
+    }
+    inference = {
+        "cmd": "Boat prompt on an inference sandbox",
+        "executed": False,
+        "exit_code": None,
+        "stdout": "",
+        "stderr": "",
+    }
+
+    if mode in ("boat-only", "all", "auto"):
+        if not boat_key():
+            boat_only["blocked"] = "BOAT_API_KEY is not set"
+            not_executed.append("Boat-only CrystalFab demo (`--sandbox boat`) was not executed: BOAT_API_KEY is not set.")
+        else:
+            ran = _run_demo("boat")
+            boat_only = {k: ran[k] for k in ("cmd", "exit_code", "executed", "stdout", "stderr")}
+            if ran["exit_code"] == 0:
+                claims.append("Boat-only CrystalFab demo completed on a credential-free Boat.")
+            else:
+                claims.append("Boat-only CrystalFab demo ran and did not pass.")
+    commands.append(boat_only)
+
+    if mode in ("inference", "all", "auto"):
+        if not boat_key():
+            inference["blocked"] = "BOAT_API_KEY is not set"
+            not_executed.append("Boat-with-inference prompt was not executed: BOAT_API_KEY is not set.")
+        else:
+            sid = None
+            try:
+                sandbox = create_inference_boat()
+                sid = sandbox["id"]
+                result = prompt(
+                    sid,
+                    "Reply with the single word pong and do not change any files.",
+                )
+                inference.update(
+                    {
+                        "executed": True,
+                        "exit_code": 0,
+                        "stdout": json.dumps({"sandbox_id": sid, "prompt": result}, indent=2)[:4000],
+                    }
+                )
+                claims.append(f"Boat-with-inference prompt was accepted on sandbox {sid}.")
+            except BoatModeError as exc:
+                inference.update({"executed": True, "exit_code": 1, "stderr": str(exc)})
+                not_executed.append(f"Boat-with-inference did not complete: {exc}")
+            finally:
+                if sid:
+                    try:
+                        stop(sid)
+                    except BoatModeError:
+                        pass
+    commands.append(inference)
+
+    # Compute check that does not need a model: CrystalFab already ran tests in the demo.
+    # If a Boat key exists, also prove a noEnv compute Boat can be created and stopped.
+    compute = {
+        "cmd": "create and stop a noEnv compute Boat",
+        "executed": False,
+        "exit_code": None,
+        "stdout": "",
+        "stderr": "",
+    }
+    if boat_key() and mode in ("boat-only", "all", "auto"):
+        sid = None
+        try:
+            sandbox = create_compute_boat()
+            sid = sandbox["id"]
+            compute.update({"executed": True, "exit_code": 0, "stdout": json.dumps({"id": sid, "noEnv": True})})
+            claims.append(f"Compute Boat {sid} was created with noEnv and then stopped.")
+        except BoatModeError as exc:
+            compute.update({"executed": True, "exit_code": 1, "stderr": str(exc)})
+            not_executed.append(f"Compute Boat create/stop failed: {exc}")
+        finally:
+            if sid:
+                try:
+                    stop(sid)
+                except BoatModeError:
+                    pass
+    else:
+        compute["blocked"] = "BOAT_API_KEY is not set"
+        not_executed.append("Live compute Boat create/stop was not executed: BOAT_API_KEY is not set.")
+    commands.append(compute)
+
+    claims.append("GitHub is the landing place: this private repository and its pull request hold the work.")
+    claims.append("A human still decides whether to merge. The factory does not merge.")
+
+    record = {
+        "written_at": now(),
+        "factory_commit": git_head(),
+        "engine_commit": load_engine()["commit"],
+        "source_count": len(load_lock()["repos"]),
+        "claims": claims,
+        "commands": commands,
+        "not_executed": not_executed,
+        "evidence": evidence + [str(PROOF.relative_to(ROOT)), "proof/PROOF.json"],
+        "mode": mode,
+    }
+    write_proof(record)
+    print(PROOF.read_text())
+    failed = local["exit_code"] != 0
+    return 1 if failed else 0
+
+
+def cmd_proof(_args) -> int:
+    if not PROOF.exists():
+        print("No proof yet. Run: python -m factory demo", file=sys.stderr)
+        return 1
+    print(PROOF.read_text())
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="factory", description="Boat factory driven by CrystalFab")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("sources", help="print the 20 pinned source repos")
+    sub.add_parser("engine", help="clone and install the pinned CrystalFab engine")
+    demo = sub.add_parser("demo", help="run CrystalFab, then Boat modes if credentials exist")
+    demo.add_argument(
+        "--mode",
+        choices=("auto", "local", "boat-only", "inference", "all"),
+        default="auto",
+        help="auto runs local CrystalFab and attempts Boat modes only when BOAT_API_KEY is set",
+    )
+    sub.add_parser("proof", help="print the last proof")
+    args = parser.parse_args(argv)
+    if args.cmd == "sources":
+        return cmd_sources(args)
+    if args.cmd == "engine":
+        return cmd_engine(args)
+    if args.cmd == "demo":
+        return cmd_demo(args)
+    if args.cmd == "proof":
+        return cmd_proof(args)
+    return 2

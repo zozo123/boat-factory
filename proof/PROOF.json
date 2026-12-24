@@ -1,0 +1,56 @@
+{
+  "written_at": "2026-12-24T20:46:16Z",
+  "factory_commit": "ca463838b504a959e210a0979a28a00276411d35",
+  "engine_commit": "ce48e61502e5e88cb57483df5eacae41c02d31fb",
+  "source_count": 20,
+  "claims": [
+    "CrystalFab local demo run e3051053 finished with tests_passed=True.",
+    "GitHub is the landing place: this private repository and its pull request hold the work.",
+    "A human still decides whether to merge. The factory does not merge."
+  ],
+  "commands": [
+    {
+      "cmd": "uv run crystalfab demo --brief",
+      "exit_code": 0,
+      "executed": true,
+      "stdout": "scripted replay e3051053: passed\n.factory/e3051053/report.json\n",
+      "stderr": ""
+    },
+    {
+      "cmd": "uv run crystalfab demo --brief --sandbox boat",
+      "executed": false,
+      "exit_code": null,
+      "stdout": "",
+      "stderr": "",
+      "blocked": "BOAT_API_KEY is not set"
+    },
+    {
+      "cmd": "Boat prompt on an inference sandbox",
+      "executed": false,
+      "exit_code": null,
+      "stdout": "",
+      "stderr": "",
+      "blocked": "BOAT_API_KEY is not set"
+    },
+    {
+      "cmd": "create and stop a noEnv compute Boat",
+      "executed": false,
+      "exit_code": null,
+      "stdout": "",
+      "stderr": "",
+      "blocked": "BOAT_API_KEY is not set"
+    }
+  ],
+  "not_executed": [
+    "Boat-only CrystalFab demo (`--sandbox boat`) was not executed: BOAT_API_KEY is not set.",
+    "Boat-with-inference prompt was not executed: BOAT_API_KEY is not set.",
+    "Live compute Boat create/stop was not executed: BOAT_API_KEY is not set."
+  ],
+  "evidence": [
+    "proof/crystalfab-report.json",
+    "proof/crystalfab-pr.md",
+    "proof/PROOF.md",
+    "proof/PROOF.json"
+  ],
+  "mode": "auto"
+}
