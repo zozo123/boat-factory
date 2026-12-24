@@ -20,7 +20,9 @@ from factory.boat_modes import (
 )
 from factory.engine import ensure_engine, latest_report, load_engine, run_crystalfab
 from factory.paths import ENGINE_DIR, PROOF, ROOT
-from factory.proof import git_head, now, write_proof
+from factory.proof import git_state, now, write_proof
+from factory.promotion import decide_promotion
+from factory.stress import run_stress
 from factory.sources import load_lock
 
 
@@ -219,9 +221,12 @@ def cmd_demo(args) -> int:
     claims.append("GitHub is the landing place: this private repository and its pull request hold the work.")
     claims.append("A human still decides whether to merge. The factory does not merge.")
 
+    state = git_state()
     record = {
         "written_at": now(),
-        "factory_commit": git_head(),
+        "factory_commit": state["commit"],
+        "working_tree_clean": state["clean"],
+        "uncommitted_paths": state["dirty_paths"],
         "engine_commit": load_engine()["commit"],
         "source_count": len(load_lock()["repos"]),
         "claims": claims,
@@ -234,6 +239,31 @@ def cmd_demo(args) -> int:
     print(PROOF.read_text())
     failed = local["exit_code"] != 0
     return 1 if failed else 0
+
+
+def cmd_promote(args) -> int:
+    """Apply the promotion gate to one set of evidence. Exit 0 if allowed, 1 if rejected."""
+    if args.test_result_file:
+        raw = Path(args.test_result_file).read_text()
+        try:
+            test_result = json.loads(raw)
+        except ValueError:
+            test_result = raw
+    elif args.test_result is not None:
+        try:
+            test_result = json.loads(args.test_result)
+        except ValueError:
+            test_result = args.test_result
+    else:
+        test_result = None
+    decision = decide_promotion(
+        compute_ok=args.compute_ok,
+        proof_present=args.proof_present,
+        human_ok=args.human_ok,
+        test_result=test_result,
+    )
+    print(json.dumps(decision, indent=2))
+    return 0 if decision["allowed"] else 1
 
 
 def cmd_proof(_args) -> int:
@@ -257,6 +287,13 @@ def main(argv: list[str] | None = None) -> int:
         help="auto runs local CrystalFab and attempts Boat modes only when BOAT_API_KEY is set",
     )
     sub.add_parser("proof", help="print the last proof")
+    sub.add_parser("stress", help="repeat modes, run several compute Boats, and check rejection cases")
+    promote = sub.add_parser("promote", help="apply the promotion gate; exit 1 when the change is rejected")
+    promote.add_argument("--compute-ok", action="store_true", help="the compute check passed")
+    promote.add_argument("--proof-present", action="store_true", help="a proof is present")
+    promote.add_argument("--human-ok", action="store_true", help="a human approved")
+    promote.add_argument("--test-result", help='test result as JSON, for example {"tests_passed": true, "exit_code": 0, "output": "ok"}')
+    promote.add_argument("--test-result-file", help="path to a file holding the test result")
     args = parser.parse_args(argv)
     if args.cmd == "sources":
         return cmd_sources(args)
@@ -266,4 +303,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_demo(args)
     if args.cmd == "proof":
         return cmd_proof(args)
+    if args.cmd == "stress":
+        return run_stress()
+    if args.cmd == "promote":
+        return cmd_promote(args)
     return 2
