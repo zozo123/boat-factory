@@ -1,13 +1,15 @@
 {
-  "written_at": "2026-12-24T20:51:45Z",
-  "factory_commit": null,
+  "written_at": "2026-12-24T22:21:30Z",
+  "factory_commit": "2eab610c01d1e33f7d2bb03f068d2ae8c0139e83",
+  "working_tree_clean": true,
+  "uncommitted_paths": [],
   "engine_commit": "ce48e61502e5e88cb57483df5eacae41c02d31fb",
   "source_count": 20,
   "claims": [
-    "CrystalFab local demo run a13199ea finished with tests_passed=True.",
-    "Boat-only CrystalFab demo run e2bfc966 completed on a credential-free Boat with tests_passed=True.",
-    "Boat-with-inference prompt finished on sandbox bx_rakuqa82 with reply 'pong'.",
-    "Compute Boat bx_jxhm2ukh was created with noEnv, computed 6*7=42, and was then stopped.",
+    "CrystalFab local demo run ad15f803 finished with tests_passed=True.",
+    "Boat-only CrystalFab demo run 175e7784 completed on a credential-free Boat with tests_passed=True.",
+    "Boat-with-inference prompt finished on sandbox bx_cfsv24v4 with reply 'pong'.",
+    "Compute Boat bx_jy5byvyb was created with noEnv, computed 6*7=42, and was then stopped.",
     "GitHub is the landing place: this private repository and its pull request hold the work.",
     "A human still decides whether to merge. The factory does not merge."
   ],
@@ -16,28 +18,28 @@
       "cmd": "uv run crystalfab demo --brief",
       "exit_code": 0,
       "executed": true,
-      "stdout": "scripted replay a13199ea: passed\n.factory/a13199ea/report.json\n",
+      "stdout": "scripted replay ad15f803: passed\n.factory/ad15f803/report.json\n",
       "stderr": ""
     },
     {
       "cmd": "uv run crystalfab demo --brief --sandbox boat  # target repo zozo123/crystalfab",
       "exit_code": 0,
       "executed": true,
-      "stdout": "scripted replay e2bfc966: passed\n.factory/e2bfc966/report.json\n",
+      "stdout": "scripted replay 175e7784: passed\n.factory/175e7784/report.json\n",
       "stderr": ""
     },
     {
       "cmd": "Boat prompt on an inference sandbox",
       "executed": true,
       "exit_code": 0,
-      "stdout": "{\n  \"sandbox_id\": \"bx_rakuqa82\",\n  \"prompt_id\": \"b3614187-5d3b-438f-ae0d-47c959a05328\",\n  \"status\": \"finished\",\n  \"model\": \"gpt-6.3-astra\",\n  \"reply\": \"pong\"\n}",
+      "stdout": "{\n  \"sandbox_id\": \"bx_cfsv24v4\",\n  \"prompt_id\": \"738bec3f-ecf8-4691-a502-ce675438bd9d\",\n  \"status\": \"finished\",\n  \"model\": \"gpt-6.3-astra\",\n  \"reply\": \"pong\"\n}",
       "stderr": ""
     },
     {
       "cmd": "create and stop a noEnv compute Boat",
       "executed": true,
       "exit_code": 0,
-      "stdout": "{\"id\": \"bx_jxhm2ukh\", \"noEnv\": true, \"stdout\": \"42\\ncompute-ok\", \"exitCode\": 0}",
+      "stdout": "{\"id\": \"bx_jy5byvyb\", \"noEnv\": true, \"stdout\": \"42\\ncompute-ok\", \"exitCode\": 0}",
       "stderr": ""
     }
   ],

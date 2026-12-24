@@ -17,9 +17,14 @@ def write_proof(record: dict, path: Path = PROOF) -> Path:
         "It does not invent timings, scores, or Boat results.",
         "",
         f"- Written at: {record.get('written_at')}",
-        f"- Factory commit: {record.get('factory_commit') or 'uncommitted working tree'}",
+        f"- Factory commit: {record.get('factory_commit') or 'unknown (not a git checkout)'}",
         f"- CrystalFab pin: `{record.get('engine_commit')}`",
         f"- Source lock: `{record.get('source_count')} repos`",
+        f"- Working tree clean at run: {record.get('working_tree_clean')}",
+    ]
+    if record.get("uncommitted_paths"):
+        lines.append("- Uncommitted paths at run: " + ", ".join(f"`{x}`" for x in record["uncommitted_paths"]))
+    lines += [
         "",
         "## Claims",
         "",
@@ -57,13 +62,33 @@ def write_proof(record: dict, path: Path = PROOF) -> Path:
     return path
 
 
-def git_head() -> str | None:
+def git_state() -> dict:
+    """Return the checked-out commit and whether the working tree has changes.
+
+    The commit is named even when files are modified; the dirty paths are listed
+    separately so a proof never hides which code ran.
+    """
     import subprocess
 
+    def git(*args: str) -> str:
+        # No strip here: porcelain status lines can start with a space.
+        return subprocess.check_output(["git", "-C", str(ROOT), *args], text=True, stderr=subprocess.DEVNULL)
+
     try:
-        return subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
-    except subprocess.CalledProcessError:
-        return None
+        commit = git("rev-parse", "HEAD").strip() or None
+    except (subprocess.CalledProcessError, OSError):
+        return {"commit": None, "clean": None, "dirty_paths": []}
+    try:
+        dirty = [line[3:].strip() for line in git("status", "--porcelain").splitlines() if line.strip()]
+    except (subprocess.CalledProcessError, OSError):
+        dirty = []
+    # Proof files are rewritten by the run itself, so they do not count as code changes.
+    dirty = [d for d in dirty if not d.startswith("proof/")]
+    return {"commit": commit, "clean": not dirty, "dirty_paths": dirty}
+
+
+def git_head() -> str | None:
+    return git_state()["commit"]
 
 
 def now() -> str:
