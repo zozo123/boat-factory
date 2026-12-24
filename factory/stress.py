@@ -305,7 +305,10 @@ def write_stress(record: dict) -> Path:
             detail = f"{st.get('sandbox_id')}, status {st.get('status')}, model {st.get('model')}, reply {st.get('reply')!r}"
         elif st["kind"] == "unit":
             detail = f"exit {st.get('exit_code')}"
-        lines.append(f"| {st['label']} | {'pass' if st.get('ok') else 'FAIL'} | {detail} |")
+        verdict = "pass" if st.get("ok") else "FAIL"
+        if st["kind"] == "compute" and not st.get("expect_pass") and st.get("ok"):
+            verdict = "failed as expected"
+        lines.append(f"| {st['label']} | {verdict} | {detail} |")
     lines += [
         "",
         "## Promotion gate cases",

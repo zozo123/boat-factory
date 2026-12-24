@@ -21,6 +21,46 @@ A **Boat** is a cloud Linux virtual machine from [boat.dev](https://boat.dev). C
 
 The local demo is a scripted CrystalFab replay. It uses fixtures, not a live model. Demo approvals are replay approvals, not Yossi's.
 
+## Demo
+
+Run these from the repository root. The first two need no Boat key. The stress run needs `BOAT_API_KEY`.
+
+| Command | What it shows |
+| --- | --- |
+| `python -m unittest discover -s tests -v` | Unit and property checks. The property checks send generated inputs through the factory's own promotion gate and Boat mode code. |
+| `python -m factory promote --compute-ok --proof-present --human-ok --test-result '{"tests_passed": true, "exit_code": 0, "output": "ok"}'` | The promotion gate allows a change only when the compute check passed, a proof is present, a human said OK, and the test result is a real pass. Exit code 0 means allowed, 1 means rejected. |
+| `python -m factory promote --compute-ok --human-ok --test-result '{"tests_passed": true, "exit_code": 0, "output": "ok"}'` | Same, but with no proof. It is rejected with exit code 1. |
+| `python -m factory stress` | Repeats each mode, runs several compute Boats, and checks the rejection cases. Writes `proof/STRESS.md`. |
+| `python -m factory proof` | Prints `proof/PROOF.md`, the record of the last `demo` run. |
+
+A **promotion gate** is the rule that decides whether a change may move forward. A **property check** generates many inputs and checks that a rule holds for all of them, instead of testing one fixed example.
+
+### Results from the stress run
+
+The stress run started from commit `2eab610` with a clean working tree. Full record: [`proof/STRESS.md`](proof/STRESS.md).
+
+| Step | Runs | Result |
+| --- | --- | --- |
+| Unit and property checks | 1 | 13 tests passed |
+| Local CrystalFab demo | 2 | both passed (runs `1125a686`, `91c0e8c7`) |
+| Boat-only CrystalFab demo | 2 | both passed (runs `1aeeb8df`, `d48a65a2`) |
+| Boat with inference, prompt "reply pong" | 2 | both replied `pong` |
+| Compute Boats | 5 | all 5 printed the expected answer: 42, 285, a SHA-256 hash, 1024, 21. None had model credentials. |
+| Compute Boat with a command that exits 3 | 1 | failed as expected, exit code 3 |
+
+Promotion gate cases in the same run:
+
+| Case | Decision |
+| --- | --- |
+| All gates satisfied | allowed |
+| Missing proof | rejected |
+| Failed compute check (the Boat that exited 3) | rejected |
+| Missing human OK | rejected |
+| Empty test result (`{}` and blank text) | rejected |
+| Forged test result (claims passed with exit code 1, or with no output) | rejected |
+
+The run created 8 Boats directly and stopped all 8. Nothing was left unexecuted.
+
 ## How to run it
 
 You need Git, Python 3.12, and [uv](https://docs.astral.sh/uv/).
