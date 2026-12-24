@@ -1,0 +1,308 @@
+{
+  "pinned_at": "2026-12-24T20:50:00Z",
+  "source_post": "https://x.com/0xMovez/status/2136121766472827077",
+  "note": "Pinned references only. Histories are not vendored. Print pins with: python -m factory sources",
+  "repos": [
+    {
+      "n": 1,
+      "stage": "rules",
+      "requested": "agentsmd/agents.md",
+      "full_name": "agentsmd/agents.md",
+      "html_url": "https://github.com/agentsmd/agents.md",
+      "default_branch": "main",
+      "commit": "d001185d792eb6402a58e4cbef1c228b309ec25d",
+      "commit_date": "2026-09-10T18:46:16Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "One file with setup, tests, and PR rules that every agent reads first."
+    },
+    {
+      "n": 2,
+      "stage": "rules",
+      "requested": "lopopolo/harness-engineering",
+      "full_name": "lopopolo/harness-engineering",
+      "html_url": "https://github.com/lopopolo/harness-engineering",
+      "default_branch": "trunk",
+      "commit": "226c8d35fb6ea3ed55467753dba6dea2b5fd5778",
+      "commit_date": "2026-07-18T21:43:23Z",
+      "license_spdx": "CC-BY-4.0",
+      "license_files": [
+        "LICENSE",
+        "COPYING.md"
+      ],
+      "role": "How to shape a repository so agents can work in it."
+    },
+    {
+      "n": 3,
+      "stage": "rules",
+      "requested": "openai/openai-cookbook",
+      "full_name": "openai/openai-cookbook",
+      "html_url": "https://github.com/openai/openai-cookbook",
+      "default_branch": "main",
+      "commit": "ce19386f1233d622e7ab93c07493122a1f01cfef",
+      "commit_date": "2026-12-24T18:31:55Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Recipes for Codex goals and repair loops."
+    },
+    {
+      "n": 4,
+      "stage": "rules",
+      "requested": "openai/plugins",
+      "full_name": "openai/plugins",
+      "html_url": "https://github.com/openai/plugins",
+      "default_branch": "main",
+      "commit": "e9ae26d8afef9899c8e7cf6b3d50b1755d337cf3",
+      "commit_date": "2026-12-23T20:18:14Z",
+      "license_spdx": "UNDECLARED",
+      "license_files": [],
+      "license_note": "No repository-level LICENSE on the pinned commit. Nested plugins carry their own LICENSE files; check each plugin before reuse.",
+      "role": "Codex plugins for GitHub, Linear, and other tools."
+    },
+    {
+      "n": 5,
+      "stage": "rules",
+      "requested": "steipete/agent-scripts",
+      "full_name": "steipete/agent-scripts",
+      "html_url": "https://github.com/steipete/agent-scripts",
+      "default_branch": "main",
+      "commit": "f96095604b87c0541e02d8652237a6d79481a9a6",
+      "commit_date": "2026-12-22T23:08:48Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Shared agent rules and skills."
+    },
+    {
+      "n": 6,
+      "stage": "split",
+      "requested": "openai/symphony",
+      "full_name": "openai/symphony",
+      "html_url": "https://github.com/openai/symphony",
+      "default_branch": "main",
+      "commit": "be10a1b79df723d6d7612b5651c8522704dafb2e",
+      "commit_date": "2026-09-15T22:12:07Z",
+      "license_spdx": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Every ticket gets its own workspace and coding-agent run."
+    },
+    {
+      "n": 7,
+      "stage": "split",
+      "requested": "openai/openai-agents-python",
+      "full_name": "openai/openai-agents-python",
+      "html_url": "https://github.com/openai/openai-agents-python",
+      "default_branch": "main",
+      "commit": "46167fb392dda864984e2097f4157a9cef588588",
+      "commit_date": "2026-12-24T08:23:28Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Handoffs, guardrails, and tracing for agent teams."
+    },
+    {
+      "n": 8,
+      "stage": "split",
+      "requested": "openai/openai-agents-js",
+      "full_name": "openai/openai-agents-js",
+      "html_url": "https://github.com/openai/openai-agents-js",
+      "default_branch": "main",
+      "commit": "66f7599b848135edd7d00152a19f167bebe66a93",
+      "commit_date": "2026-12-24T19:21:12Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "The same agent-team pattern in TypeScript."
+    },
+    {
+      "n": 9,
+      "stage": "split",
+      "requested": "openclaw/acpx",
+      "full_name": "openclaw/acpx",
+      "html_url": "https://github.com/openclaw/acpx",
+      "default_branch": "main",
+      "commit": "47803d471b470f25460d1faa12a3d1bcb10dbb5c",
+      "commit_date": "2026-12-24T04:11:38Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "One agent runs another from the shell."
+    },
+    {
+      "n": 10,
+      "stage": "build",
+      "requested": "openai/codex",
+      "full_name": "openai/codex",
+      "html_url": "https://github.com/openai/codex",
+      "default_branch": "main",
+      "commit": "1c48bf80c58773e3fd012667fa450b66cd5092c0",
+      "commit_date": "2026-12-24T15:28:44Z",
+      "license_spdx": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "The coding agent that proposes patches."
+    },
+    {
+      "n": 11,
+      "stage": "build",
+      "requested": "openai/codex-universal",
+      "full_name": "openai/codex-universal",
+      "html_url": "https://github.com/openai/codex-universal",
+      "default_branch": "main",
+      "commit": "47f4f0eb5337083e2f610db0d15558932cb4901d",
+      "commit_date": "2026-05-02T20:28:29Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSES/LICENSE"
+      ],
+      "license_note": "GitHub API did not detect a license. LICENSES/LICENSE on the pinned commit states MIT, Copyright (c) 2025 OpenAI.",
+      "role": "A Codex cloud-like environment that can run locally."
+    },
+    {
+      "n": 12,
+      "stage": "isolated-test",
+      "requested": "openclaw/crabbox",
+      "full_name": "openclaw/crabbox",
+      "html_url": "https://github.com/openclaw/crabbox",
+      "default_branch": "main",
+      "commit": "3b6132408352cc13d184a66d8c98f3d40a4cf636",
+      "commit_date": "2026-12-24T19:42:53Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "A separate box for every agent's tests."
+    },
+    {
+      "n": 13,
+      "stage": "build",
+      "requested": "openclaw/mcporter",
+      "full_name": "openclaw/mcporter",
+      "html_url": "https://github.com/openclaw/mcporter",
+      "default_branch": "main",
+      "commit": "309924df769e09d52802c8d09491339e202227be",
+      "commit_date": "2026-12-24T04:53:20Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Call any MCP server from a script."
+    },
+    {
+      "n": 14,
+      "stage": "review",
+      "requested": "Dimillian/Skills",
+      "full_name": "Dimillian/Skills",
+      "html_url": "https://github.com/Dimillian/Skills",
+      "default_branch": "main",
+      "commit": "05ba982bfeb0d77d3c97d4542b0ee15034d05f84",
+      "commit_date": "2026-03-29T15:28:00Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Several agents review one diff in parallel."
+    },
+    {
+      "n": 15,
+      "stage": "review",
+      "requested": "openai/codex-security",
+      "full_name": "openai/codex-security",
+      "html_url": "https://github.com/openai/codex-security",
+      "default_branch": "main",
+      "commit": "5535211f92ac039342e19e320798dbb1333ca27a",
+      "commit_date": "2026-12-24T18:56:15Z",
+      "license_spdx": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Vulnerability review of a candidate change."
+    },
+    {
+      "n": 16,
+      "stage": "review",
+      "requested": "openai/openai-cua-sample-app",
+      "full_name": "openai/openai-cua-sample-app",
+      "html_url": "https://github.com/openai/openai-cua-sample-app",
+      "default_branch": "main",
+      "commit": "6dd34b40acc1d002696ccd41aaf0a1f2f2be290c",
+      "commit_date": "2026-10-19T06:01:47Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Computer use: click through an app the way a user would."
+    },
+    {
+      "n": 17,
+      "stage": "review",
+      "requested": "steipete/oracle",
+      "full_name": "steipete/oracle",
+      "html_url": "https://github.com/steipete/oracle",
+      "default_branch": "main",
+      "commit": "c965ebf1aa6ed5aeb3c9c3cb2aef92b2193ad016",
+      "commit_date": "2026-12-23T22:12:32Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "A second opinion from another model."
+    },
+    {
+      "n": 18,
+      "stage": "ship",
+      "requested": "openai/codex-action",
+      "full_name": "openai/codex-action",
+      "html_url": "https://github.com/openai/codex-action",
+      "default_branch": "main",
+      "commit": "72a8252ca7bc8723ad872daa57b92783c378dc11",
+      "commit_date": "2026-12-18T20:22:17Z",
+      "license_spdx": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Codex reviews pull requests in GitHub Actions."
+    },
+    {
+      "n": 19,
+      "stage": "ship",
+      "requested": "openclaw/clawsweeper",
+      "full_name": "openclaw/clawsweeper",
+      "html_url": "https://github.com/openclaw/clawsweeper",
+      "default_branch": "main",
+      "commit": "4151370ea80b24cdb8d6e08ecc004ce6b6298ef4",
+      "commit_date": "2026-12-24T19:03:51Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Issue and pull-request backlog review."
+    },
+    {
+      "n": 20,
+      "stage": "ship",
+      "requested": "steipete/CodexBar",
+      "full_name": "steipete/CodexBar",
+      "html_url": "https://github.com/steipete/CodexBar",
+      "default_branch": "main",
+      "commit": "4fe80b9893462a85ea3a472f76afdcba2d913a27",
+      "commit_date": "2026-12-24T18:21:39Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Usage limits, checked before a long run."
+    }
+  ]
+}

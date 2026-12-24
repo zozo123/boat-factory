@@ -1,0 +1,15 @@
+{
+  "name": "crystalfab",
+  "full_name": "zozo123/crystalfab",
+  "html_url": "https://github.com/zozo123/crystalfab",
+  "formerly": "zozo123/ariflow-swfactory",
+  "default_branch": "main",
+  "commit": "ce48e61502e5e88cb57483df5eacae41c02d31fb",
+  "commit_date": "2026-12-14T02:12:20Z",
+  "commit_message": "Merge pull request #2436 from zozo123/site/agent-txt",
+  "license_spdx": "Apache-2.0",
+  "license_files": ["LICENSE"],
+  "role": "Default factory engine and lifecycle. Issue to reviewed pull request, with a human who approves gates and decides whether to merge.",
+  "boat_adapter": "src/swfactory/boat.py",
+  "demo_command": "uv run crystalfab demo --brief"
+}
