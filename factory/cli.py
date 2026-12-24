@@ -6,7 +6,18 @@ import json
 import sys
 from pathlib import Path
 
-from factory.boat_modes import BoatModeError, boat_key, create_compute_boat, create_inference_boat, prompt, stop
+from factory.boat_modes import (
+    BoatModeError,
+    boat_key,
+    create_compute_boat,
+    create_inference_boat,
+    prompt,
+    read_prompt_reply,
+    run_command,
+    stop,
+    wait_prompt,
+    wait_ready,
+)
 from factory.engine import ensure_engine, latest_report, load_engine, run_crystalfab
 from factory.paths import ENGINE_DIR, PROOF, ROOT
 from factory.proof import git_head, now, write_proof
@@ -30,9 +41,13 @@ def cmd_engine(_args) -> int:
 def _run_demo(sandbox: str) -> dict:
     ensure_engine()
     args = ["demo", "--brief"]
+    target_repo = None
     if sandbox != "local":
         args += ["--sandbox", sandbox]
-    proc = run_crystalfab(args, timeout=900)
+        # The pinned CrystalFab demo blueprint still clones zozo123/ariflow-swfactory,
+        # which no longer contains demo/target. Point that one run at CrystalFab.
+        target_repo = "zozo123/crystalfab"
+    proc = run_crystalfab(args, timeout=900, target_repo=target_repo)
     report = latest_report()
     return {
         "cmd": "uv run crystalfab " + " ".join(args),
@@ -94,8 +109,14 @@ def cmd_demo(args) -> int:
         else:
             ran = _run_demo("boat")
             boat_only = {k: ran[k] for k in ("cmd", "exit_code", "executed", "stdout", "stderr")}
+            boat_only["cmd"] = "uv run crystalfab demo --brief --sandbox boat  # target repo zozo123/crystalfab"
             if ran["exit_code"] == 0:
-                claims.append("Boat-only CrystalFab demo completed on a credential-free Boat.")
+                report = ran.get("report") or {}
+                claims.append(
+                    "Boat-only CrystalFab demo run "
+                    + str(report.get("run_id"))
+                    + f" completed on a credential-free Boat with tests_passed={report.get('tests_passed')}."
+                )
             else:
                 claims.append("Boat-only CrystalFab demo ran and did not pass.")
     commands.append(boat_only)
@@ -109,18 +130,38 @@ def cmd_demo(args) -> int:
             try:
                 sandbox = create_inference_boat()
                 sid = sandbox["id"]
+                wait_ready(sid)
                 result = prompt(
                     sid,
                     "Reply with the single word pong and do not change any files.",
                 )
+                run = result.get("promptRun") or {}
+                prompt_id = run.get("id") or result.get("promptId")
+                finished = wait_prompt(sid, prompt_id) if prompt_id else {}
+                reply = read_prompt_reply(sid)
                 inference.update(
                     {
                         "executed": True,
-                        "exit_code": 0,
-                        "stdout": json.dumps({"sandbox_id": sid, "prompt": result}, indent=2)[:4000],
+                        "exit_code": 0 if finished.get("status") == "finished" and reply else 1,
+                        "stdout": json.dumps(
+                            {
+                                "sandbox_id": sid,
+                                "prompt_id": prompt_id,
+                                "status": finished.get("status"),
+                                "model": finished.get("model") or run.get("model"),
+                                "reply": reply,
+                            },
+                            indent=2,
+                        )[:4000],
                     }
                 )
-                claims.append(f"Boat-with-inference prompt was accepted on sandbox {sid}.")
+                if inference["exit_code"] == 0:
+                    claims.append(
+                        f"Boat-with-inference prompt finished on sandbox {sid} with reply {reply!r}."
+                    )
+                else:
+                    claims.append(f"Boat-with-inference prompt on sandbox {sid} did not return a reply.")
+                    not_executed.append("Boat-with-inference finished without a recorded reply.")
             except BoatModeError as exc:
                 inference.update({"executed": True, "exit_code": 1, "stderr": str(exc)})
                 not_executed.append(f"Boat-with-inference did not complete: {exc}")
@@ -146,8 +187,21 @@ def cmd_demo(args) -> int:
         try:
             sandbox = create_compute_boat()
             sid = sandbox["id"]
-            compute.update({"executed": True, "exit_code": 0, "stdout": json.dumps({"id": sid, "noEnv": True})})
-            claims.append(f"Compute Boat {sid} was created with noEnv and then stopped.")
+            wait_ready(sid)
+            checked = run_command(sid, "python3 -c 'print(6 * 7)' && test ! -d /home/user/.codex/auth.json; echo compute-ok", timeout_s=40)
+            out = (checked.get("stdout") or "").strip()
+            ok = checked.get("exitCode") == 0 and "42" in out and "compute-ok" in out
+            compute.update(
+                {
+                    "executed": True,
+                    "exit_code": 0 if ok else 1,
+                    "stdout": json.dumps({"id": sid, "noEnv": True, "stdout": out, "exitCode": checked.get("exitCode")}),
+                }
+            )
+            if ok:
+                claims.append(f"Compute Boat {sid} was created with noEnv, computed 6*7=42, and was then stopped.")
+            else:
+                claims.append(f"Compute Boat {sid} ran and did not pass the compute check.")
         except BoatModeError as exc:
             compute.update({"executed": True, "exit_code": 1, "stderr": str(exc)})
             not_executed.append(f"Compute Boat create/stop failed: {exc}")

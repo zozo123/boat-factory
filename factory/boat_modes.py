@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -96,3 +97,71 @@ def prompt(sandbox_id: str, text: str, provider: str = "codex") -> dict:
 
 def stop(sandbox_id: str) -> dict:
     return _request("POST", f"/sandboxes/{sandbox_id}/stop")
+
+
+def wait_ready(sandbox_id: str, timeout_s: float = 180) -> dict:
+    deadline = time.time() + timeout_s
+    last = {}
+    while time.time() < deadline:
+        payload = _request("GET", f"/sandboxes/{sandbox_id}")
+        last = payload.get("sandbox") or payload
+        if last.get("state") in {"ready", "idle", "running"}:
+            return last
+        if last.get("state") in {"error", "archived", "cancelled"}:
+            raise BoatModeError(f"Boat {sandbox_id} ended in state {last.get('state')}")
+        time.sleep(2)
+    raise BoatModeError(f"Boat {sandbox_id} was not ready: {last.get('state')}")
+
+
+def run_command(sandbox_id: str, command: str, timeout_s: int = 60) -> dict:
+    return _request(
+        "POST",
+        f"/sandboxes/{sandbox_id}/commands",
+        {"command": command, "timeoutSeconds": timeout_s},
+        timeout=timeout_s + 60,
+    )
+
+
+def wait_prompt(sandbox_id: str, prompt_id: str, timeout_s: float = 300) -> dict:
+    deadline = time.time() + timeout_s
+    last = {}
+    while time.time() < deadline:
+        payload = _request("GET", f"/sandboxes/{sandbox_id}/prompts/{prompt_id}")
+        last = payload.get("promptRun") or payload
+        if last.get("done") or last.get("status") in {"finished", "failed", "error", "cancelled"}:
+            return last
+        time.sleep(3)
+    raise BoatModeError(f"prompt {prompt_id} did not finish: {last.get('status')}")
+
+
+def read_prompt_reply(sandbox_id: str) -> str:
+    """Read the latest Codex assistant reply from the sandbox session log."""
+    script = r"""python3 - <<'PY'
+import json
+from pathlib import Path
+root = Path("/home/user/.codex/sessions")
+files = sorted(root.rglob("rollout-*.jsonl"), key=lambda p: p.stat().st_mtime)
+reply = ""
+for path in files[-3:]:
+    for line in path.read_text(errors="ignore").splitlines():
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        payload = obj.get("payload") or {}
+        if payload.get("role") != "assistant":
+            continue
+        content = payload.get("content")
+        bits = []
+        if isinstance(content, list):
+            for item in content:
+                if isinstance(item, dict) and item.get("text"):
+                    bits.append(item["text"])
+        elif isinstance(content, str):
+            bits.append(content)
+        if bits:
+            reply = " ".join(bits).strip()
+print(reply)
+PY"""
+    result = run_command(sandbox_id, script, timeout_s=40)
+    return (result.get("stdout") or "").strip()

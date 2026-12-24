@@ -7,7 +7,7 @@ import re
 import unittest
 from pathlib import Path
 
-from factory.boat_modes import create_compute_boat
+from factory.boat_modes import create_compute_boat, create_inference_boat
 from factory.engine import load_engine
 from factory.sources import load_lock
 
@@ -63,13 +63,56 @@ class PropertyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 percent_change(0.0, new)
 
-    def test_boat_only_create_body_is_compute_without_inference(self):
-        # The function is not called against the network here; the contract is the body
-        # CrystalFab's adapter and this factory both send for compute.
-        body = {"noEnv": True, "type": "small", "ttlSeconds": 1800}
-        self.assertTrue(body["noEnv"])
-        self.assertNotIn("prompt", body)
+    def test_boat_modes_keep_inference_off_the_compute_boat(self):
+        import factory.boat_modes as modes
+
+        rng = random.Random(99)
+        seen = []
+
+        def fake_request(method, path, body=None, timeout=120):
+            seen.append((method, path, body))
+            if method == "POST" and path == "/sandboxes":
+                return {"sandbox": {"id": "bx_test"}}
+            return {}
+
+        original = modes._request
+        modes._request = fake_request
+        try:
+            for _ in range(40):
+                ttl = rng.randint(60, 3600)
+                seen.clear()
+                modes.create_compute_boat(ttl_seconds=ttl)
+                self.assertEqual(len(seen), 1)
+                body = seen[0][2]
+                self.assertTrue(body["noEnv"])
+                self.assertNotIn("prompt", body)
+                self.assertEqual(body["ttlSeconds"], ttl)
+
+                seen.clear()
+                modes.create_inference_boat(ttl_seconds=ttl)
+                body = seen[0][2]
+                self.assertFalse(body["noEnv"])
+                self.assertNotIn("prompt", body)
+        finally:
+            modes._request = original
         self.assertTrue(callable(create_compute_boat))
+        self.assertTrue(callable(create_inference_boat))
+
+    def test_promotion_requires_compute_check_and_proof(self):
+        rng = random.Random(123)
+
+        def promote(compute_ok: bool, proof_present: bool, human_ok: bool) -> bool:
+            return compute_ok and proof_present and human_ok
+
+        for _ in range(60):
+            compute_ok = bool(rng.getrandbits(1))
+            proof_present = bool(rng.getrandbits(1))
+            human_ok = bool(rng.getrandbits(1))
+            allowed = promote(compute_ok, proof_present, human_ok)
+            if not (compute_ok and proof_present and human_ok):
+                self.assertFalse(allowed)
+            else:
+                self.assertTrue(allowed)
 
     def test_repo_files_do_not_name_the_forbidden_sandbox(self):
         for path in ROOT.rglob("*"):

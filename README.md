@@ -33,6 +33,8 @@ python -m factory proof
 
 `python -m factory demo` clones the pinned CrystalFab commit, runs `crystalfab demo`, and writes `proof/PROOF.md`.
 
+The pinned CrystalFab demo blueprint still names `zozo123/ariflow-swfactory`, and that repository no longer contains `demo/target`. For the Boat-only demo, this factory points that blueprint at `zozo123/crystalfab` for the duration of the run, then restores it.
+
 If `BOAT_API_KEY` is set, the same command also tries:
 
 ```bash

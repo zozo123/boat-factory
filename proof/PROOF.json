@@ -1,10 +1,13 @@
 {
-  "written_at": "2026-12-24T20:46:25Z",
-  "factory_commit": "5d2ab9657c07c59ea59a0772802f8a19f970a63f",
+  "written_at": "2026-12-24T20:51:45Z",
+  "factory_commit": null,
   "engine_commit": "ce48e61502e5e88cb57483df5eacae41c02d31fb",
   "source_count": 20,
   "claims": [
-    "CrystalFab local demo run 7f558e9f finished with tests_passed=True.",
+    "CrystalFab local demo run a13199ea finished with tests_passed=True.",
+    "Boat-only CrystalFab demo run e2bfc966 completed on a credential-free Boat with tests_passed=True.",
+    "Boat-with-inference prompt finished on sandbox bx_rakuqa82 with reply 'pong'.",
+    "Compute Boat bx_jxhm2ukh was created with noEnv, computed 6*7=42, and was then stopped.",
     "GitHub is the landing place: this private repository and its pull request hold the work.",
     "A human still decides whether to merge. The factory does not merge."
   ],
@@ -13,44 +16,38 @@
       "cmd": "uv run crystalfab demo --brief",
       "exit_code": 0,
       "executed": true,
-      "stdout": "scripted replay 7f558e9f: passed\n.factory/7f558e9f/report.json\n",
+      "stdout": "scripted replay a13199ea: passed\n.factory/a13199ea/report.json\n",
       "stderr": ""
     },
     {
-      "cmd": "uv run crystalfab demo --brief --sandbox boat",
-      "executed": false,
-      "exit_code": null,
-      "stdout": "",
-      "stderr": "",
-      "blocked": "BOAT_API_KEY is not set"
+      "cmd": "uv run crystalfab demo --brief --sandbox boat  # target repo zozo123/crystalfab",
+      "exit_code": 0,
+      "executed": true,
+      "stdout": "scripted replay e2bfc966: passed\n.factory/e2bfc966/report.json\n",
+      "stderr": ""
     },
     {
       "cmd": "Boat prompt on an inference sandbox",
-      "executed": false,
-      "exit_code": null,
-      "stdout": "",
-      "stderr": "",
-      "blocked": "BOAT_API_KEY is not set"
+      "executed": true,
+      "exit_code": 0,
+      "stdout": "{\n  \"sandbox_id\": \"bx_rakuqa82\",\n  \"prompt_id\": \"b3614187-5d3b-438f-ae0d-47c959a05328\",\n  \"status\": \"finished\",\n  \"model\": \"gpt-6.3-astra\",\n  \"reply\": \"pong\"\n}",
+      "stderr": ""
     },
     {
       "cmd": "create and stop a noEnv compute Boat",
-      "executed": false,
-      "exit_code": null,
-      "stdout": "",
-      "stderr": "",
-      "blocked": "BOAT_API_KEY is not set"
+      "executed": true,
+      "exit_code": 0,
+      "stdout": "{\"id\": \"bx_jxhm2ukh\", \"noEnv\": true, \"stdout\": \"42\\ncompute-ok\", \"exitCode\": 0}",
+      "stderr": ""
     }
   ],
-  "not_executed": [
-    "Boat-only CrystalFab demo (`--sandbox boat`) was not executed: BOAT_API_KEY is not set.",
-    "Boat-with-inference prompt was not executed: BOAT_API_KEY is not set.",
-    "Live compute Boat create/stop was not executed: BOAT_API_KEY is not set."
-  ],
+  "not_executed": [],
   "evidence": [
     "proof/crystalfab-report.json",
     "proof/crystalfab-pr.md",
     "proof/PROOF.md",
-    "proof/PROOF.json"
+    "proof/PROOF.json",
+    "proof/boat-only-report.json"
   ],
-  "mode": "auto"
+  "mode": "all"
 }
