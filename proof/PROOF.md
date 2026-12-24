@@ -3,14 +3,14 @@
 This file records commands that actually ran and the outputs they produced.
 It does not invent timings, scores, or Boat results.
 
-- Written at: 2026-12-24T20:46:16Z
-- Factory commit: ca463838b504a959e210a0979a28a00276411d35
+- Written at: 2026-12-24T20:46:25Z
+- Factory commit: 5d2ab9657c07c59ea59a0772802f8a19f970a63f
 - CrystalFab pin: `ce48e61502e5e88cb57483df5eacae41c02d31fb`
 - Source lock: `20 repos`
 
 ## Claims
 
-- CrystalFab local demo run e3051053 finished with tests_passed=True.
+- CrystalFab local demo run 7f558e9f finished with tests_passed=True.
 - GitHub is the landing place: this private repository and its pull request hold the work.
 - A human still decides whether to merge. The factory does not merge.
 
@@ -22,8 +22,8 @@ It does not invent timings, scores, or Boat results.
 - Executed: True
 
 ```
-scripted replay e3051053: passed
-.factory/e3051053/report.json
+scripted replay 7f558e9f: passed
+.factory/7f558e9f/report.json
 ```
 
 ### `uv run crystalfab demo --brief --sandbox boat`

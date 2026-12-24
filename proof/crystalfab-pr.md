@@ -18,20 +18,20 @@ Add percent_change(old, new) to calc (file:///workspace/.cache/crystalfab/demo/i
 ## Approvals
 | gate | decision | actor | at |
 | --- | --- | --- | --- |
-| intent | approve | replay:scripted-replay | 2026-12-24T20:46:15+00:00 |
-| plan | approve | replay:scripted-replay | 2026-12-24T20:46:15+00:00 |
+| intent | approve | replay:scripted-replay | 2026-12-24T20:46:24+00:00 |
+| plan | approve | replay:scripted-replay | 2026-12-24T20:46:24+00:00 |
 
 ## Stages
 | stage | status | duration s | cost usd | numbers |
 | --- | --- | --- | --- | --- |
 | intent | ok | 0.0 | 0.0000 |  |
 | spec | ok | 0.0 | 0.0000 |  |
-| plan | ok | 0.1 | 0.0000 | files=3, requirements=5, untested_requirements=1 |
+| plan | ok | 0.0 | 0.0000 | files=3, requirements=5, untested_requirements=1 |
 | build_and_test | ok | 0.6 | 0.0000 | iterations=2, first_pass_ci=0, ratchet_reverts=0, best_iteration=2, tests_passed=1, tests_failed=0, tests_count=7 |
 | review | ok | 0.0 | 0.0000 | requirements=5, untested_requirements=1, acceptance_tests=4, missing_acceptance_tests=0, blockers=0, findings=4, dropped_nits=1, fixes=0, reverted_fixes=0, blocker=0, major=1, minor=0, nit=3 |
 
 ## Provenance
-- run `e3051053` · agent `scripted` · sandbox `local:work`
+- run `7f558e9f` · agent `scripted` · sandbox `local:work`
 - accepted inputs `inputs:c4c82bc51269c1bde605722f2a6d1359f4af08fe9ede41e8a083b52f5d2bf209` (policy `1924e2bea18d`) — every approval above was given for these
 - artifact chain: `docs/factory/DEMO-1/` (intent, PRODUCT, TECH, split-spec binding, plan, review, approvals, metrics, agent/)
 - commits authored by `swfactory-bot` with Factory-Run / Factory-Stage / Agent trailers

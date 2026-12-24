@@ -1,5 +1,5 @@
 {
-  "run_id": "e3051053",
+  "run_id": "7f558e9f",
   "issue_id": "DEMO-1",
   "agent": "scripted",
   "sandbox": "local:work",
@@ -14,7 +14,7 @@
       "numbers": {},
       "cost_usd": 0.0,
       "duration_s": 0.002,
-      "preview": "---\nid: DEMO-1\ntitle: Add percent_change(old, new) to calc\nlabels:\n- factory\nurl: file:///workspace/.cache/crystalfab/demo/issue.md\nrun_id: e3051053\n---\nAs a user of `calc` I want a `percent_change(old: float, new: float) -> float` that returns the\nrelative change from `old` to `new` as a fraction (e.g. 100 -> 125 gives 0.25).\nThe formula is `(new - old) / old`; the denominator retains its sign, rather than using `abs(old)`.\n\nAcceptance:\n- Exported from `calc`.\n- `old == 0` raises `ValueError` (undefined).\n- Negative values allowed (falling prices), e.g. 200 -> 150 gives -0.25.\n- A negative baseline uses the same formula: -100 -> -50 gives -0.5.\n- Docstring + tests, existing tests keep passing.\n",
+      "preview": "---\nid: DEMO-1\ntitle: Add percent_change(old, new) to calc\nlabels:\n- factory\nurl: file:///workspace/.cache/crystalfab/demo/issue.md\nrun_id: 7f558e9f\n---\nAs a user of `calc` I want a `percent_change(old: float, new: float) -> float` that returns the\nrelative change from `old` to `new` as a fraction (e.g. 100 -> 125 gives 0.25).\nThe formula is `(new - old) / old`; the denominator retains its sign, rather than using `abs(old)`.\n\nAcceptance:\n- Exported from `calc`.\n- `old == 0` raises `ValueError` (undefined).\n- Negative values allowed (falling prices), e.g. 200 -> 150 gives -0.25.\n- A negative baseline uses the same formula: -100 -> -50 gives -0.5.\n- Docstring + tests, existing tests keep passing.\n",
       "error": null
     },
     {
@@ -27,7 +27,7 @@
       ],
       "numbers": {},
       "cost_usd": 0.0,
-      "duration_s": 0.026,
+      "duration_s": 0.024,
       "preview": "",
       "error": null
     },
@@ -44,7 +44,7 @@
         "untested_requirements": 1.0
       },
       "cost_usd": 0.0,
-      "duration_s": 0.051,
+      "duration_s": 0.049,
       "preview": "# Plan — DEMO-1\n\n## Files\n- tests/test_percent_change.py\n- src/calc/core.py\n- src/calc/__init__.py\n\n## Order\n- Add tests/test_percent_change.py with one test per requirement (R1-R4) before touching the implementation\n- Implement percent_change(old, new) in src/calc/core.py: raise ValueError when old == 0, else return (new - old) / old\n- Export percent_change from src/calc/__init__.py and add it to __all__\n- Run the target test command (factory.toml [commands].test) until the whole suite passes\n\n## Tests\n- R1: test_exported — percent_change is importable from calc and listed in __all__\n- R2: test_increase — percent_change(100, 125) == 0.25\n- R3: test_zero_old_raises — percent_change(0, 5) raises ValueError\n- R4: test_decrease — percent_change(200, 150) == -0.25 (negative for a fall)\n\n## Risks\n- Sign convention mistake ((old - new) / old instead of (new - old) / old); bounded by test_increase and test_decrease\n- Float equality; tests use pytest.approx\n- Scope creep into other calc functions; the plan touches only the three files above\n\n## Requirement coverage (advisory)\n- R1: test_exported\n- R2: test_increase\n- R3: test_zero_old_raises\n- R4: test_decrease\n- R5: no planned test\n",
       "error": null
     },
@@ -64,7 +64,7 @@
         "tests_count": 7.0
       },
       "cost_usd": 0.0,
-      "duration_s": 0.633,
+      "duration_s": 0.624,
       "preview": "",
       "error": null
     },
@@ -91,7 +91,7 @@
         "nit": 3.0
       },
       "cost_usd": 0.0,
-      "duration_s": 0.043,
+      "duration_s": 0.04,
       "preview": "",
       "error": null
     },
@@ -99,7 +99,7 @@
       "stage": "deliver",
       "status": "ok",
       "artifacts": [
-        "file:///workspace/.cache/crystalfab/.factory/e3051053/pr.md"
+        "file:///workspace/.cache/crystalfab/.factory/7f558e9f/pr.md"
       ],
       "numbers": {
         "blockers": 0.0,
@@ -111,7 +111,7 @@
         "adherence": 1.0
       },
       "cost_usd": 0.0,
-      "duration_s": 0.206,
+      "duration_s": 0.178,
       "preview": "",
       "error": null
     }
@@ -121,7 +121,7 @@
       "gate": "intent",
       "decision": "approve",
       "actor": "replay:scripted-replay",
-      "at": "2026-12-24T20:46:15.278999Z",
+      "at": "2026-12-24T20:46:24.910612Z",
       "artifact_sha256": null,
       "mode": "replay",
       "cell_id": null,
@@ -133,7 +133,7 @@
       "gate": "plan",
       "decision": "approve",
       "actor": "replay:scripted-replay",
-      "at": "2026-12-24T20:46:15.364348Z",
+      "at": "2026-12-24T20:46:24.991363Z",
       "artifact_sha256": null,
       "mode": "replay",
       "cell_id": null,
@@ -143,7 +143,7 @@
     }
   ],
   "inputs_digest": "inputs:c4c82bc51269c1bde605722f2a6d1359f4af08fe9ede41e8a083b52f5d2bf209",
-  "pr_url": "file:///workspace/.cache/crystalfab/.factory/e3051053/pr.md",
+  "pr_url": "file:///workspace/.cache/crystalfab/.factory/7f558e9f/pr.md",
   "tests_passed": true,
   "total_cost_usd": 0.0,
   "unreconciled_cost_usd": 0.0
