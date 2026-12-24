@@ -23,7 +23,7 @@ The local demo is a scripted CrystalFab replay. It uses fixtures, not a live mod
 
 ## Demo
 
-Run these from the repository root. The first two need no Boat key. The stress run needs `BOAT_API_KEY`.
+Run these from the repository root. Only the stress run needs `BOAT_API_KEY`.
 
 | Command | What it shows |
 | --- | --- |
