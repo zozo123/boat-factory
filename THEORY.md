@@ -1,3 +1,5 @@
+Boat factory is your low-maintenance, affordable BFF
+
 # Theory
 
 ## What we offer
