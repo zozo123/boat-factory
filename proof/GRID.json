@@ -1,0 +1,232 @@
+{
+  "started_at": "2026-12-25T01:07:09Z",
+  "written_at": "2026-12-25T01:07:26Z",
+  "factory_commit": "7bf0f2f4f95d8ad1c578f48a61a01714dd5b3c39",
+  "working_tree_clean": true,
+  "uncommitted_paths": [],
+  "engine_commit": "ce48e61502e5e88cb57483df5eacae41c02d31fb",
+  "layout": {
+    "rows": 2,
+    "cols": 3,
+    "ensembles": 2,
+    "nodes": 6
+  },
+  "human_ok": false,
+  "proof_present": true,
+  "nodes": [
+    {
+      "ensemble": "A",
+      "row": 1,
+      "col": 1,
+      "kind": "compute+inference",
+      "noEnv": false,
+      "role": "writes the program",
+      "task": "sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10)",
+      "expected": "385",
+      "wrong_expected": false,
+      "executed": true,
+      "program": "print(sum(i * i for i in range(1, 11)))",
+      "sandbox_id": "bx_3bp5fr9c",
+      "prompt": "Write a small Python 3 program that prints only this value: the sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10). Use only the Python standard library. Do not read or write files. Reply with only the program inside one fenced block that starts with ```python and ends with ```. Do not add any other text.",
+      "prompt_id": "f1f22443-77be-41ec-a8eb-a82484679552",
+      "status": "finished",
+      "model": "gpt-6.3-astra",
+      "reply": "```python\nprint(sum(i * i for i in range(1, 11)))\n```",
+      "ran_command": true,
+      "cleanup": "stopped",
+      "output": "print(sum(i * i for i in range(1, 11)))",
+      "gate": null,
+      "decision": "wrote the program",
+      "ok": true
+    },
+    {
+      "ensemble": "A",
+      "row": 1,
+      "col": 2,
+      "kind": "compute",
+      "noEnv": true,
+      "role": "runs the program and checks the output",
+      "task": "sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10)",
+      "expected": "385",
+      "wrong_expected": false,
+      "executed": true,
+      "compute_ok": true,
+      "output": "385",
+      "sandbox_id": "bx_4cr9sb2g",
+      "cmd": "write the program to /tmp/model_program.py and run python3 on it",
+      "exit_code": 0,
+      "stderr": "",
+      "no_credentials": true,
+      "output_matches_expected": true,
+      "test_result": {
+        "tests_passed": true,
+        "exit_code": 0,
+        "output": "385"
+      },
+      "cleanup": "stopped",
+      "program": "print(sum(i * i for i in range(1, 11)))",
+      "gate": {
+        "allowed": false,
+        "reasons": [
+          "missing human OK"
+        ],
+        "test_result": "pass"
+      },
+      "decision": "held",
+      "ok": true
+    },
+    {
+      "ensemble": "A",
+      "row": 1,
+      "col": 3,
+      "kind": "compute",
+      "noEnv": true,
+      "role": "runs the program and checks the output",
+      "task": "sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10)",
+      "expected": "385",
+      "wrong_expected": false,
+      "executed": true,
+      "compute_ok": true,
+      "output": "385",
+      "sandbox_id": "bx_nemnubru",
+      "cmd": "write the program to /tmp/model_program.py and run python3 on it",
+      "exit_code": 0,
+      "stderr": "",
+      "no_credentials": true,
+      "output_matches_expected": true,
+      "test_result": {
+        "tests_passed": true,
+        "exit_code": 0,
+        "output": "385"
+      },
+      "cleanup": "stopped",
+      "program": "print(sum(i * i for i in range(1, 11)))",
+      "gate": {
+        "allowed": false,
+        "reasons": [
+          "missing human OK"
+        ],
+        "test_result": "pass"
+      },
+      "decision": "held",
+      "ok": true
+    },
+    {
+      "ensemble": "B",
+      "row": 2,
+      "col": 1,
+      "kind": "compute+inference",
+      "noEnv": false,
+      "role": "writes the program",
+      "task": "number of prime numbers below 100",
+      "expected": "25",
+      "wrong_expected": false,
+      "executed": true,
+      "program": "print(sum(all(n % d != 0 for d in range(2, n)) for n in range(2, 100)))",
+      "sandbox_id": "bx_72e2jhp5",
+      "prompt": "Write a small Python 3 program that prints only this value: the number of prime numbers below 100. Use only the Python standard library. Do not read or write files. Reply with only the program inside one fenced block that starts with ```python and ends with ```. Do not add any other text.",
+      "prompt_id": "4d7b9bf0-ab01-4d45-b46a-0040bd645ab9",
+      "status": "finished",
+      "model": "gpt-6.3-astra",
+      "reply": "```python\nprint(sum(all(n % d != 0 for d in range(2, n)) for n in range(2, 100)))\n```",
+      "ran_command": true,
+      "cleanup": "stopped",
+      "output": "print(sum(all(n % d != 0 for d in range(2, n)) for n in range(2, 100)))",
+      "gate": null,
+      "decision": "wrote the program",
+      "ok": true
+    },
+    {
+      "ensemble": "B",
+      "row": 2,
+      "col": 2,
+      "kind": "compute",
+      "noEnv": true,
+      "role": "runs the program and checks the output",
+      "task": "number of prime numbers below 100",
+      "expected": "25",
+      "wrong_expected": false,
+      "executed": true,
+      "compute_ok": true,
+      "output": "25",
+      "sandbox_id": "bx_37xfyvxd",
+      "cmd": "write the program to /tmp/model_program.py and run python3 on it",
+      "exit_code": 0,
+      "stderr": "",
+      "no_credentials": true,
+      "output_matches_expected": true,
+      "test_result": {
+        "tests_passed": true,
+        "exit_code": 0,
+        "output": "25"
+      },
+      "cleanup": "stopped",
+      "program": "print(sum(all(n % d != 0 for d in range(2, n)) for n in range(2, 100)))",
+      "gate": {
+        "allowed": false,
+        "reasons": [
+          "missing human OK"
+        ],
+        "test_result": "pass"
+      },
+      "decision": "held",
+      "ok": true
+    },
+    {
+      "ensemble": "B",
+      "row": 2,
+      "col": 3,
+      "kind": "compute",
+      "noEnv": true,
+      "role": "runs the program and checks the output",
+      "task": "number of prime numbers below 100",
+      "expected": "999",
+      "wrong_expected": true,
+      "executed": true,
+      "compute_ok": false,
+      "output": "25",
+      "sandbox_id": "bx_p9g8dqjc",
+      "cmd": "write the program to /tmp/model_program.py and run python3 on it",
+      "exit_code": 0,
+      "stderr": "",
+      "no_credentials": true,
+      "output_matches_expected": false,
+      "test_result": {
+        "tests_passed": false,
+        "exit_code": 0,
+        "output": "25"
+      },
+      "cleanup": "stopped",
+      "program": "print(sum(all(n % d != 0 for d in range(2, n)) for n in range(2, 100)))",
+      "gate": {
+        "allowed": false,
+        "reasons": [
+          "failed compute check",
+          "missing human OK",
+          "failed test result"
+        ],
+        "test_result": "fail"
+      },
+      "decision": "rejected",
+      "ok": true
+    }
+  ],
+  "sandboxes_created": [
+    "bx_72e2jhp5",
+    "bx_3bp5fr9c",
+    "bx_4cr9sb2g",
+    "bx_nemnubru",
+    "bx_p9g8dqjc",
+    "bx_37xfyvxd"
+  ],
+  "sandboxes_stopped": [
+    "bx_3bp5fr9c",
+    "bx_72e2jhp5",
+    "bx_4cr9sb2g",
+    "bx_nemnubru",
+    "bx_p9g8dqjc",
+    "bx_37xfyvxd"
+  ],
+  "sandboxes_not_stopped": [],
+  "not_executed": []
+}

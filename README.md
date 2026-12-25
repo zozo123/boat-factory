@@ -90,6 +90,38 @@ The run started from commit `9f35fcb` with a clean working tree.
 
 Both compute Boats on the good path, and the rejection Boat, had no model credentials. The run created 5 Boats and stopped all 5. Nothing was left unexecuted.
 
+### Grid of Boat ensembles
+
+<p align="center">
+  <img src="assets/grid.png" alt="Grid of Boat ensembles: 2 rows by 3 columns. Column 1 is compute plus inference and writes the program. Columns 2 and 3 are compute and check it. B3 checks a wrong answer and is not allowed." width="900">
+</p>
+
+An **ensemble** is a small group of Boats working on one task. A **grid** is several ensembles laid out in rows and columns.
+
+```bash
+python -m factory grid
+```
+
+The grid is 2 rows by 3 columns, 6 nodes. Each row is one ensemble.
+
+- **Compute + inference node** (column 1): a Boat created with `noEnv` false. It asks a model to write a small Python program, and it can also run commands.
+- **Compute node** (columns 2 and 3): a credential-free Boat created with `noEnv` true. It runs the program and checks the output. No model.
+
+The program is never run on your machine. Each compute result goes through the promotion gate. No person has approved these results, so a correct result is held for missing human OK.
+
+The run started from commit `7bf0f2f` with a clean working tree. Full record: [`proof/GRID.md`](proof/GRID.md).
+
+| Node | Kind | Sandbox | Output | Expected | Gate |
+| --- | --- | --- | --- | --- | --- |
+| A1, ensemble A | compute + inference | `bx_3bp5fr9c` | wrote `print(sum(i * i for i in range(1, 11)))` | writes the program | wrote the program |
+| A2, ensemble A | compute | `bx_4cr9sb2g` | 385 | 385 | held: missing human OK |
+| A3, ensemble A | compute | `bx_nemnubru` | 385 | 385 | held: missing human OK |
+| B1, ensemble B | compute + inference | `bx_72e2jhp5` | wrote a program that counts primes below 100 | writes the program | wrote the program |
+| B2, ensemble B | compute | `bx_37xfyvxd` | 25 | 25 | held: missing human OK |
+| B3, ensemble B | compute | `bx_p9g8dqjc` | 25 | 999, wrong on purpose | rejected: failed compute check, missing human OK, failed test result |
+
+All four compute nodes had no model credentials. The run created 6 Boats and stopped all 6. Nothing was left unexecuted.
+
 ### Earlier demos
 
 Run these from the repository root. The stress run and the closed loop need `BOAT_API_KEY`.
