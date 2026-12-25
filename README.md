@@ -194,6 +194,20 @@ chmod +x boatfactory
 
 ---
 
+### Self-update
+
+Each time you run `boatfactory`, it asks GitHub whether `zozo123/boat-factory` has a newer release. If there is one, it downloads the binary for your OS and CPU, checks its SHA-256 against the release `checksums.txt`, and replaces the installed binary. The new version is used from the next run.
+
+If you are offline, GitHub cannot be reached, the download does not match its checksum, or the install folder is not writable, nothing changes and your command runs as usual.
+
+On Windows, a running `.exe` cannot be overwritten, so the running file is renamed aside and the new file takes its place. Leftover old files are removed on a later run.
+
+The hidden background helper `__detach-launch` does not update, so background starts are not interrupted.
+
+To turn self-update off, set `BOATFACTORY_NO_SELF_UPDATE=1`.
+
+Detached starts (`spawn --detach`, race children, `fanout --detach`) no longer use `nohup` or a POSIX shell. They use a small helper inside the same binary, on Linux, macOS, and Windows. Checking a workspace and packing it for upload also no longer need `sh` or the `base64` command.
+
 ## 5. What `boat.dev` actually supports (verified from docs.boat.dev)
 
 `boatfactory` builds strictly on real `https://boat.dev/api/v1` primitives — no invented endpoints:

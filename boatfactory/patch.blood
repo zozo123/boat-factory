@@ -14,8 +14,9 @@ pub fn inspect_workspace(ws: str) -> WorkspaceInfo needs { std.sys.Process, std.
     if w == "" || !exists(w) {
         return WorkspaceInfo { ok: false, path: w, base_sha: "", branch: "", dirty: false, error: "workspace path does not exist" }
     }
-    let abs_p = run("sh", ["-c", "cd ${shell_quote(w)} && pwd"], "")
-    let abs_path = if abs_p.ok && abs_p.stdout.trim() != "" { abs_p.stdout.trim().clone() } else { w.clone() }
+    // No shell here: git -C resolves relative paths itself, and --show-toplevel below is absolute.
+    // (A POSIX `sh` lookup would fail on Windows without Git Bash.)
+    let abs_path = w.clone()
     let top = run("git", ["-C", abs_path.clone(), "rev-parse", "--is-inside-work-tree"], "")
     if !top.ok || top.stdout.trim() != "true" {
         return WorkspaceInfo { ok: false, path: abs_path, base_sha: "", branch: "", dirty: false, error: "workspace is not a git repository or worktree" }
@@ -40,17 +41,57 @@ pub fn inspect_workspace(ws: str) -> WorkspaceInfo needs { std.sys.Process, std.
     }
 }
 
-pub fn pack_workspace_b64(ws: str) -> (str, str) needs { std.sys.Process } {
+pub fn remove_dir_quiet(path: str) needs { std.sys.Fs } {
+    try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => () }
+}
+
+pub fn remove_file_quiet(path: str) needs { std.sys.Fs } {
+    try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => () }
+}
+
+pub fn pack_workspace_b64(ws: str) -> (str, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     // Packages tracked + untracked non-ignored files including uncommitted changes, skipping deleted files.
-    let cmd = "cd ${shell_quote(ws)} && git ls-files -co --exclude-standard | while IFS= read -r f; do [ -e \"$$f\" ] && printf '%s\\n' \"$$f\"; done | tar -T - -czf - | base64 | tr -d '\\r\\n'"
-    let p = run("sh", ["-c", cmd], "")
-    if !p.ok {
-        return ("", "failed to pack workspace: ${p.stderr.trim()}")
+    // Uses git and tar directly (no POSIX shell, base64 CLI, or pipes), so it also works on Windows.
+    // tar writes an archive file because captured process output is decoded as text and would corrupt gzip bytes.
+    let listed = run("git", ["-C", ws.clone(), "ls-files", "-co", "--exclude-standard"], "")
+    if !listed.ok {
+        return ("", "failed to pack workspace: ${listed.stderr.trim()}")
     }
-    if p.stdout.trim() == "" {
+    let keep: Vec<str> = []
+    for line in listed.stdout.split("\n") {
+        let f = if line.ends_with("\r") { line[0..line.len() - 1].clone() } else { line.clone() }
+        if f == "" { continue }
+        if exists(std.path.join(ws, f)) { keep.push(f) }
+    }
+    // An empty list is allowed: tar writes a valid empty archive, as the old pipeline did.
+    let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+    // Owner-only scratch folder so the archive copy is not readable by other local users.
+    let pdir = std.path.join(scratch_temp_dir(), "bf-pack-${stamp}")
+    ensure_dir(pdir)
+    if !(std.os.target() is .Windows) {
+        let _ = run("chmod", ["700", pdir.clone()], "")
+    }
+    let list_path = std.path.join(pdir, "files.lst")
+    let tar_path = std.path.join(pdir, "workspace.tar.gz")
+    if !write_text_file(list_path, "${std.text.join(keep, "\n")}\n") {
+        return ("", "failed to pack workspace: could not write ${list_path}")
+    }
+    let t = run("tar", ["-czf", tar_path.clone(), "-C", ws.clone(), "-T", list_path.clone()], "")
+    remove_file_quiet(list_path)
+    if !t.ok {
+        remove_file_quiet(tar_path)
+        remove_dir_quiet(pdir)
+        let why = t.stderr.trim().clone()
+        if why == "" { why = "tar exited ${t.code}" }
+        return ("", "failed to pack workspace: ${why}")
+    }
+    let bytes = try { std.sys.Fs.read(tar_path)? } catch { std.sys.IoError { .. } => std.Vec.new() }
+    remove_file_quiet(tar_path)
+    remove_dir_quiet(pdir)
+    if bytes.len() == 0 {
         return ("", "packed workspace is empty")
     }
-    (p.stdout.trim().clone(), "")
+    (std.enc.base64_str(bytes, std.enc.Base64.Standard), "")
 }
 
 pub fn upload_b64_to_boat(sandbox_id: str, remote_path: str, b64: str) -> (bool, str, bool) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {

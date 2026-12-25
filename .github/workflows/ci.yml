@@ -81,6 +81,31 @@ jobs:
           chmod +x /tmp/boatfactory-standalone
           (cd /tmp && ./boatfactory-standalone version | grep -x "$ver" && ./boatfactory-standalone check && ./boatfactory-standalone autocaptain > /dev/null && ./boatfactory-standalone fleet --scenario logo > /dev/null && ./boatfactory-standalone factory > /dev/null)
           rm -f /tmp/boatfactory-standalone
+      - name: Detached start smoke (helper and spawn --detach, no Boat created)
+        run: |
+          set -euo pipefail
+          bin="$PWD/${{ matrix.asset }}"
+          work=$(mktemp -d)
+          export BOATFACTORY_HOME="$work/home"
+          export BOATFACTORY_NO_SELF_UPDATE=1
+          unset BOAT_API_KEY || true
+          "$bin" __detach-launch append "$work/helper.log" -- "$bin" version
+          for i in $(seq 1 40); do grep -q "boatfactory v" "$work/helper.log" 2>/dev/null && break; sleep 0.25; done
+          grep -q "boatfactory v" "$work/helper.log"
+          mkdir -p "$work/repo"
+          git -C "$work/repo" init -q
+          git -C "$work/repo" config user.email t@t
+          git -C "$work/repo" config user.name t
+          echo hi > "$work/repo/a.txt"
+          git -C "$work/repo" add a.txt
+          git -C "$work/repo" commit -q -m init
+          echo prompt > "$work/prompt.txt"
+          "$bin" spawn --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd true --run-id ci-detach --json
+          log="$BOATFACTORY_HOME/runs/ci-detach/run.log"
+          for i in $(seq 1 40); do grep -q "BOAT_API_KEY is not set" "$log" 2>/dev/null && break; sleep 0.25; done
+          cat "$log"
+          grep -q "BOAT_API_KEY is not set" "$log"
+          echo "detached start ok on $(uname -s) $(uname -m)"
 
   macos:
     name: macOS (Apple Silicon + Intel x64)
@@ -110,6 +135,31 @@ jobs:
           chmod +x /tmp/boatfactory-standalone
           (cd /tmp && ./boatfactory-standalone > /dev/null && ./boatfactory-standalone version | grep -x "$ver" && ./boatfactory-standalone check && ./boatfactory-standalone autocaptain > /dev/null && ./boatfactory-standalone fleet --scenario logo > /dev/null && ./boatfactory-standalone factory > /dev/null)
           rm -f /tmp/boatfactory-standalone
+      - name: Detached start smoke on Apple Silicon (helper and spawn --detach, no Boat created)
+        run: |
+          set -euo pipefail
+          bin="$PWD/boatfactory-darwin-arm64"
+          work=$(mktemp -d)
+          export BOATFACTORY_HOME="$work/home"
+          export BOATFACTORY_NO_SELF_UPDATE=1
+          unset BOAT_API_KEY || true
+          "$bin" __detach-launch append "$work/helper.log" -- "$bin" version
+          for i in $(seq 1 40); do grep -q "boatfactory v" "$work/helper.log" 2>/dev/null && break; sleep 0.25; done
+          grep -q "boatfactory v" "$work/helper.log"
+          mkdir -p "$work/repo"
+          git -C "$work/repo" init -q
+          git -C "$work/repo" config user.email t@t
+          git -C "$work/repo" config user.name t
+          echo hi > "$work/repo/a.txt"
+          git -C "$work/repo" add a.txt
+          git -C "$work/repo" commit -q -m init
+          echo prompt > "$work/prompt.txt"
+          "$bin" spawn --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd true --run-id ci-detach --json
+          log="$BOATFACTORY_HOME/runs/ci-detach/run.log"
+          for i in $(seq 1 40); do grep -q "BOAT_API_KEY is not set" "$log" 2>/dev/null && break; sleep 0.25; done
+          cat "$log"
+          grep -q "BOAT_API_KEY is not set" "$log"
+          echo "detached start ok on $(uname -s) $(uname -m)"
       - uses: actions/upload-artifact@v4
         with:
           name: boatfactory-darwin-amd64-ci
@@ -131,6 +181,31 @@ jobs:
           uname -m
           chmod +x /tmp/bf-intel/boatfactory-darwin-amd64
           (cd /tmp && /tmp/bf-intel/boatfactory-darwin-amd64 > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 version | grep -x "$ver" && /tmp/bf-intel/boatfactory-darwin-amd64 check && /tmp/bf-intel/boatfactory-darwin-amd64 autocaptain > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 fleet --scenario logo > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 factory > /dev/null)
+      - name: Detached start smoke on Intel Mac (helper and spawn --detach, no Boat created)
+        run: |
+          set -euo pipefail
+          bin="/tmp/bf-intel/boatfactory-darwin-amd64"
+          work=$(mktemp -d)
+          export BOATFACTORY_HOME="$work/home"
+          export BOATFACTORY_NO_SELF_UPDATE=1
+          unset BOAT_API_KEY || true
+          "$bin" __detach-launch append "$work/helper.log" -- "$bin" version
+          for i in $(seq 1 40); do grep -q "boatfactory v" "$work/helper.log" 2>/dev/null && break; sleep 0.25; done
+          grep -q "boatfactory v" "$work/helper.log"
+          mkdir -p "$work/repo"
+          git -C "$work/repo" init -q
+          git -C "$work/repo" config user.email t@t
+          git -C "$work/repo" config user.name t
+          echo hi > "$work/repo/a.txt"
+          git -C "$work/repo" add a.txt
+          git -C "$work/repo" commit -q -m init
+          echo prompt > "$work/prompt.txt"
+          "$bin" spawn --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd true --run-id ci-detach --json
+          log="$BOATFACTORY_HOME/runs/ci-detach/run.log"
+          for i in $(seq 1 40); do grep -q "BOAT_API_KEY is not set" "$log" 2>/dev/null && break; sleep 0.25; done
+          cat "$log"
+          grep -q "BOAT_API_KEY is not set" "$log"
+          echo "detached start ok on $(uname -s) $(uname -m)"
 
   windows:
     name: Windows (x64 + arm64)
@@ -186,6 +261,44 @@ jobs:
             Pop-Location
             Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
           }
+      - name: Detached start smoke on Windows x64 (helper and spawn --detach, no Boat created)
+        run: |
+          $bin = (Resolve-Path .\boatfactory-windows-amd64.exe).Path
+          $work = Join-Path $env:RUNNER_TEMP ("bf-detach-" + [guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $env:BOATFACTORY_HOME = Join-Path $work "home"
+          $env:BOATFACTORY_NO_SELF_UPDATE = "1"
+          Remove-Item Env:BOAT_API_KEY -ErrorAction SilentlyContinue
+          $hlog = Join-Path $work "helper.log"
+          & $bin __detach-launch append $hlog -- $bin version
+          if ($LASTEXITCODE -ne 0) { throw "detach helper exited $LASTEXITCODE" }
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            if ((Test-Path $hlog) -and ((Get-Content $hlog -Raw) -match "boatfactory v")) { $ok = $true; break }
+            Start-Sleep -Milliseconds 250
+          }
+          if (-not $ok) { throw "detach helper did not write the child output on Windows x64" }
+          $repo = Join-Path $work "repo"
+          New-Item -ItemType Directory -Force -Path $repo | Out-Null
+          git -C $repo init -q
+          git -C $repo config user.email t@t
+          git -C $repo config user.name t
+          Set-Content -Path (Join-Path $repo "a.txt") -Value "hi"
+          git -C $repo add a.txt
+          git -C $repo commit -q -m init
+          $prompt = Join-Path $work "prompt.txt"
+          Set-Content -Path $prompt -Value "prompt"
+          & $bin spawn --detach --workspace $repo --prompt $prompt --verify-cmd true --run-id ci-detach --json
+          if ($LASTEXITCODE -ne 0) { throw "spawn --detach exited $LASTEXITCODE" }
+          $log = Join-Path $env:BOATFACTORY_HOME "runs\ci-detach\run.log"
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            if ((Test-Path $log) -and ((Get-Content $log -Raw) -match "BOAT_API_KEY is not set")) { $ok = $true; break }
+            Start-Sleep -Milliseconds 250
+          }
+          if (Test-Path $log) { Get-Content $log }
+          if (-not $ok) { throw "detached loop did not run on Windows x64" }
+          Write-Host "detached start ok on Windows x64 $env:PROCESSOR_ARCHITECTURE"
       - uses: actions/upload-artifact@v4
         with:
           name: boatfactory-windows-arm64-ci
@@ -229,3 +342,41 @@ jobs:
           } finally {
             Pop-Location
           }
+      - name: Detached start smoke on Windows ARM64 (helper and spawn --detach, no Boat created)
+        run: |
+          $bin = (Join-Path $env:RUNNER_TEMP "bf-win-arm64\boatfactory-windows-arm64.exe")
+          $work = Join-Path $env:RUNNER_TEMP ("bf-detach-" + [guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $env:BOATFACTORY_HOME = Join-Path $work "home"
+          $env:BOATFACTORY_NO_SELF_UPDATE = "1"
+          Remove-Item Env:BOAT_API_KEY -ErrorAction SilentlyContinue
+          $hlog = Join-Path $work "helper.log"
+          & $bin __detach-launch append $hlog -- $bin version
+          if ($LASTEXITCODE -ne 0) { throw "detach helper exited $LASTEXITCODE" }
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            if ((Test-Path $hlog) -and ((Get-Content $hlog -Raw) -match "boatfactory v")) { $ok = $true; break }
+            Start-Sleep -Milliseconds 250
+          }
+          if (-not $ok) { throw "detach helper did not write the child output on Windows ARM64" }
+          $repo = Join-Path $work "repo"
+          New-Item -ItemType Directory -Force -Path $repo | Out-Null
+          git -C $repo init -q
+          git -C $repo config user.email t@t
+          git -C $repo config user.name t
+          Set-Content -Path (Join-Path $repo "a.txt") -Value "hi"
+          git -C $repo add a.txt
+          git -C $repo commit -q -m init
+          $prompt = Join-Path $work "prompt.txt"
+          Set-Content -Path $prompt -Value "prompt"
+          & $bin spawn --detach --workspace $repo --prompt $prompt --verify-cmd true --run-id ci-detach --json
+          if ($LASTEXITCODE -ne 0) { throw "spawn --detach exited $LASTEXITCODE" }
+          $log = Join-Path $env:BOATFACTORY_HOME "runs\ci-detach\run.log"
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            if ((Test-Path $log) -and ((Get-Content $log -Raw) -match "BOAT_API_KEY is not set")) { $ok = $true; break }
+            Start-Sleep -Milliseconds 250
+          }
+          if (Test-Path $log) { Get-Content $log }
+          if (-not $ok) { throw "detached loop did not run on Windows ARM64" }
+          Write-Host "detached start ok on Windows ARM64 $env:PROCESSOR_ARCHITECTURE"

@@ -3,6 +3,9 @@ namespace boatfactory
 pub fn resolve_self_bin() -> str needs { std.sys.Env, std.sys.Process } {
     let env_bin = env_var("BOATFACTORY_BIN").trim().clone()
     if env_bin != "" { return env_bin }
+    // The platform's own path of the running binary works on Linux, macOS, and Windows.
+    let native = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => "" }
+    if native.trim() != "" { return native.trim().clone() }
     let p = sh("if [ -e /proc/$$PPID/exe ]; then readlink -f /proc/$$PPID/exe; elif command -v boatfactory >/dev/null 2>&1; then command -v boatfactory; else echo boatfactory; fi")
     if p.ok && p.stdout.trim() != "" { return p.stdout.trim().clone() }
     "boatfactory"
@@ -115,26 +118,25 @@ pub fn cmd_spawn(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
     let exe = resolve_self_bin()
     let log_p = ledger_log_path(run_id)
-    let cmd = "nohup ${shell_quote(exe)} loop --run-id ${shell_quote(run_id)} --workspace ${shell_quote(ws.path)} --prompt ${shell_quote(prompt_file)} --verify-cmd ${shell_quote(verify_cmd)} --size ${shell_quote(size)} --ttl ${ttl} --max-iters ${max_iters}"
-    if harness_one != "" { cmd.push(" --harness ${shell_quote(harness_one)}") }
-    if harnesses_csv != "" { cmd.push(" --harnesses ${shell_quote(harnesses_csv)}") }
-    if from_snap != "" { cmd.push(" --from ${shell_quote(from_snap)}") }
-    if idem_key != "" { cmd.push(" --idempotency-key ${shell_quote(idem_key)}") }
-    if review_h != "" { cmd.push(" --review ${shell_quote(review_h)}") }
-    if stagger_raw != "" { cmd.push(" --stagger ${shell_quote(stagger_raw)}") }
-    if out_dir != "" { cmd.push(" --out ${shell_quote(out_dir)}") }
-    cmd.push(" >> ${shell_quote(log_p)} 2>&1 </dev/null & echo $$!")
+    let largs: Vec<str> = ["loop", "--run-id", run_id.clone(), "--workspace", ws.path.clone(), "--prompt", prompt_file.clone(), "--verify-cmd", verify_cmd.clone(), "--size", size.clone(), "--ttl", "${ttl}", "--max-iters", "${max_iters}"]
+    if harness_one != "" { largs.push("--harness"); largs.push(harness_one.clone()) }
+    if harnesses_csv != "" { largs.push("--harnesses"); largs.push(harnesses_csv.clone()) }
+    if from_snap != "" { largs.push("--from"); largs.push(from_snap.clone()) }
+    if idem_key != "" { largs.push("--idempotency-key"); largs.push(idem_key.clone()) }
+    if review_h != "" { largs.push("--review"); largs.push(review_h.clone()) }
+    if stagger_raw != "" { largs.push("--stagger"); largs.push(stagger_raw.clone()) }
+    if out_dir != "" { largs.push("--out"); largs.push(out_dir.clone()) }
 
-    let sp = sh(cmd)
+    let sp = spawn_detached(exe, largs, log_p, true)
     if !sp.ok {
         meta.status = "failed"
-        meta.error = "failed to spawn detached loop: ${sp.stderr.trim()}"
+        meta.error = "failed to spawn detached loop: ${sp.error}"
         meta.finished_at = now_utc()
         let _ = save_run_meta(meta)
         if as_json { out("{\"ok\": false, \"run_id\": ${json_quote(run_id)}, \"error\": ${json_quote(meta.error)}}\n") } else { err("spawn: ${meta.error}\n") }
         return 1
     }
-    let pid = parse_i64_or(sp.stdout.trim(), 0)
+    let pid = sp.pid
     meta.pid = pid
     meta.status = "running"
     meta.updated_at = now_utc()

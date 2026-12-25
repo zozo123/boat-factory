@@ -131,6 +131,7 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
         "loop" => cmd_loop(rest),
         "base" => cmd_base(rest),
         "spawn" => cmd_spawn(rest),
+        "__detach-launch" => cmd_detach_launch(rest),
         "apply" => cmd_apply(rest),
         "run" => cmd_run(rest),
         "context" => cmd_context(rest),
@@ -145,7 +146,13 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
 }
 
 pub fn main() -> u8 needs { std.sys.Host } {
-    dispatch(std.os.args())
+    let args = std.os.args()
+    // The hidden detach helper must stay fast and must not swap binaries mid-launch.
+    let helper = args.len() > 0 && args[0] == DETACH_HELPER_CMD
+    if !helper {
+        let _ = self_update()
+    }
+    dispatch(args)
 }
 
 test "version is v5.0.0" {
