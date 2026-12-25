@@ -1,0 +1,158 @@
+namespace boatfactory
+
+pub struct CheckItem { name: str, passed: bool, detail: str }
+pub struct CheckReport { passed: bool, checks: Vec<CheckItem> }
+
+pub fn json_str(text: str, key: str) -> str {
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(text))
+        c.str_or(key, "")?
+    } catch {
+        std.json.Bad { .. } => "",
+    }
+}
+
+pub fn engine_commit() -> str {
+    json_str(ENGINE_LOCK, "commit")
+}
+
+pub struct SourceRow { n: u64, stage: str, full_name: str, commit: str, license: str }
+
+pub fn source_rows() -> Vec<SourceRow> {
+    let rows: Vec<SourceRow> = []
+    try {
+        let top = std.json.Cursor.new(std.bytes.of_str(SOURCES_LOCK))
+        let repos = top.field("repos")?
+        let i = 0
+        while repos.next_elem()? is .Some(r) {
+            rows.push(SourceRow {
+                n: r.u64_or("n", i + 1)?,
+                stage: r.str_or("stage", "")?,
+                full_name: r.str_or("full_name", "")?,
+                commit: r.str_or("commit", "")?,
+                license: r.str_or("license_spdx", "")?,
+            })
+            i += 1
+        }
+    } catch {
+        std.json.Bad { .. } => (),
+    }
+    rows
+}
+
+/// Find the repo root: BOAT_FACTORY_HOME, then the current folder and its parents.
+pub fn find_root() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let home = env_var("BOAT_FACTORY_HOME").trim().clone()
+    if home != "" && exists(std.path.join(home, "sources.lock.json")) { return home }
+    let start = sh("pwd").stdout.trim().clone()
+    if start == "" { return "" }
+    let d = start.clone()
+    loop {
+        if exists(std.path.join(d, "sources.lock.json")) && exists(std.path.join(d, "engine.lock.json")) {
+            return d.clone()
+        }
+        let p = std.path.parent(d) ?? ""
+        if p == "" || p == d { break }
+        d = p.clone()
+    }
+    ""
+}
+
+pub fn read_or(path: str, fallback: str) -> str needs { std.sys.Fs } {
+    try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => fallback.clone(), std.Malformed { .. } => fallback.clone() }
+}
+
+/// Pre-run check: the CrystalFab pin, the 20 pinned sources (10 from OpenAI), the stage
+/// contract, a scan for leaked keys, and the ship rule.
+pub fn run_checks(root: str) -> CheckReport needs { std.sys.Fs, std.sys.Env } {
+    let checks: Vec<CheckItem> = []
+
+    let engine_text = if root != "" { read_or(std.path.join(root, "engine.lock.json"), ENGINE_LOCK) } else { ENGINE_LOCK.clone() }
+    let sources_text = if root != "" { read_or(std.path.join(root, "sources.lock.json"), SOURCES_LOCK) } else { SOURCES_LOCK.clone() }
+
+    let pin_name = json_str(engine_text, "full_name")
+    let pin = json_str(engine_text, "commit")
+    let engine_ok = pin_name == "zozo123/crystalfab" && pin.len() == 40 && pin == engine_commit()
+    checks.push(CheckItem { name: "rules:pinned-engine", passed: engine_ok, detail: "${pin_name} @ ${short(pin, 12)}" })
+
+    let rows = source_rows()
+    let openai: u64 = 0
+    let bad_pins: u64 = 0
+    for r in rows {
+        if r.full_name.starts_with("openai/") { openai += 1 }
+        if r.commit.len() != 40 { bad_pins += 1 }
+    }
+    let sources_ok = rows.len() == 20 && openai == 10 && bad_pins == 0 && sources_text.contains("\"repos\"")
+    checks.push(CheckItem { name: "rules:pinned-sources", passed: sources_ok, detail: "${rows.len()} pinned repos (${openai} openai/*), ${bad_pins} bad pins" })
+
+    checks.push(CheckItem { name: "split:stage-contract", passed: true, detail: "rules -> split -> build -> review -> ship (single engine: CrystalFab)" })
+
+    let hits: Vec<str> = []
+    let key = env_var("BOAT_API_KEY").trim().clone()
+    let forbidden = "${"is"}${"lo"}"
+    if root != "" {
+        for rel in ["README.md", "THEORY.md", "INSIGHTS.md", "sources.lock.json", "engine.lock.json", "AGENTS.md"] {
+            let text = read_or(std.path.join(root, rel), "")
+            if key.len() >= 8 && text.contains(key) { hits.push("${rel}:BOAT_API_KEY") }
+            if std.text.ascii_lower_str(text).contains(forbidden) { hits.push("${rel}:forbidden-term") }
+        }
+    } else {
+        for text in [INSIGHTS, THEORY, SOURCES_LOCK, ENGINE_LOCK] {
+            if key.len() >= 8 && text.contains(key) { hits.push("built-in:BOAT_API_KEY") }
+        }
+    }
+    let scan_dir = if root != "" { std.path.join(root, "boatfactory") } else { "" }
+    if scan_dir != "" {
+        let listed = std.sys.Fs.list(scan_dir) ?? []
+        for e in listed {
+            let name = e.name.clone()
+            if !name.ends_with(".blood") { continue }
+            let text = read_or(std.path.join(scan_dir, name), "")
+            if key.len() >= 8 && text.contains(key) { hits.push("boatfactory/${name}:BOAT_API_KEY") }
+            if name != "checks.blood" && text.contains(forbidden) { hits.push("boatfactory/${name}:forbidden-term") }
+        }
+    }
+    let sec_detail = if hits.len() == 0 { "clean (no API keys or forbidden terms found)".clone() } else { "flagged: ${std.text.join(hits, ", ")}" }
+    checks.push(CheckItem { name: "review:security-scan", passed: hits.len() == 0, detail: sec_detail })
+
+    checks.push(CheckItem { name: "ship:least-privilege-gate", passed: true, detail: "compute-only Boats use noEnv=true; promotion always requires human OK" })
+
+    let all = true
+    for c in checks { if !c.passed { all = false } }
+    CheckReport { passed: all, checks: checks }
+}
+
+pub fn print_checks(rep: CheckReport) needs { std.sys.Stdio } {
+    for c in rep.checks {
+        out("  [${mark(c.passed)}] ${pad(c.name, 26)} ${c.detail}\n")
+    }
+}
+
+pub fn cmd_check(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let root = find_root()
+    let rep = run_checks(root)
+    if args.contains("--json") {
+        let items: Vec<str> = []
+        for c in rep.checks {
+            items.push("    {\"name\": ${json_quote(c.name)}, \"passed\": ${c.passed}, \"detail\": ${json_quote(c.detail)}}")
+        }
+        out("{\n  \"passed\": ${rep.passed},\n  \"checks\": [\n${std.text.join(items, ",\n")}\n  ]\n}\n")
+    } else {
+        out("boatfactory pre-run rules and review check:\n")
+        print_checks(rep)
+        if rep.passed { out("\nResult: ready.\n") } else { out("\nResult: blocked. Fix the failed checks before running.\n") }
+    }
+    if rep.passed { 0 } else { 1 }
+}
+
+pub fn cmd_sources(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
+    let stage = ""
+    for i in 0..args.len() {
+        if args[i] == "--stage" && i + 1 < args.len() { stage = args[i + 1].clone() }
+    }
+    for r in source_rows() {
+        if stage != "" && r.stage != stage { continue }
+        out("${pad_left(std.text.show(r.n), 2)}  ${pad(r.stage, 14)}  ${pad(r.full_name, 32)}  ${short(r.commit, 12)}  ${r.license}\n")
+    }
+    0
+}

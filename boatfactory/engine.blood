@@ -1,0 +1,145 @@
+namespace boatfactory
+
+// The pinned CrystalFab engine. boatfactory clones the pinned commit on demand and builds
+// CrystalFab's native operator binary 'swf' from it. 'swf phase' is CrystalFab's own offline,
+// read-only phase classifier. It is search-only and holds no scheduling authority, so
+// CrystalFab stays the one engine and boatfactory adds no second scheduler.
+
+pub struct EngineResult {
+    installed: bool,
+    checkout: str,
+    head: str,
+    pin_ok: bool,
+    swf_built: bool,
+    swf_path: str,
+    swf_version: str,
+    phase_ran: bool,
+    phase: str,
+    mode: str,
+    authority: str,
+    phase_json: str,
+    note: str,
+    ok: bool,
+}
+
+pub fn engine_dir(root: str) -> str {
+    if root != "" { std.path.join(root, ".cache/crystalfab") } else { ".cache/crystalfab" }
+}
+
+pub fn git_head(dir: str) -> str needs { std.sys.Process } {
+    run("git", ["rev-parse", "HEAD"], dir).stdout.trim().clone()
+}
+
+/// Clone or update the pinned CrystalFab commit. Returns the checkout folder, or "" on failure.
+pub fn install_engine(root: str) -> str needs { std.sys.Process, std.sys.Fs } {
+    let pin = engine_commit()
+    let dir = engine_dir(root)
+    let url = "${json_str(ENGINE_LOCK, "html_url")}.git"
+    if !exists(std.path.join(dir, ".git")) {
+        let parent = std.path.parent(dir) ?? "."
+        try { std.sys.Fs.make_dir_all(parent)? } catch { std.sys.IoError { .. } => () }
+        let c = run("git", ["clone", "--quiet", "--filter=blob:none", "--no-checkout", url.clone(), dir.clone()], "")
+        if !c.ok {
+            let c2 = run("git", ["clone", "--quiet", url, dir.clone()], "")
+            if !c2.ok { return "" }
+        }
+    }
+    if git_head(dir) != pin {
+        let co = run("git", ["checkout", "--quiet", pin.clone()], dir)
+        if !co.ok {
+            let f = run("git", ["fetch", "--quiet", "origin", pin.clone()], dir)
+            if !f.ok { let _ = run("git", ["fetch", "--quiet", "origin"], dir) }
+            let co2 = run("git", ["checkout", "--quiet", pin.clone()], dir)
+            if !co2.ok { return "" }
+        }
+    }
+    dir
+}
+
+pub fn cmd_crystalfab(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let pin = engine_commit()
+    if args.contains("install") {
+        let root = find_root()
+        let dir = install_engine(root)
+        if dir == "" { err("could not install the pinned CrystalFab commit ${pin}\n"); return 1 }
+        out("crystalfab ${pin} ready at ${dir} (HEAD ${git_head(dir)})\n")
+        return 0
+    }
+    out("CrystalFab (default engine)\n")
+    out("  repo:         ${json_str(ENGINE_LOCK, "full_name")} (${json_str(ENGINE_LOCK, "html_url")})\n")
+    out("  pinned:       ${pin} (${json_str(ENGINE_LOCK, "commit_date")})\n")
+    out("  license:      ${json_str(ENGINE_LOCK, "license_spdx")}\n")
+    out("  role:         ${json_str(ENGINE_LOCK, "role")}\n")
+    let root = find_root()
+    let dir = engine_dir(root)
+    if exists(std.path.join(dir, ".git")) {
+        out("  checkout:     ${dir} (HEAD ${git_head(dir)})\n")
+    } else {
+        out("  checkout:     not installed yet\n")
+    }
+    out("\nRun 'boatfactory crystalfab install' to clone this exact commit.\n")
+    out("'boatfactory factory' installs it, builds its native swf binary, and runs swf phase.\n")
+    0
+}
+
+/// Build CrystalFab's native swf binary from the pinned checkout, if cargo is available.
+pub fn build_swf(dir: str) -> str needs { std.sys.Process, std.sys.Fs } {
+    let bin = std.path.join(dir, "target/release/swf")
+    let stamp = std.path.join(dir, "target/release/.boatfactory-pin")
+    if exists(bin) && read_or(stamp, "").trim() == engine_commit() { return bin }
+    if !has_program("cargo") { return "" }
+    let b = run("cargo", ["build", "--release", "--locked", "-p", "swf-cli"], dir)
+    if !b.ok || !exists(bin) { return "" }
+    try { std.sys.write_text(stamp, engine_commit())? } catch { std.sys.IoError { .. } => () }
+    bin
+}
+
+/// Observation for swf phase, built from the search result.
+/// Round 1 tries several candidates; after the check, the survivors agree or not.
+pub fn phase_observation(candidates: u64, kept: u64, winner: bool) -> str {
+    let dropped: u64 = if candidates > kept { candidates - kept } else { 0 }
+    let entropy: f64 = if candidates == 0 { 0.9 } else { dropped.to_f64() / candidates.to_f64() }
+    let evidence: f64 = if winner { 0.96 } else { 0.4 }
+    let coherence: f64 = if winner { 0.95 } else { 0.5 }
+    "{\"observation\": {\"candidate_entropy\": ${entropy}, \"coherence\": ${coherence}, \"mobility\": 0.25, \"queue_pressure\": 0.1, \"queue_acceleration\": -0.1, \"resource_pressure\": 0.1, \"branching_ratio\": 0.2, \"evidence_completeness\": ${evidence}, \"context_pressure\": 0.4, \"debt_pressure\": 0.05, \"verifier_disagreement\": 0.05}}"
+}
+
+pub fn run_engine(root: str, candidates: u64, kept: u64, winner: bool) -> EngineResult needs { std.sys.Host } {
+    let pin = engine_commit()
+    let r = EngineResult {
+        installed: false, checkout: "", head: "", pin_ok: false, swf_built: false, swf_path: "", swf_version: "",
+        phase_ran: false, phase: "", mode: "", authority: "", phase_json: "", note: "", ok: false,
+    }
+    let dir = install_engine(root)
+    if dir == "" { r.note = "could not install the pinned CrystalFab commit"; return r }
+    r.installed = true
+    r.checkout = dir.clone()
+    r.head = git_head(dir)
+    r.pin_ok = r.head == pin
+    if !r.pin_ok { r.note = "checkout HEAD does not match the pin"; return r }
+    let swf = build_swf(dir)
+    if swf == "" {
+        r.note = "pinned checkout verified; swf not built (needs cargo, Rust 1.88+)"
+        r.ok = true
+        return r
+    }
+    r.swf_built = true
+    r.swf_path = swf.clone()
+    r.swf_version = run(swf, ["--version"], dir).stdout.trim().clone()
+    let obs = phase_observation(candidates, kept, winner)
+    let obs_path = std.path.join(dir, "target/release/.boatfactory-phase.json")
+    try { std.sys.write_text(obs_path, obs)? } catch { std.sys.IoError { .. } => { r.note = "could not write the phase input"; return r } }
+    let p = run(swf, ["phase", obs_path, "--json"], dir)
+    if !p.ok { r.note = "swf phase failed: ${p.stderr.trim()}"; return r }
+    r.phase_json = p.stdout.clone()
+    r.phase = json_str(p.stdout, "phase")
+    r.authority = json_str(p.stdout, "authority")
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(p.stdout))
+        r.mode = c.field("recommendation")?.str_or("mode", "")?
+    } catch { std.json.Bad { .. } => () }
+    r.phase_ran = r.phase != ""
+    r.ok = r.phase_ran
+    if !r.ok { r.note = "swf phase returned no phase" }
+    r
+}

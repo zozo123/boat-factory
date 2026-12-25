@@ -1,0 +1,192 @@
+namespace boatfactory
+
+// boatfactory factory: one command that runs the factory end to end.
+//   1. pre-run check
+//   2. pinned CrystalFab engine (install, build swf, swf phase)
+//   3. search and check (local, or on one compute-only Boat with --live)
+//   4. closed loop on live Boats with --live-loop: a writer Boat writes, a compute Boat checks
+//   5. promotion gate (a person decides)
+//   6. proof
+
+pub struct LoopCase { label: str, kind: str, expected: str, writer_boat: str, writer_model: str, program: str, check: Check, gate: Gate, decision: str, ok: bool, error: str }
+
+pub fn flag_value(args: Vec<str>, name: str) -> str {
+    for i in 0..args.len() {
+        if args[i] == name && i + 1 < args.len() { return args[i + 1].clone() }
+    }
+    ""
+}
+
+pub fn loop_case(label: str, kind: str, expected: str, program: str, writer: str, writer_model: str, err_text: str) -> LoopCase needs { std.sys.Host } {
+    let check = if program == "" {
+        Check { sandbox_id: "", no_env: true, exit_code: -1, stdout: "", expected: expected.clone(), no_credentials: false, matches: false, compute_ok: false, executed: false, error: "no program", cleanup: "" }
+    } else { check_on_compute(program, expected) }
+    let gate = decide_check(check.compute_ok, check.executed, false, check.exit_code, check.stdout)
+    let ok = false
+    if kind == "good" {
+        ok = check.compute_ok && !gate.allowed && gate.reasons.contains("missing human OK")
+    } else {
+        ok = check.executed && !check.compute_ok && !gate.allowed && gate.reasons.contains("failed compute check")
+    }
+    LoopCase { label: label.clone(), kind: kind.clone(), expected: expected.clone(), writer_boat: writer.clone(), writer_model: writer_model.clone(), program: program.clone(), check: check, decision: decision_word(gate, check.compute_ok), gate: gate, ok: ok, error: err_text.clone() }
+}
+
+pub fn run_live_loop(model_preset: str) -> Vec<LoopCase> needs { std.sys.Host } {
+    let (provider, model) = resolve_model(model_preset)
+    let cases: Vec<LoopCase> = []
+    let tasks = ["sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10)", "number of prime numbers below 100"]
+    let answers = ["385", "25"]
+    for i in 0..2 {
+        let ask = ask_model(tasks[i], provider, model)
+        cases.push(loop_case("good path ${i + 1}", "good", answers[i], ask.program, ask.sandbox_id, if ask.model == "" { model.clone() } else { ask.model }, ask.error))
+    }
+    let first = cases[0].program.clone()
+    cases.push(loop_case("rejection case, wrong expected output", "reject", "999", first, "", "", ""))
+    cases
+}
+
+pub fn cmd_factory(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let live = args.contains("--live")
+    let live_loop = args.contains("--live-loop")
+    let human_ok = args.contains("--human-ok")
+    let write_proof = args.contains("--write-proof")
+    let model = flag_value(args, "--model")
+    let root = find_root()
+    let started = now_utc()
+
+    out("boatfactory factory: end-to-end run\n\n")
+
+    out("1. Pre-run check\n")
+    let check = run_checks(root)
+    print_checks(check)
+
+    out("\n2. Pinned CrystalFab engine\n")
+    let anneal = run_anneal(live)
+    let engine = run_engine(root, anneal.round1.len(), anneal.kept, anneal.winner != "")
+    out("  [${mark(engine.pin_ok)}] pinned checkout ${short(engine_commit(), 12)} at ${if engine.checkout == "" { "(not installed)" } else { engine.checkout }} (HEAD ${short(engine.head, 12)})\n")
+    if engine.swf_built {
+        out("  [PASS] built CrystalFab's native swf from the pinned commit: ${engine.swf_version}\n")
+    }
+    if engine.phase_ran {
+        out("  [PASS] swf phase: phase=${engine.phase} mode=${engine.mode} authority=${engine.authority}\n")
+    }
+    if engine.note != "" { out("  note: ${engine.note}\n") }
+
+    out("\n3. Search and check\n")
+    print_anneal(anneal)
+
+    let loop_cases: Vec<LoopCase> = []
+    if live_loop {
+        out("\n4. Closed loop on live Boats (writer: ${resolve_model(model).1})\n")
+        if boat_key() == "" {
+            out("  BOAT_API_KEY is not set\n")
+        } else {
+            loop_cases = run_live_loop(model)
+        }
+        for c in loop_cases {
+            out("  ${pad(c.label, 40)} out=${pad(c.check.stdout, 6)} expected=${pad(c.expected, 5)} ${c.decision}: ${reasons_text(c.gate)}${if c.error == "" { "" } else { "  (${c.error})" }}\n")
+        }
+    } else {
+        out("\n4. Closed loop on live Boats: skipped (add --live-loop to run it)\n")
+    }
+
+    let winner_ok = anneal.winner != ""
+    let gate = decide_check(winner_ok, true, human_ok, if winner_ok { 0 } else { 1 }, if winner_ok { ANNEAL_EXPECTED.clone() } else { "" })
+    out("\n5. Promotion gate\n")
+    out("  winner ${if anneal.winner == "" { "none" } else { anneal.winner }} -> ${decision_word(gate, winner_ok)}: ${reasons_text(gate)}\n")
+    if !human_ok { out("  A person decides. Pass --human-ok only after a person approved this result.\n") }
+
+    let created: Vec<str> = []
+    let stopped: Vec<str> = []
+    if anneal.sandbox_id != "" {
+        created.push(anneal.sandbox_id.clone())
+        if anneal.cleanup == "stopped" { stopped.push(anneal.sandbox_id.clone()) }
+    }
+    for c in loop_cases {
+        if c.writer_boat != "" { created.push(c.writer_boat.clone()); stopped.push(c.writer_boat.clone()) }
+        if c.check.sandbox_id != "" {
+            created.push(c.check.sandbox_id.clone())
+            if c.check.cleanup == "stopped" { stopped.push(c.check.sandbox_id.clone()) }
+        }
+    }
+
+    let passed = check.passed && engine.ok && winner_ok && anneal.error == "" && gate.allowed == human_ok
+    if live_loop {
+        if loop_cases.len() != 3 { passed = false }
+        for c in loop_cases { if !c.ok { passed = false } }
+    }
+    if created.len() != stopped.len() { passed = false }
+
+    out("\n6. Proof\n")
+    out("  started ${started}, finished ${now_utc()}\n")
+    out("  engine pin ${engine_commit()}\n")
+    out("  Boats created ${created.len()}, stopped ${stopped.len()}\n")
+    out("  result: ${if passed { "as expected (correct results held for human OK, wrong results rejected)" } else { "NOT as expected, see above" }}\n")
+
+    if write_proof {
+        if root == "" { err("cannot write proof: repo root not found\n"); return 1 }
+        let md = factory_markdown(started, live_loop, human_ok, check, engine, anneal, loop_cases, gate, created, stopped, passed)
+        let js = factory_json(started, live, live_loop, human_ok, engine, anneal, loop_cases, gate, created, stopped, passed)
+        let dir = std.path.join(root, "proof")
+        try {
+            std.sys.Fs.make_dir_all(dir)?
+            std.sys.write_text(std.path.join(dir, "FACTORY.md"), md)?
+            std.sys.write_text(std.path.join(dir, "FACTORY.json"), js)?
+            out("\nWrote proof/FACTORY.md and proof/FACTORY.json\n")
+        } catch { std.sys.IoError { .. } => { err("cannot write proof\n"); return 1 } }
+    }
+    if passed { 0 } else { 1 }
+}
+
+pub fn tick() -> str { let b = std.bytes.Bytes.new(); b.push_byte(96); b.to_str() ?? "" }
+
+pub fn code(s: str) -> str { let t = tick(); "${t}${s}${t}" }
+
+pub fn factory_markdown(started: str, live_loop: bool, human_ok: bool, check: CheckReport, engine: EngineResult, anneal: Anneal, loop_cases: Vec<LoopCase>, gate: Gate, created: Vec<str>, stopped: Vec<str>, passed: bool) -> str {
+    let m = "# Factory proof: boatfactory factory\n\n"
+    m.push("- Command: ${code("boatfactory factory")} (written in the Blood language, no Python on your machine)\n")
+    m.push("- Started at: ${started}\n- Search checks: ${anneal.mode}\n- Live closed loop: ${live_loop}\n- Human OK: ${human_ok}\n- Passed: ${passed}\n\n")
+    m.push("## 1. Pre-run check\n\n| Check | Result | Detail |\n| --- | --- | --- |\n")
+    for c in check.checks { m.push("| ${c.name} | ${mark(c.passed)} | ${c.detail} |\n") }
+    m.push("\n## 2. Pinned CrystalFab engine\n\n")
+    m.push("- Pin: ${code(engine_commit())}\n- Checkout HEAD matches pin: ${engine.pin_ok}\n- swf built from the pinned commit: ${engine.swf_built} ${engine.swf_version}\n")
+    m.push("- swf phase: phase=${engine.phase}, mode=${engine.mode}, authority=${engine.authority}\n")
+    if engine.note != "" { m.push("- Note: ${engine.note}\n") }
+    m.push("\n## 3. Search and check\n\n| Candidate | Output | Kept |\n| --- | --- | :---: |\n")
+    for c in anneal.round1 { m.push("| ${code(c.name)} | ${c.output} | ${yes_no(c.kept)} |\n") }
+    m.push("\nWinner: ${code(anneal.winner)}\n")
+    if live_loop {
+        m.push("\n## 4. Closed loop on live Boats\n\n| Case | Output | Expected | Gate |\n| --- | --- | --- | --- |\n")
+        for c in loop_cases { m.push("| ${c.label} | ${c.check.stdout} | ${c.expected} | ${c.decision}: ${reasons_text(c.gate)} |\n") }
+    }
+    m.push("\n## 5. Promotion gate\n\n- Winner decision: ${decision_word(gate, anneal.winner != "")}: ${reasons_text(gate)}\n")
+    m.push("\n## 6. Boats\n\n- Created: ${created.len()}\n- Stopped: ${stopped.len()}\n")
+    m
+}
+
+pub fn ids_json(xs: Vec<str>) -> str {
+    let q: Vec<str> = []
+    for x in xs { q.push(json_quote(x)) }
+    "[${std.text.join(q, ", ")}]"
+}
+
+pub fn factory_json(started: str, live: bool, live_loop: bool, human_ok: bool, engine: EngineResult, anneal: Anneal, loop_cases: Vec<LoopCase>, gate: Gate, created: Vec<str>, stopped: Vec<str>, passed: bool) -> str {
+    let r1: Vec<str> = []
+    for c in anneal.round1 {
+        r1.push("    {\"name\": ${json_quote(c.name)}, \"output\": ${json_quote(c.output)}, \"exit_code\": ${c.exit_code}, \"kept\": ${c.kept}}")
+    }
+    let lc: Vec<str> = []
+    for c in loop_cases {
+        lc.push("    {\"label\": ${json_quote(c.label)}, \"expected\": ${json_quote(c.expected)}, \"output\": ${json_quote(c.check.stdout)}, \"compute_ok\": ${c.check.compute_ok}, \"decision\": ${json_quote(c.decision)}, \"reasons\": ${json_quote(reasons_text(c.gate))}, \"ok\": ${c.ok}}")
+    }
+    let j = "{\n"
+    j.push("  \"command\": \"boatfactory factory\",\n  \"language\": \"Blood\",\n  \"version\": ${json_quote(VERSION)},\n")
+    j.push("  \"started_at\": ${json_quote(started)},\n  \"search_mode\": ${json_quote(anneal.mode)},\n  \"live\": ${live},\n  \"live_loop\": ${live_loop},\n  \"human_ok\": ${human_ok},\n")
+    j.push("  \"engine\": {\"pin\": ${json_quote(engine_commit())}, \"head\": ${json_quote(engine.head)}, \"pin_ok\": ${engine.pin_ok}, \"swf_built\": ${engine.swf_built}, \"swf_version\": ${json_quote(engine.swf_version)}, \"phase\": ${json_quote(engine.phase)}, \"mode\": ${json_quote(engine.mode)}, \"authority\": ${json_quote(engine.authority)}, \"note\": ${json_quote(engine.note)}},\n")
+    j.push("  \"search_round1\": [\n${std.text.join(r1, ",\n")}\n  ],\n")
+    j.push("  \"winner\": ${json_quote(anneal.winner)},\n")
+    j.push("  \"closed_loop\": [\n${std.text.join(lc, ",\n")}\n  ],\n")
+    j.push("  \"gate\": {\"allowed\": ${gate.allowed}, \"decision\": ${json_quote(decision_word(gate, anneal.winner != ""))}, \"reasons\": ${json_quote(reasons_text(gate))}},\n")
+    j.push("  \"boats_created\": ${ids_json(created)},\n  \"boats_stopped\": ${ids_json(stopped)},\n  \"passed\": ${passed}\n}\n")
+    j
+}

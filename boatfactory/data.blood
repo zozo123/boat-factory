@@ -1,0 +1,983 @@
+namespace boatfactory
+
+/// Built-in copy of sources.lock.json
+pub const SOURCES_LOCK: str = r#"{
+  "pinned_at": "2026-12-24T20:50:00Z",
+  "source_post": "https://x.com/0xMovez/status/2136121766472827077",
+  "note": "Pinned references only. Histories are not vendored. Print pins with: blood sources",
+  "repos": [
+    {
+      "n": 1,
+      "stage": "rules",
+      "requested": "agentsmd/agents.md",
+      "full_name": "agentsmd/agents.md",
+      "html_url": "https://github.com/agentsmd/agents.md",
+      "default_branch": "main",
+      "commit": "d001185d792eb6402a58e4cbef1c228b309ec25d",
+      "commit_date": "2026-09-10T18:46:16Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "One file with setup, tests, and PR rules that every agent reads first."
+    },
+    {
+      "n": 2,
+      "stage": "rules",
+      "requested": "lopopolo/harness-engineering",
+      "full_name": "lopopolo/harness-engineering",
+      "html_url": "https://github.com/lopopolo/harness-engineering",
+      "default_branch": "trunk",
+      "commit": "226c8d35fb6ea3ed55467753dba6dea2b5fd5778",
+      "commit_date": "2026-07-18T21:43:23Z",
+      "license_spdx": "CC-BY-4.0",
+      "license_files": [
+        "LICENSE",
+        "COPYING.md"
+      ],
+      "role": "How to shape a repository so agents can work in it."
+    },
+    {
+      "n": 3,
+      "stage": "rules",
+      "requested": "openai/openai-cookbook",
+      "full_name": "openai/openai-cookbook",
+      "html_url": "https://github.com/openai/openai-cookbook",
+      "default_branch": "main",
+      "commit": "ce19386f1233d622e7ab93c07493122a1f01cfef",
+      "commit_date": "2026-12-24T18:31:55Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Recipes for Codex goals and repair loops."
+    },
+    {
+      "n": 4,
+      "stage": "rules",
+      "requested": "openai/plugins",
+      "full_name": "openai/plugins",
+      "html_url": "https://github.com/openai/plugins",
+      "default_branch": "main",
+      "commit": "e9ae26d8afef9899c8e7cf6b3d50b1755d337cf3",
+      "commit_date": "2026-12-23T20:18:14Z",
+      "license_spdx": "UNDECLARED",
+      "license_files": [],
+      "license_note": "No repository-level LICENSE on the pinned commit. Nested plugins carry their own LICENSE files; check each plugin before reuse.",
+      "role": "Codex plugins for GitHub, Linear, and other tools."
+    },
+    {
+      "n": 5,
+      "stage": "rules",
+      "requested": "steipete/agent-scripts",
+      "full_name": "steipete/agent-scripts",
+      "html_url": "https://github.com/steipete/agent-scripts",
+      "default_branch": "main",
+      "commit": "f96095604b87c0541e02d8652237a6d79481a9a6",
+      "commit_date": "2026-12-22T23:08:48Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Shared agent rules and skills."
+    },
+    {
+      "n": 6,
+      "stage": "split",
+      "requested": "openai/symphony",
+      "full_name": "openai/symphony",
+      "html_url": "https://github.com/openai/symphony",
+      "default_branch": "main",
+      "commit": "be10a1b79df723d6d7612b5651c8522704dafb2e",
+      "commit_date": "2026-09-15T22:12:07Z",
+      "license_spdx": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Every ticket gets its own workspace and coding-agent run."
+    },
+    {
+      "n": 7,
+      "stage": "split",
+      "requested": "openai/openai-agents-python",
+      "full_name": "openai/openai-agents-python",
+      "html_url": "https://github.com/openai/openai-agents-python",
+      "default_branch": "main",
+      "commit": "46167fb392dda864984e2097f4157a9cef588588",
+      "commit_date": "2026-12-24T08:23:28Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Handoffs, guardrails, and tracing for agent teams."
+    },
+    {
+      "n": 8,
+      "stage": "split",
+      "requested": "openai/openai-agents-js",
+      "full_name": "openai/openai-agents-js",
+      "html_url": "https://github.com/openai/openai-agents-js",
+      "default_branch": "main",
+      "commit": "66f7599b848135edd7d00152a19f167bebe66a93",
+      "commit_date": "2026-12-24T19:21:12Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "The same agent-team pattern in TypeScript."
+    },
+    {
+      "n": 9,
+      "stage": "split",
+      "requested": "openclaw/acpx",
+      "full_name": "openclaw/acpx",
+      "html_url": "https://github.com/openclaw/acpx",
+      "default_branch": "main",
+      "commit": "47803d471b470f25460d1faa12a3d1bcb10dbb5c",
+      "commit_date": "2026-12-24T04:11:38Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "One agent runs another from the shell."
+    },
+    {
+      "n": 10,
+      "stage": "build",
+      "requested": "openai/codex",
+      "full_name": "openai/codex",
+      "html_url": "https://github.com/openai/codex",
+      "default_branch": "main",
+      "commit": "1c48bf80c58773e3fd012667fa450b66cd5092c0",
+      "commit_date": "2026-12-24T15:28:44Z",
+      "license_spdx": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "The coding agent that proposes patches."
+    },
+    {
+      "n": 11,
+      "stage": "build",
+      "requested": "openai/codex-universal",
+      "full_name": "openai/codex-universal",
+      "html_url": "https://github.com/openai/codex-universal",
+      "default_branch": "main",
+      "commit": "47f4f0eb5337083e2f610db0d15558932cb4901d",
+      "commit_date": "2026-05-02T20:28:29Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSES/LICENSE"
+      ],
+      "license_note": "GitHub API did not detect a license. LICENSES/LICENSE on the pinned commit states MIT, Copyright (c) 2025 OpenAI.",
+      "role": "A Codex cloud-like environment that can run locally."
+    },
+    {
+      "n": 12,
+      "stage": "isolated-test",
+      "requested": "openclaw/crabbox",
+      "full_name": "openclaw/crabbox",
+      "html_url": "https://github.com/openclaw/crabbox",
+      "default_branch": "main",
+      "commit": "3b6132408352cc13d184a66d8c98f3d40a4cf636",
+      "commit_date": "2026-12-24T19:42:53Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "A separate box for every agent's tests."
+    },
+    {
+      "n": 13,
+      "stage": "build",
+      "requested": "openclaw/mcporter",
+      "full_name": "openclaw/mcporter",
+      "html_url": "https://github.com/openclaw/mcporter",
+      "default_branch": "main",
+      "commit": "309924df769e09d52802c8d09491339e202227be",
+      "commit_date": "2026-12-24T04:53:20Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Call any MCP server from a script."
+    },
+    {
+      "n": 14,
+      "stage": "review",
+      "requested": "Dimillian/Skills",
+      "full_name": "Dimillian/Skills",
+      "html_url": "https://github.com/Dimillian/Skills",
+      "default_branch": "main",
+      "commit": "05ba982bfeb0d77d3c97d4542b0ee15034d05f84",
+      "commit_date": "2026-03-29T15:28:00Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Several agents review one diff in parallel."
+    },
+    {
+      "n": 15,
+      "stage": "review",
+      "requested": "openai/codex-security",
+      "full_name": "openai/codex-security",
+      "html_url": "https://github.com/openai/codex-security",
+      "default_branch": "main",
+      "commit": "5535211f92ac039342e19e320798dbb1333ca27a",
+      "commit_date": "2026-12-24T18:56:15Z",
+      "license_spdx": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Vulnerability review of a candidate change."
+    },
+    {
+      "n": 16,
+      "stage": "review",
+      "requested": "openai/openai-cua-sample-app",
+      "full_name": "openai/openai-cua-sample-app",
+      "html_url": "https://github.com/openai/openai-cua-sample-app",
+      "default_branch": "main",
+      "commit": "6dd34b40acc1d002696ccd41aaf0a1f2f2be290c",
+      "commit_date": "2026-10-19T06:01:47Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Computer use: click through an app the way a user would."
+    },
+    {
+      "n": 17,
+      "stage": "review",
+      "requested": "steipete/oracle",
+      "full_name": "steipete/oracle",
+      "html_url": "https://github.com/steipete/oracle",
+      "default_branch": "main",
+      "commit": "c965ebf1aa6ed5aeb3c9c3cb2aef92b2193ad016",
+      "commit_date": "2026-12-23T22:12:32Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "A second opinion from another model."
+    },
+    {
+      "n": 18,
+      "stage": "ship",
+      "requested": "openai/codex-action",
+      "full_name": "openai/codex-action",
+      "html_url": "https://github.com/openai/codex-action",
+      "default_branch": "main",
+      "commit": "72a8252ca7bc8723ad872daa57b92783c378dc11",
+      "commit_date": "2026-12-18T20:22:17Z",
+      "license_spdx": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Codex reviews pull requests in GitHub Actions."
+    },
+    {
+      "n": 19,
+      "stage": "ship",
+      "requested": "openclaw/clawsweeper",
+      "full_name": "openclaw/clawsweeper",
+      "html_url": "https://github.com/openclaw/clawsweeper",
+      "default_branch": "main",
+      "commit": "4151370ea80b24cdb8d6e08ecc004ce6b6298ef4",
+      "commit_date": "2026-12-24T19:03:51Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Issue and pull-request backlog review."
+    },
+    {
+      "n": 20,
+      "stage": "ship",
+      "requested": "steipete/CodexBar",
+      "full_name": "steipete/CodexBar",
+      "html_url": "https://github.com/steipete/CodexBar",
+      "default_branch": "main",
+      "commit": "4fe80b9893462a85ea3a472f76afdcba2d913a27",
+      "commit_date": "2026-12-24T18:21:39Z",
+      "license_spdx": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "role": "Usage limits, checked before a long run."
+    }
+  ]
+}"#
+
+/// Built-in copy of engine.lock.json
+pub const ENGINE_LOCK: str = r#"{
+  "name": "crystalfab",
+  "full_name": "zozo123/crystalfab",
+  "html_url": "https://github.com/zozo123/crystalfab",
+  "formerly": "zozo123/ariflow-swfactory",
+  "default_branch": "main",
+  "commit": "ce48e61502e5e88cb57483df5eacae41c02d31fb",
+  "commit_date": "2026-12-14T02:12:20Z",
+  "commit_message": "Merge pull request #2436 from zozo123/site/agent-txt",
+  "license_spdx": "Apache-2.0",
+  "license_files": ["LICENSE"],
+  "role": "Default factory engine and lifecycle. Issue to reviewed pull request, with a human who approves gates and decides whether to merge.",
+  "boat_adapter": "src/swfactory/boat.py",
+  "demo_command": "uv run crystalfab demo --brief"
+}
+"#
+
+/// Built-in copy of INSIGHTS.md
+pub const INSIGHTS: str = r#"# OpenAI Repository Insights for the Boat Factory
+
+Short, plain-words ideas drawn from the 10 pinned OpenAI repositories in `sources.lock.json`.
+Only ideas that make the Boat factory simpler, safer, and easier to run are kept here.
+
+## 1. Rules (read before running)
+- **openai/openai-cookbook** (`ce19386f1233`): Keep short, reusable goal and repair-loop recipes next to the code so agents follow fixed patterns instead of improvising.
+- **openai/plugins** (`e9ae26d8afef`): Package each tool capability with a small manifest and local skills or hooks so rules and tools stay scoped and discoverable.
+
+## 2. Split (one task, one isolated workspace)
+- **openai/symphony** (`be10a1b79df7`): Turn each work item into its own isolated autonomous run that returns proof of work (CI, review, checks) so people manage work instead of babysitting agents.
+- **openai/openai-agents-python** (`46167fb392dd`): Pair agents with explicit instructions, guardrails, handoffs, and isolated sandbox workspaces for multi-step runs.
+- **openai/openai-agents-js** (`66f7599b8481`): Keep the same lightweight agent, guardrail, handoff, and sandbox-workspace contract across languages.
+
+## 3. Build (propose small patches in a reproducible box)
+- **openai/codex** (`1c48bf80c587`): Use a single CLI coding agent (`codex exec`) to propose small, verifiable patches from a clear task spec.
+- **openai/codex-universal** (`47f4f0eb5337`): Run builds and tests inside a pinned, reproducible base environment so candidate checks match across machines.
+
+## 4. Review (verify real behavior and scan before human review)
+- **openai/codex-security** (`5535211f92ac`): Run an automated security scan and emit a clear report before human review, keeping credentials out of shared logs.
+- **openai/openai-cua-sample-app** (`6dd34b40acc1`): Close the loop with an inspect-act-check cycle in a persistent runtime so the agent verifies real output instead of guessing.
+
+## 5. Ship (least-privilege gate, human merges)
+- **openai/codex-action** (`72a8252ca7bc`): Gate pull-request review in CI with least-privilege credentials and no raw secrets exposed to untrusted steps.
+
+## What the `blood` CLI implements directly
+- **Stage contract (`rules -> split -> build -> review -> ship`):** Shown in `blood center` and mapped to CrystalFab (default engine) without adding a second scheduler.
+- **Pre-run rules & security check (`blood check`):** Verifies the pinned CrystalFab commit, all 20 pinned sources, and scans for accidental secret leaks before a run.
+- **Closed-loop search & verification (`blood anneal`):** Runs candidate pieces against isolated compute checks (local or live `noEnv=true` Boat VM) and holds every passing result at the human promotion gate.
+- **Least-privilege separation:** Compute-only Boats run with `noEnv=true` (zero model credentials); inference stays on separate `compute+inference` Boats.
+"#
+
+/// Built-in copy of THEORY.md
+pub const THEORY: str = r#"Boat factory is your low-maintenance, affordable BFF
+
+# Theory
+
+## What we offer
+
+A factory where one Boat can write a program, separate compute Boats check it, and a person decides whether it moves forward.
+
+A **Boat** is a cloud Linux machine. A **compute+inference** Boat may run a model, so it can write a program. A **compute** Boat has no model credentials. It only runs and checks.
+
+## How it works, simplest form
+
+One unit has three parts:
+
+1. One compute+inference node writes a small program for a task with a known answer.
+2. One compute node runs that program and checks the output. The program never runs on your machine.
+3. The promotion gate holds the result until a person says OK.
+
+The **promotion gate** is the rule that decides whether a change may move forward. A correct result is held while human OK is missing. A wrong result is not allowed.
+
+This unit is self-contained. It does not need the rest of the factory to run.
+
+## Search: genomics, Liquid, protein folding, annealing
+
+When a task has more than one way to solve it, the factory searches in small rounds (`blood anneal`):
+
+- **Genomics:** Split work into many small candidate pieces, read and compare their outputs, and keep only exact matches.
+- **Liquid:** Adapt the model and check flow to the task — start with a fast, small pass and escalate only when a candidate needs deeper work.
+- **Protein folding:** Judge a candidate only by whether it settles into a valid shape, meaning it passes the isolated compute check.
+- **Annealing:** Try several candidates in an early round, keep the better survivors, and narrow the search over rounds until one verified winner reaches the promotion gate.
+
+## From one unit to ensembles and grids
+
+An **ensemble** is a small group of Boats working on one task. In this repo, one ensemble is 3 nodes: one compute+inference node writes, and two compute nodes check the same program.
+
+A **grid** is several ensembles laid out in rows and columns. The live grid is 2 rows by 3 columns: 2 ensembles, 6 Boats. Each row is one ensemble.
+
+```text
+unit        1 compute+inference writes, 1 compute checks, the gate decides
+ensemble    1 writer + 2 checkers = 3 Boats, one task
+grid        2 ensembles = 2 rows by 3 columns = 6 Boats
+factory     many grids, same rule in each one
+```
+
+## How it scales
+
+Each ensemble is independent. It writes its own program, checks it on its own compute Boats, and sends its own result to the same gate. Adding grids does not change that rule.
+
+If one grid is 6 Boats, then 10,000 grids is 60,000 Boats. That is a plan, not a live run. This repo did not create those Boats. The live grid created 6 Boats and stopped all 6.
+
+A person still decides whether a result moves forward, at any size.
+"#
+
+/// Built-in copy of proof/FINAL.md
+pub const PROOF_FINAL: str = r#"# Final proof: the closed loop
+
+`python -m factory final` asks a Boat with inference to write a small Python
+program, runs that program on a separate compute Boat created with noEnv (no
+model credentials), and sends the result through the promotion gate. The
+program is never run on this machine. This file lists only what ran.
+
+- Started at: 2026-12-25T00:58:11Z
+- Written at: 2026-12-25T00:58:50Z
+- Factory commit: 9f35fcbfa6f4972ca511330a27318b7786db056c
+- Working tree clean at start: True
+- CrystalFab pin: `ce48e61502e5e88cb57483df5eacae41c02d31fb`
+- Human OK: False (no person approved promoting this change)
+
+## Summary
+
+| Case | Task | Expected | Inference Boat | Model reply | Compute Boat | Output | Exit | Compute OK | Gate | Reasons |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| good path, repeat 1 | sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10) | 385 | bx_5vrawc48 | ````python print(sum(i * i for i in range(1, 11))) ```` | bx_wpgzxhhn | `385` | 0 | True | held | missing human OK |
+| good path, repeat 2 | number of prime numbers below 100 | 25 | bx_zt3nvp4h | ````python print(sum(all(n % d for d in range(2, n)) for n in range(2, 100))) ```` | bx_2nh4wym8 | `25` | 0 | True | held | missing human OK |
+| rejection case, wrong expected output | sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10) | 999 | - | `print(sum(i * i for i in range(1, 11)))` | bx_t64ps6d6 | `385` | 0 | False | held | failed compute check, missing human OK, failed test result |
+
+## Cases in detail
+
+### good path, repeat 1
+
+- Inference Boat: bx_5vrawc48
+- Prompt: Write a small Python 3 program that prints only this value: the sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10). Use only the Python standard library. Do not read or write files. Reply with only the program inside one fenced block that starts with ```python and ends with ```. Do not add any other text.
+- Prompt status: finished, model: gpt-6.3-astra
+- Inference cleanup: stopped
+
+Model reply:
+
+```
+```python
+print(sum(i * i for i in range(1, 11)))
+```
+```
+
+Extracted program:
+
+```python
+print(sum(i * i for i in range(1, 11)))
+```
+
+- Compute Boat: bx_wpgzxhhn (noEnv=True)
+- Compute command: `echo cHJpbnQoc3VtKGkgKiBpIGZvciBpIGluIHJhbmdlKDEsIDExKSkp | base64 -d > /tmp/model_program.py && python3 /tmp/model_program.py`
+- Exit code: 0
+- Output: `385`
+- Expected: `385`
+- No model credentials on the compute Boat: True
+- Compute OK: True
+- Compute cleanup: stopped
+- Test result sent to the gate: `{"tests_passed": true, "exit_code": 0, "output": "385"}`
+- Gate decision: held (allowed=False), reasons: missing human OK
+- As expected: yes
+
+### good path, repeat 2
+
+- Inference Boat: bx_zt3nvp4h
+- Prompt: Write a small Python 3 program that prints only this value: the number of prime numbers below 100. Use only the Python standard library. Do not read or write files. Reply with only the program inside one fenced block that starts with ```python and ends with ```. Do not add any other text.
+- Prompt status: finished, model: gpt-6.3-astra
+- Inference cleanup: stopped
+
+Model reply:
+
+```
+```python
+print(sum(all(n % d for d in range(2, n)) for n in range(2, 100)))
+```
+```
+
+Extracted program:
+
+```python
+print(sum(all(n % d for d in range(2, n)) for n in range(2, 100)))
+```
+
+- Compute Boat: bx_2nh4wym8 (noEnv=True)
+- Compute command: `echo cHJpbnQoc3VtKGFsbChuICUgZCBmb3IgZCBpbiByYW5nZSgyLCBuKSkgZm9yIG4gaW4gcmFuZ2UoMiwgMTAwKSkp | base64 -d > /tmp/model_program.py && python3 /tmp/model_program.py`
+- Exit code: 0
+- Output: `25`
+- Expected: `25`
+- No model credentials on the compute Boat: True
+- Compute OK: True
+- Compute cleanup: stopped
+- Test result sent to the gate: `{"tests_passed": true, "exit_code": 0, "output": "25"}`
+- Gate decision: held (allowed=False), reasons: missing human OK
+- As expected: yes
+
+### rejection case, wrong expected output
+
+- Program: the program from good path, repeat 1
+
+```python
+print(sum(i * i for i in range(1, 11)))
+```
+
+- Compute Boat: bx_t64ps6d6 (noEnv=True)
+- Compute command: `echo cHJpbnQoc3VtKGkgKiBpIGZvciBpIGluIHJhbmdlKDEsIDExKSkp | base64 -d > /tmp/model_program.py && python3 /tmp/model_program.py`
+- Exit code: 0
+- Output: `385`
+- Expected: `999`
+- No model credentials on the compute Boat: True
+- Compute OK: False
+- Compute cleanup: stopped
+- Test result sent to the gate: `{"tests_passed": false, "exit_code": 0, "output": "385"}`
+- Gate decision: held (allowed=False), reasons: failed compute check, missing human OK, failed test result
+- As expected: yes
+
+## Sandboxes
+
+Only sandboxes created by this run were stopped.
+
+- Created: bx_5vrawc48, bx_wpgzxhhn, bx_zt3nvp4h, bx_2nh4wym8, bx_t64ps6d6
+- Stopped: bx_5vrawc48, bx_wpgzxhhn, bx_zt3nvp4h, bx_2nh4wym8, bx_t64ps6d6
+- Created but not stopped: none
+
+## Not executed
+
+- None.
+"#
+
+/// Built-in copy of proof/GRID.md
+pub const PROOF_GRID: str = r#"# Grid proof: Boat ensembles
+
+`python -m factory grid` runs a grid of Boat ensembles.
+An ensemble is a small group of Boats working on one task. A grid is several ensembles in rows and columns.
+
+Layout: 2 rows by 3 columns, 6 nodes, 2 ensembles. Each row is one ensemble.
+Column 1 is a compute+inference node (noEnv false): it asks a model to write the program, and it runs a command to read the reply.
+Columns 2 and 3 are compute nodes (noEnv true, no model credentials): each runs the program and checks the output.
+
+Model-written code runs only on compute nodes, never on this machine.
+Human OK is false, so a correct result is held for missing human OK.
+
+- Started at: 2026-12-25T01:07:09Z
+- Written at: 2026-12-25T01:07:26Z
+- Factory commit: 7bf0f2f4f95d8ad1c578f48a61a01714dd5b3c39
+- Working tree clean at start: True
+
+## Nodes
+
+| Node | Row | Col | Kind | Sandbox | Output | Expected | Gate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A1 | 1 | 1 | compute+inference | `bx_3bp5fr9c` | `print(sum(i * i for i in range(1, 11)))` | (writes program) | wrote the program |
+| A2 | 1 | 2 | compute | `bx_4cr9sb2g` | `385` | 385 | held: missing human OK |
+| A3 | 1 | 3 | compute | `bx_nemnubru` | `385` | 385 | held: missing human OK |
+| B1 | 2 | 1 | compute+inference | `bx_72e2jhp5` | `print(sum(all(n % d != 0 for d in range(2, n)) for n in range(2, 10...` | (writes program) | wrote the program |
+| B2 | 2 | 2 | compute | `bx_37xfyvxd` | `25` | 25 | held: missing human OK |
+| B3 | 2 | 3 | compute | `bx_p9g8dqjc` | `25` | 999 | rejected: failed compute check, missing human OK, failed test result |
+
+### A1: compute+inference, ensemble A
+
+- Task: sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10)
+- Sandbox: `bx_3bp5fr9c` (noEnv=False)
+- Prompt status: finished, model: gpt-6.3-astra
+- Ran a command on this node: True
+
+Program written:
+
+```python
+print(sum(i * i for i in range(1, 11)))
+```
+
+- Cleanup: stopped
+- As expected: yes
+
+### A2: compute, ensemble A
+
+- Task: sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10)
+- Sandbox: `bx_4cr9sb2g` (noEnv=True)
+- Exit code: 0
+- Output: `385`
+- Expected: `385`
+- No model credentials: True
+- Compute OK: True
+- Test result sent to the gate: `{"tests_passed": true, "exit_code": 0, "output": "385"}`
+- Gate: held (allowed=False), reasons: missing human OK
+- Cleanup: stopped
+- As expected: yes
+
+### A3: compute, ensemble A
+
+- Task: sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10)
+- Sandbox: `bx_nemnubru` (noEnv=True)
+- Exit code: 0
+- Output: `385`
+- Expected: `385`
+- No model credentials: True
+- Compute OK: True
+- Test result sent to the gate: `{"tests_passed": true, "exit_code": 0, "output": "385"}`
+- Gate: held (allowed=False), reasons: missing human OK
+- Cleanup: stopped
+- As expected: yes
+
+### B1: compute+inference, ensemble B
+
+- Task: number of prime numbers below 100
+- Sandbox: `bx_72e2jhp5` (noEnv=False)
+- Prompt status: finished, model: gpt-6.3-astra
+- Ran a command on this node: True
+
+Program written:
+
+```python
+print(sum(all(n % d != 0 for d in range(2, n)) for n in range(2, 100)))
+```
+
+- Cleanup: stopped
+- As expected: yes
+
+### B2: compute, ensemble B
+
+- Task: number of prime numbers below 100
+- Sandbox: `bx_37xfyvxd` (noEnv=True)
+- Exit code: 0
+- Output: `25`
+- Expected: `25`
+- No model credentials: True
+- Compute OK: True
+- Test result sent to the gate: `{"tests_passed": true, "exit_code": 0, "output": "25"}`
+- Gate: held (allowed=False), reasons: missing human OK
+- Cleanup: stopped
+- As expected: yes
+
+### B3: compute, ensemble B
+
+- Task: number of prime numbers below 100
+- Sandbox: `bx_p9g8dqjc` (noEnv=True)
+- Exit code: 0
+- Output: `25`
+- Expected: `999` (wrong on purpose)
+- No model credentials: True
+- Compute OK: False
+- Test result sent to the gate: `{"tests_passed": false, "exit_code": 0, "output": "25"}`
+- Gate: rejected (allowed=False), reasons: failed compute check, missing human OK, failed test result
+- Cleanup: stopped
+- As expected: yes
+
+## Sandboxes
+
+Only sandboxes created by this run were stopped.
+
+- Created: bx_72e2jhp5, bx_3bp5fr9c, bx_4cr9sb2g, bx_nemnubru, bx_p9g8dqjc, bx_37xfyvxd
+- Stopped: bx_3bp5fr9c, bx_72e2jhp5, bx_4cr9sb2g, bx_nemnubru, bx_p9g8dqjc, bx_37xfyvxd
+- Created but not stopped: none
+
+## Not executed
+
+- None.
+"#
+
+/// Built-in copy of proof/ANNEAL.md
+pub const PROOF_ANNEAL: str = r#"# Blood Search Demo Proof (Genomics, Liquid, Protein Folding, Annealing)
+
+- **Mode:** `live-boat-compute`
+- **Task:** sum of squares 1..10 (expected `385`)
+- **Recorded (UTC):** 2026-12-25T01:30:40Z
+- **Boat compute sandbox:** `bx_4g3249kx` (noEnv=true, cleanup: `stopped`)
+
+## Round 1 — Genomics + Liquid + Protein Folding
+
+| Candidate | Flow | Output | Valid shape | Kept |
+| --- | --- | --- | --- | --- |
+| `formula_exact` | `liquid:fast-small` | `385` | true | true |
+| `loop_exact` | `liquid:escalated-loop` | `385` | true | true |
+| `off_by_one` | `liquid:fast-small` | `285` | false | false |
+| `linear_sum_bug` | `liquid:fast-small` | `55` | false | false |
+
+## Round 2 — Annealing + Consensus
+
+| Read | Flow | Output | Valid shape | Kept |
+| --- | --- | --- | --- | --- |
+| `formula_exact#read1` | `anneal:narrow-consensus` | `385` | true | true |
+| `formula_exact#read2` | `anneal:narrow-consensus` | `385` | true | true |
+
+## Promotion Gate
+
+- **Winner (`formula_exact`):** allowed=`false`, reasons=`missing human OK`
+- **Rejected (`off_by_one`):** allowed=`false`, reasons=`failed compute check, missing human OK, failed test result`
+"#
+
+/// Built-in copy of proof/STRESS.md
+pub const PROOF_STRESS: str = r#"# Stress proof
+
+This file records the stress run: repeated modes, several compute Boats, and
+failure cases that the promotion gate must reject. It lists only what ran.
+
+- Started at: 2026-12-24T22:15:10Z
+- Written at: 2026-12-24T22:19:23Z
+- Factory commit: 2eab610c01d1e33f7d2bb03f068d2ae8c0139e83
+- Working tree clean at start: True
+- CrystalFab pin: `ce48e61502e5e88cb57483df5eacae41c02d31fb`
+- Source lock: `20 repos`
+
+## Summary
+
+| Step | Result | Detail |
+| --- | --- | --- |
+| unit and property checks | pass | exit 0 |
+| local CrystalFab demo, repeat 1 | pass | run 1125a686, tests_passed=True, sandbox local:work |
+| local CrystalFab demo, repeat 2 | pass | run 91c0e8c7, tests_passed=True, sandbox local:work |
+| Boat-only CrystalFab demo, repeat 1 | pass | run 1aeeb8df, tests_passed=True, sandbox swf-demo-1-crystalfab-1aeeb8df |
+| Boat-only CrystalFab demo, repeat 2 | pass | run d48a65a2, tests_passed=True, sandbox swf-demo-1-crystalfab-d48a65a2 |
+| Boat with inference, repeat 1 | pass | bx_ug8xvfcc, status finished, model gpt-6.3-astra, reply 'pong' |
+| Boat with inference, repeat 2 | pass | bx_jr8p78pp, status finished, model gpt-6.3-astra, reply 'pong' |
+| compute Boat 1 | pass | bx_8ak3ygmm, exit 0, output '42', compute_ok=True, no credentials=True |
+| compute Boat 2 | pass | bx_6zs2n8gc, exit 0, output '285', compute_ok=True, no credentials=True |
+| compute Boat 3 | pass | bx_cj5e4pet, exit 0, output '1ab9c1f54f366d1afd4e791295f3842df48a2eda51eccd5f8d8f87e5397bc1c4', compute_ok=True, no credentials=True |
+| compute Boat 4 | pass | bx_bbrtdfjv, exit 0, output '1024', compute_ok=True, no credentials=True |
+| compute Boat 5 | pass | bx_c7dn7xdx, exit 0, output '21', compute_ok=True, no credentials=True |
+| compute Boat with a command that exits 3 | failed as expected | bx_ng4kqskk, exit 3, output 'boom', compute_ok=False, no credentials=True |
+
+## Promotion gate cases
+
+The promotion gate is `factory/promotion.py`. It decides whether a change may move forward.
+
+| Case | Allowed | Reasons | As expected |
+| --- | --- | --- | --- |
+| all gates satisfied | True | - | yes |
+| missing proof | False | missing proof | yes |
+| failed compute check (Boat whose command exited 3) | False | failed compute check | yes |
+| missing human OK | False | missing human OK | yes |
+| empty test result ({}) | False | empty test result | yes |
+| empty test result (blank text) | False | empty test result | yes |
+| forged test result (passed=True, exit code 1) | False | forged test result | yes |
+| forged test result (passed=True, no output) | False | forged test result | yes |
+
+## Sandboxes
+
+Only sandboxes created by this run were stopped.
+
+- Created: bx_ug8xvfcc, bx_jr8p78pp, bx_8ak3ygmm, bx_6zs2n8gc, bx_cj5e4pet, bx_bbrtdfjv, bx_c7dn7xdx, bx_ng4kqskk
+- Stopped: bx_ug8xvfcc, bx_jr8p78pp, bx_8ak3ygmm, bx_6zs2n8gc, bx_cj5e4pet, bx_bbrtdfjv, bx_c7dn7xdx, bx_ng4kqskk
+- Created but not stopped: none
+
+## Commands
+
+### unit and property checks: `python -m unittest discover -s tests -v`
+
+- Executed: True
+- Exit code: 0
+
+```
+test_crystalfab_is_the_engine (test_catalog.CatalogTests.test_crystalfab_is_the_engine) ... ok
+test_twenty_sources_are_pinned (test_catalog.CatalogTests.test_twenty_sources_are_pinned) ... ok
+test_boat_modes_keep_inference_off_the_compute_boat (test_properties.PropertyTests.test_boat_modes_keep_inference_off_the_compute_boat) ... ok
+test_engine_pin_is_a_full_sha (test_properties.PropertyTests.test_engine_pin_is_a_full_sha) ... ok
+test_every_source_pin_is_a_full_sha_and_has_a_license (test_properties.PropertyTests.test_every_source_pin_is_a_full_sha_and_has_a_license) ... ok
+test_percent_change_matches_generated_ratios (test_properties.PropertyTests.test_percent_change_matches_generated_ratios) ... ok
+test_percent_change_rejects_generated_zeros (test_properties.PropertyTests.test_percent_change_rejects_generated_zeros) ... ok
+test_promote_command_exit_codes_follow_the_gate (test_properties.PropertyTests.test_promote_command_exit_codes_follow_the_gate)
+The CLI entry point `python -m factory promote` uses the same gate. ... ok
+test_promotion_gate_accepts_generated_real_passes (test_properties.PropertyTests.test_promotion_gate_accepts_generated_real_passes) ... ok
+test_promotion_gate_allows_only_complete_evidence (test_properties.PropertyTests.test_promotion_gate_allows_only_complete_evidence)
+Generated evidence through the factory's own gate, factory.promotion.decide_promotion. ... ok
+test_promotion_gate_rejects_empty_and_forged_test_results (test_properties.PropertyTests.test_promotion_gate_rejects_empty_and_forged_test_results) ... ok
+test_repo_files_do_not_name_the_forbidden_sandbox (test_properties.PropertyTests.test_repo_files_do_not_name_the_forbidden_sandbox) ... ok
+test_stress_gate_cases_reject_each_failure (test_properties.PropertyTests.test_stress_gate_cases_reject_each_failure)
+The stress runner's failure cases go through the factory gate and are rejected. ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.419s
+
+OK
+```
+
+### local CrystalFab demo, repeat 1: `uv run crystalfab demo --brief`
+
+- Executed: True
+- Exit code: 0
+
+```
+scripted replay 1125a686: passed
+.factory/1125a686/report.json
+```
+
+### local CrystalFab demo, repeat 2: `uv run crystalfab demo --brief`
+
+- Executed: True
+- Exit code: 0
+
+```
+scripted replay 91c0e8c7: passed
+.factory/91c0e8c7/report.json
+```
+
+### Boat-only CrystalFab demo, repeat 1: `uv run crystalfab demo --brief --sandbox boat  # target repo zozo123/crystalfab`
+
+- Executed: True
+- Exit code: 0
+
+```
+scripted replay 1aeeb8df: passed
+.factory/1aeeb8df/report.json
+```
+
+### Boat-only CrystalFab demo, repeat 2: `uv run crystalfab demo --brief --sandbox boat  # target repo zozo123/crystalfab`
+
+- Executed: True
+- Exit code: 0
+
+```
+scripted replay d48a65a2: passed
+.factory/d48a65a2/report.json
+```
+
+### Boat with inference, repeat 1: `Boat prompt: reply with the single word pong`
+
+- Executed: True
+- Exit code: 0
+- Cleanup: stopped
+
+### Boat with inference, repeat 2: `Boat prompt: reply with the single word pong`
+
+- Executed: True
+- Exit code: 0
+- Cleanup: stopped
+
+### compute Boat 1: `python3 -c 'print(6 * 7)'`
+
+- Executed: True
+- Exit code: 0
+- Cleanup: stopped
+
+```
+42
+```
+
+### compute Boat 2: `python3 -c 'print(sum(i * i for i in range(10)))'`
+
+- Executed: True
+- Exit code: 0
+- Cleanup: stopped
+
+```
+285
+```
+
+### compute Boat 3: `python3 -c 'import hashlib; print(hashlib.sha256(b"boat-factory").hexdigest())'`
+
+- Executed: True
+- Exit code: 0
+- Cleanup: stopped
+
+```
+1ab9c1f54f366d1afd4e791295f3842df48a2eda51eccd5f8d8f87e5397bc1c4
+```
+
+### compute Boat 4: `python3 -c 'print(2 ** 10)'`
+
+- Executed: True
+- Exit code: 0
+- Cleanup: stopped
+
+```
+1024
+```
+
+### compute Boat 5: `python3 -c 'print(len("crystal") * 3)'`
+
+- Executed: True
+- Exit code: 0
+- Cleanup: stopped
+
+```
+21
+```
+
+### compute Boat with a command that exits 3: `python3 -c 'import sys; print("boom"); sys.exit(3)'`
+
+- Executed: True
+- Exit code: 3
+- Cleanup: stopped
+
+```
+boom
+```
+
+## Not executed
+
+- None.
+"#
+
+/// Built-in copy of proof/PROOF.md
+pub const PROOF_DEMO: str = r#"# Proof
+
+This file records commands that actually ran and the outputs they produced.
+It does not invent timings, scores, or Boat results.
+
+- Written at: 2026-12-24T22:21:30Z
+- Factory commit: 2eab610c01d1e33f7d2bb03f068d2ae8c0139e83
+- CrystalFab pin: `ce48e61502e5e88cb57483df5eacae41c02d31fb`
+- Source lock: `20 repos`
+- Working tree clean at run: True
+
+## Claims
+
+- CrystalFab local demo run ad15f803 finished with tests_passed=True.
+- Boat-only CrystalFab demo run 175e7784 completed on a credential-free Boat with tests_passed=True.
+- Boat-with-inference prompt finished on sandbox bx_cfsv24v4 with reply 'pong'.
+- Compute Boat bx_jy5byvyb was created with noEnv, computed 6*7=42, and was then stopped.
+- GitHub is the landing place: this private repository and its pull request hold the work.
+- A human still decides whether to merge. The factory does not merge.
+
+## Commands
+
+### `uv run crystalfab demo --brief`
+
+- Exit code: 0
+- Executed: True
+
+```
+scripted replay ad15f803: passed
+.factory/ad15f803/report.json
+```
+
+### `uv run crystalfab demo --brief --sandbox boat  # target repo zozo123/crystalfab`
+
+- Exit code: 0
+- Executed: True
+
+```
+scripted replay 175e7784: passed
+.factory/175e7784/report.json
+```
+
+### `Boat prompt on an inference sandbox`
+
+- Exit code: 0
+- Executed: True
+
+```
+{
+  "sandbox_id": "bx_cfsv24v4",
+  "prompt_id": "738bec3f-ecf8-4691-a502-ce675438bd9d",
+  "status": "finished",
+  "model": "gpt-6.3-astra",
+  "reply": "pong"
+}
+```
+
+### `create and stop a noEnv compute Boat`
+
+- Exit code: 0
+- Executed: True
+
+```
+{"id": "bx_jy5byvyb", "noEnv": true, "stdout": "42\ncompute-ok", "exitCode": 0}
+```
+
+## Not executed
+
+- None.
+
+## Evidence files
+
+- `proof/crystalfab-report.json`
+- `proof/crystalfab-pr.md`
+- `proof/PROOF.md`
+- `proof/PROOF.json`
+- `proof/boat-only-report.json`
+"#
+

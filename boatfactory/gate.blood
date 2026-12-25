@@ -1,0 +1,74 @@
+namespace boatfactory
+
+pub struct Gate { allowed: bool, reasons: Vec<str>, test_result: str }
+
+pub fn reasons_text(g: Gate) -> str {
+    if g.reasons.len() == 0 { return "none" }
+    std.text.join(g.reasons, ", ")
+}
+
+/// Same rules as the original promotion gate: pass, fail, empty, or forged.
+/// test_kind: "missing", "text", "object", or "other".
+pub fn classify(test_kind: str, text: str, has_passed: bool, passed: bool, has_exit: bool, exit_zero: bool, has_output: bool, output: str) -> str {
+    if test_kind == "missing" { return "empty" }
+    if test_kind == "text" {
+        if text.trim() == "" { return "empty" }
+        return "forged"
+    }
+    if test_kind != "object" { return "forged" }
+    if !has_passed { return "empty" }
+    if !passed { return "fail" }
+    if !has_exit || !exit_zero { return "forged" }
+    if !has_output || output.trim() == "" { return "forged" }
+    "pass"
+}
+
+/// The promotion gate. A result moves forward only with a passed compute check, a proof,
+/// a real passing test result, and a human OK.
+pub fn decide(compute_ok: bool, proof_present: bool, human_ok: bool, test_status: str) -> Gate {
+    let reasons: Vec<str> = []
+    if !compute_ok { reasons.push("failed compute check") }
+    if !proof_present { reasons.push("missing proof") }
+    if !human_ok { reasons.push("missing human OK") }
+    if test_status == "empty" { reasons.push("empty test result") }
+    if test_status == "forged" { reasons.push("forged test result") }
+    if test_status == "fail" { reasons.push("failed test result") }
+    Gate { allowed: reasons.len() == 0, reasons: reasons, test_result: test_status.clone() }
+}
+
+/// Gate for a compute check result: tests_passed, exit_code and output come from the check.
+pub fn decide_check(compute_ok: bool, proof_present: bool, human_ok: bool, exit_code: i64, output: str) -> Gate {
+    let status = classify("object", "", true, compute_ok, true, exit_code == 0, true, output)
+    decide(compute_ok, proof_present, human_ok, status)
+}
+
+pub fn decision_word(g: Gate, compute_ok: bool) -> str {
+    if g.allowed { return "promoted" }
+    if !compute_ok { return "rejected" }
+    "held"
+}
+
+test "gate holds a correct result until a person says OK" {
+    let g = decide_check(true, true, false, 0, "385")
+    assert !g.allowed
+    assert reasons_text(g) == "missing human OK"
+    let ok = decide_check(true, true, true, 0, "385")
+    assert ok.allowed
+}
+
+test "gate rejects a wrong result" {
+    let g = decide_check(false, true, true, 0, "285")
+    assert !g.allowed
+    assert g.reasons.contains("failed compute check")
+    assert g.reasons.contains("failed test result")
+}
+
+test "gate rejects forged and empty test results" {
+    assert classify("text", "passed", false, false, false, false, false, "") == "forged"
+    assert classify("text", "  ", false, false, false, false, false, "") == "empty"
+    assert classify("missing", "", false, false, false, false, false, "") == "empty"
+    assert classify("object", "", true, true, true, false, true, "ok") == "forged"
+    assert classify("object", "", true, true, true, true, true, "") == "forged"
+    let g = decide(true, true, true, "forged")
+    assert !g.allowed
+}

@@ -10,16 +10,17 @@ Read this file before changing the repository.
 
 ## Setup
 
-- Go 1.22 or newer is the only requirement. The product path has no Python.
-- `blood crystalfab install` clones the pinned CrystalFab commit into `.cache/crystalfab`.
+- The CLI `boatfactory` is written in the Blood language (https://blood-lang.org/). Sources are in `boatfactory/`.
+- Install Blood and Clang 16+. Then `cd boatfactory && blood build --release -o boatfactory`.
+- The product path has no Python on your machine.
 
 ## Tests
 
-- `go test ./...`
-- `CGO_ENABLED=0 go build -o bin/blood ./cmd/blood && ./bin/blood demo && ./bin/blood stress`
+- `cd boatfactory && blood test`
+- `./boatfactory/boatfactory factory`
 
 ## Pull requests
 
 - Do not change the 20 upstream repositories or CrystalFab.
 - Record licenses and commit pins when a source changes.
-- Do not commit API keys or built binaries (`bin/` is ignored; releases hold the binaries).
+- Do not commit API keys or built binaries (releases hold the binaries).

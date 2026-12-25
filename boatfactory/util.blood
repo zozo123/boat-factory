@@ -1,0 +1,94 @@
+namespace boatfactory
+
+pub const VERSION: str = "v0.2.0"
+pub const TAGLINE: str = "Boat factory is your low-maintenance, affordable BFF"
+
+pub fn out(s: str) needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(s)? } catch { std.sys.IoError { .. } => () }
+}
+
+pub fn err(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(s)
+}
+
+pub struct Proc { code: u8, ok: bool, stdout: str, stderr: str }
+
+/// Run a program and capture its output. A program that cannot start gives code 127.
+pub fn run_env(program: str, args: Vec<str>, cwd: str, env: Option<Vec<str>>) -> Proc needs { std.sys.Process } {
+    let c = std.sys.Command {
+        program: program.clone(),
+        args: args.clone(),
+        cwd: cwd.clone(),
+        env: env.clone(),
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 0,
+    }
+    try {
+        let o = std.sys.Process.run_status(c)?
+        let code = match o.status { .Code { code } => code, .Signal { .. } => 128, .Unknown => 1 }
+        Proc { code: code, ok: code == 0, stdout: o.stdout.clone(), stderr: o.stderr.clone() }
+    } catch {
+        std.sys.IoError { .. } => Proc { code: 127, ok: false, stdout: "", stderr: "could not run ${program}" },
+    }
+}
+
+pub fn run(program: str, args: Vec<str>, cwd: str) -> Proc needs { std.sys.Process } {
+    run_env(program, args, cwd, .None)
+}
+
+pub fn sh(script: str) -> Proc needs { std.sys.Process } {
+    run("sh", ["-c", script.clone()], "")
+}
+
+pub fn has_program(name: str) -> bool needs { std.sys.Process } {
+    sh("command -v ${name} >/dev/null 2>&1").ok
+}
+
+pub fn env_var(name: str) -> str needs { std.sys.Env } {
+    std.sys.Env.var(name) ?? ""
+}
+
+pub fn now_utc() -> str needs { std.sys.Clock } {
+    std.time.format_rfc3339(std.sys.Clock.wall())
+}
+
+pub fn sleep_s(n: i64) needs { std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.seconds(n))
+}
+
+pub fn pad(s: str, n: u64) -> str {
+    let r = s.clone()
+    while r.len() < n { r.push(" ") }
+    r
+}
+
+pub fn pad_left(s: str, n: u64) -> str {
+    let r = ""
+    while r.len() + s.len() < n { r.push(" ") }
+    r.push(s)
+    r
+}
+
+pub fn short(s: str, n: u64) -> str {
+    if s.len() <= n { return s.clone() }
+    s[0..s.floor_char_boundary(n)].clone()
+}
+
+pub fn json_quote(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    std.json.push_str_with(mut b, s, std.json.PutStrOptions {})
+    b.to_str() ?? "\"\""
+}
+
+pub fn yes_no(b: bool) -> str {
+    if b { "yes" } else { "no" }
+}
+
+pub fn mark(b: bool) -> str {
+    if b { "PASS" } else { "FAIL" }
+}
+
+pub fn exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}

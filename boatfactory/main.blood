@@ -1,0 +1,174 @@
+namespace boatfactory
+
+pub const ART: str = r#"                      \   |   /
+                       .-'-.
+                   ---(  *  )---        BOATFACTORY // BOAT FACTORY
+                       '-.-'            COMMAND CENTER
+                      /   |   \
+              |
+              |\
+              | \
+              |  \      .------------------.
+              |   \     |  write -> check  |
+       _______|____\___ |  -> human gate   |
+       \  boatfactory   /'------------------'
+        \______________/
+     ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+    ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~"#
+
+pub fn center() needs { std.sys.Stdio } {
+    out("${ART}\n\n")
+    out("  ${TAGLINE}\n")
+    out("  One binary, written in the Blood language. One Boat writes, compute Boats check, you decide.\n\n")
+    let bar = "+-------------------------------------------------------------------------------+"
+    out("${bar}\n")
+    out("| NODES       compute-only       noEnv=true, no model creds; runs and checks      |\n")
+    out("|             compute+inference  Codex (${CODEX_MODEL}) + Opus 5.6 (${OPUS_MODEL})              |\n")
+    out("| ENGINE      CrystalFab         zozo123/crystalfab @ ${short(engine_commit(), 12)} (Apache-2.0)   |\n")
+    out("| STAGES      rules -> split -> build -> review -> ship  (10 OpenAI repos)       |\n")
+    out("| RUN         boatfactory factory: check -> engine -> search -> gate -> proof    |\n")
+    out("${bar}\n\n")
+    out("Commands (one Blood binary, no Python):\n")
+    out("  boatfactory factory     Run the factory end to end: pre-run check, pinned CrystalFab engine,\n")
+    out("                          search and check, promotion gate, proof.\n")
+    out("                          --live checks on one compute-only Boat; --live-loop adds the live\n")
+    out("                          closed loop (writer Boat + compute Boats); --write-proof writes proof/.\n")
+    out("  boatfactory             Show this command center\n")
+    out("  boatfactory check       Pre-run rules and security check (--json)\n")
+    out("  boatfactory anneal      Search demo (--live uses one compute-only Boat)\n")
+    out("  boatfactory final       Closed loop on live Boats: write, check, gate (--model opus)\n")
+    out("  boatfactory crystalfab  Show the pinned CrystalFab engine ('crystalfab install' clones it)\n")
+    out("  boatfactory sources     List the 20 pinned source repos (--stage)\n")
+    out("  boatfactory insights    Print the takeaways from the 10 pinned OpenAI repos\n")
+    out("  boatfactory theory      Print the short theory\n")
+    out("  boatfactory promote     Promotion gate: --compute-ok --proof-present --human-ok --test-result JSON\n")
+    out("  boatfactory proof       Show a recorded run: --kind factory|final|grid|anneal|stress|demo\n")
+    out("  boatfactory version     Print the version\n")
+}
+
+pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
+    let compute = args.contains("--compute-ok")
+    let proof = args.contains("--proof-present")
+    let human = args.contains("--human-ok")
+    let raw = flag_value(args, "--test-result")
+    let status = "missing"
+    let text = ""
+    let has_passed = false
+    let passed = false
+    let has_exit = false
+    let exit_zero = false
+    let has_output = false
+    let output = ""
+    if raw != "" {
+        status = "other"
+        try {
+            let c = std.json.Cursor.new(std.bytes.of_str(raw))
+            let k = c.kind()?
+            if k is std.json.Kind.Str { status = "text"; text = c.as_str()? }
+            else if k is std.json.Kind.Object {
+                status = "object"
+                if c.get_field("tests_passed")? is .Some(p) {
+                    if p.kind()? is std.json.Kind.Bool { has_passed = true; passed = p.as_bool()? }
+                }
+                if c.get_field("exit_code")? is .Some(e) {
+                    if e.kind()? is std.json.Kind.Number { has_exit = true; exit_zero = e.as_i64()? == 0 }
+                }
+                if c.get_field("output")? is .Some(o) {
+                    has_output = true
+                    if o.kind()? is std.json.Kind.Str { output = o.as_str()? }
+                }
+            } else if k is std.json.Kind.Null { status = "missing" }
+        } catch { std.json.Bad { .. } => { status = "text"; text = raw.clone() } }
+    }
+    let g = decide(compute, proof, human, classify(status, text, has_passed, passed, has_exit, exit_zero, has_output, output))
+    out("promotion gate: allowed=${g.allowed} decision=${decision_word(g, compute)} reasons=${reasons_text(g)} test_result=${g.test_result}\n")
+    if g.allowed { 0 } else { 1 }
+}
+
+pub fn cmd_proof(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let kind = flag_value(args, "--kind")
+    if kind == "" { kind = "factory" }
+    let root = find_root()
+    let file = match kind {
+        "factory" => "FACTORY.md",
+        "final" => "FINAL.md",
+        "grid" => "GRID.md",
+        "anneal" => "ANNEAL.md",
+        "stress" => "STRESS.md",
+        "demo" => "PROOF.md",
+        _ => "",
+    }
+    if file == "" { err("unknown proof kind ${kind} (use: factory, final, grid, anneal, stress, demo)\n"); return 2 }
+    if root != "" {
+        let text = read_or(std.path.join(std.path.join(root, "proof"), file), "")
+        if text != "" { out(text); return 0 }
+    }
+    let built = match kind {
+        "final" => PROOF_FINAL,
+        "grid" => PROOF_GRID,
+        "anneal" => PROOF_ANNEAL,
+        "stress" => PROOF_STRESS,
+        "demo" => PROOF_DEMO,
+        _ => "",
+    }
+    if built == "" { err("proof/${file} not found; run 'boatfactory factory --write-proof' first\n"); return 1 }
+    out(built)
+    0
+}
+
+pub fn cmd_final(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let model = flag_value(args, "--model")
+    if boat_key() == "" { err("BOAT_API_KEY is not set\n"); return 1 }
+    out("Closed loop on live Boats (writer: ${resolve_model(model).1})\n")
+    let cases = run_live_loop(model)
+    let ok = cases.len() == 3
+    let created: u64 = 0
+    let stopped: u64 = 0
+    for c in cases {
+        out("  ${pad(c.label, 40)} out=${pad(c.check.stdout, 6)} expected=${pad(c.expected, 5)} ${c.decision}: ${reasons_text(c.gate)}${if c.error == "" { "" } else { "  (${c.error})" }}\n")
+        if !c.ok { ok = false }
+        if c.writer_boat != "" { created += 1; stopped += 1 }
+        if c.check.sandbox_id != "" { created += 1; if c.check.cleanup == "stopped" { stopped += 1 } }
+    }
+    out("Boats created ${created}, stopped ${stopped}\n")
+    if created != stopped { ok = false }
+    if ok { 0 } else { 1 }
+}
+
+pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    if args.len() == 0 { center(); return 0 }
+    let cmd = args[0].clone()
+    let rest = args.slice(1, args.len())
+    match cmd {
+        "center" | "help" | "-h" | "--help" => { center(); 0 },
+        "factory" | "e2e" => cmd_factory(rest),
+        "check" => cmd_check(rest),
+        "anneal" | "demo" => cmd_anneal(rest),
+        "final" => cmd_final(rest),
+        "crystalfab" | "engine" => cmd_crystalfab(rest),
+        "sources" => cmd_sources(rest),
+        "insights" => { out(INSIGHTS); 0 },
+        "theory" => { out(THEORY); 0 },
+        "promote" => cmd_promote(rest),
+        "proof" => cmd_proof(rest),
+        "version" | "--version" | "-V" => { out("boatfactory ${VERSION}\n"); 0 },
+        _ => { err("unknown command ${cmd}\n\n"); center(); 2 },
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    dispatch(std.os.args())
+}
+
+test "version is v0.2.0" {
+    assert VERSION == "v0.2.0"
+}
+
+test "sources lock has 20 repos, 10 from OpenAI" {
+    let rows = source_rows()
+    let openai: u64 = 0
+    for r in rows { if r.full_name.starts_with("openai/") { openai += 1 } }
+    assert rows.len() == 20
+    assert openai == 10
+    assert engine_commit().len() == 40
+}

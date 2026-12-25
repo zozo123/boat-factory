@@ -1,0 +1,135 @@
+namespace boatfactory
+
+pub struct Cand { name: str, round: u64, flow: str, command: str, complexity: u64, output: str, exit_code: i64, kept: bool }
+
+pub struct Anneal {
+    mode: str,
+    sandbox_id: str,
+    cleanup: str,
+    round1: Vec<Cand>,
+    round2: Vec<Cand>,
+    kept: u64,
+    winner: str,
+    winner_gate: Gate,
+    rejected: str,
+    rejected_gate: Gate,
+    error: str,
+}
+
+pub const ANNEAL_EXPECTED: str = "385"
+
+pub fn candidate_specs() -> Vec<Cand> {
+    [
+        Cand { name: "formula_exact", round: 1, flow: "liquid:fast-small", command: "awk 'BEGIN{n=10; print n*(n+1)*(2*n+1)/6}'", complexity: 1, output: "", exit_code: -1, kept: false },
+        Cand { name: "loop_exact", round: 1, flow: "liquid:escalated-loop", command: "awk 'BEGIN{s=0; for(i=1;i<=10;i++) s+=i*i; print s}'", complexity: 2, output: "", exit_code: -1, kept: false },
+        Cand { name: "off_by_one", round: 1, flow: "liquid:fast-small", command: "awk 'BEGIN{s=0; for(i=1;i<10;i++) s+=i*i; print s}'", complexity: 2, output: "", exit_code: -1, kept: false },
+        Cand { name: "linear_sum_bug", round: 1, flow: "liquid:fast-small", command: "awk 'BEGIN{s=0; for(i=1;i<=10;i++) s+=i; print s}'", complexity: 1, output: "", exit_code: -1, kept: false },
+    ]
+}
+
+/// Run one candidate. boat_id "" means run it on this machine with sh; otherwise on that compute-only Boat.
+pub fn run_candidate(boat_id: str, c: Cand, name: str, round: u64) -> Cand needs { std.sys.Process, std.sys.Env } {
+    let r = c.clone()
+    r.name = name.clone()
+    r.round = round
+    if boat_id == "" {
+        let p = sh(c.command)
+        r.output = p.stdout.trim().clone()
+        r.exit_code = p.code.to_i64()
+    } else {
+        let o = boat_command(boat_id, c.command, 30)
+        r.output = o.stdout.trim().clone()
+        r.exit_code = o.exit_code
+        if o.error != "" { r.output = "error: ${o.error}" }
+    }
+    r.kept = r.exit_code == 0 && r.output == ANNEAL_EXPECTED
+    r
+}
+
+pub fn anneal_on(boat_id: str, mode: str) -> Anneal needs { std.sys.Process, std.sys.Env } {
+    let a = Anneal {
+        mode: mode.clone(), sandbox_id: boat_id.clone(), cleanup: "", round1: [], round2: [], kept: 0,
+        winner: "", winner_gate: decide_check(false, true, false, -1, ""), rejected: "",
+        rejected_gate: decide_check(false, true, false, -1, ""), error: "",
+    }
+    let specs = candidate_specs()
+    let survivors: Vec<Cand> = []
+    for c in specs {
+        let r = run_candidate(boat_id, c, c.name, 1)
+        if r.kept { survivors.push(r.clone()); a.kept += 1 }
+        else if a.rejected == "" {
+            a.rejected = r.name.clone()
+            a.rejected_gate = decide_check(false, true, false, r.exit_code, r.output)
+        }
+        a.round1.push(r)
+    }
+    if survivors.len() > 0 {
+        let best = 0
+        for i in 1..survivors.len() {
+            if survivors[i].complexity < survivors[best].complexity { best = i }
+        }
+        let pick = survivors[best].clone()
+        let both = true
+        for read in 1..=2 {
+            let r = run_candidate(boat_id, pick, "${pick.name}#read${read}", 2)
+            if !r.kept { both = false }
+            a.round2.push(r)
+        }
+        if both {
+            a.winner = pick.name.clone()
+            let last = a.round2[a.round2.len() - 1].clone()
+            a.winner_gate = decide_check(true, true, false, last.exit_code, last.output)
+        }
+    }
+    a
+}
+
+/// Search demo. live=false runs the checks on this machine; live=true uses one compute-only Boat.
+pub fn run_anneal(live: bool) -> Anneal needs { std.sys.Host } {
+    if !live { return anneal_on("", "local-compute") }
+    let empty = anneal_on("", "live-boat-compute")
+    if boat_key() == "" { empty.error = "BOAT_API_KEY is not set"; return empty }
+    let c = boat_create(true)
+    if c.error != "" { empty.error = c.error.clone(); if c.body != "" { let _ = boat_stop(c.body) }; return empty }
+    let id = c.body.clone()
+    let ready = boat_wait_ready(id)
+    let a = if ready != "" { empty } else { anneal_on(id, "live-boat-compute") }
+    if ready != "" { a.error = ready }
+    a.sandbox_id = id.clone()
+    a.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
+    a
+}
+
+pub fn print_anneal(a: Anneal) needs { std.sys.Stdio } {
+    out("Search demo (${a.mode})\n")
+    out("Task: sum of squares 1..10 (expected ${ANNEAL_EXPECTED})\n")
+    if a.sandbox_id != "" { out("Compute-only Boat: ${a.sandbox_id} (noEnv=true, cleanup=${a.cleanup})\n") }
+    if a.error != "" { out("Error: ${a.error}\n") }
+    out("\nRound 1: try 4 candidates, keep only output == ${ANNEAL_EXPECTED}\n")
+    for c in a.round1 {
+        out("  [${if c.kept { "KEEP" } else { "DROP" }}] ${pad(c.name, 16)} ${pad(c.flow, 22)} out=${c.output}\n")
+    }
+    out("\nRound 2: narrow to the simplest survivor, check it twice\n")
+    for c in a.round2 {
+        out("  [${if c.kept { "KEEP" } else { "DROP" }}] ${pad(c.name, 20)} out=${c.output}\n")
+    }
+    out("\nPromotion gate:\n")
+    out("  winner   ${pad(if a.winner == "" { "none" } else { a.winner }, 16)} allowed=${a.winner_gate.allowed}  ${reasons_text(a.winner_gate)}\n")
+    out("  rejected ${pad(a.rejected, 16)} allowed=${a.rejected_gate.allowed}  ${reasons_text(a.rejected_gate)}\n")
+}
+
+pub fn cmd_anneal(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let a = run_anneal(args.contains("--live"))
+    print_anneal(a)
+    if a.error != "" || a.winner == "" { 1 } else { 0 }
+}
+
+test "offline search keeps the exact candidates and holds the winner" {
+    provide { std.sys.Host } {
+        let a = run_anneal(false)
+        assert a.winner == "formula_exact"
+        assert a.kept == 2
+        assert !a.winner_gate.allowed
+        assert a.rejected == "off_by_one"
+    }
+}

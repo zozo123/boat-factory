@@ -1,0 +1,27 @@
+{
+  "command": "boatfactory factory",
+  "language": "Blood",
+  "version": "v0.2.0",
+  "started_at": "2026-12-25T02:16:32.940302617Z",
+  "search_mode": "live-boat-compute",
+  "live": true,
+  "live_loop": true,
+  "human_ok": false,
+  "engine": {"pin": "ce48e61502e5e88cb57483df5eacae41c02d31fb", "head": "ce48e61502e5e88cb57483df5eacae41c02d31fb", "pin_ok": true, "swf_built": true, "swf_version": "swf 2.6.0", "phase": "liquid", "mode": "anneal", "authority": "search-only", "note": ""},
+  "search_round1": [
+    {"name": "formula_exact", "output": "385", "exit_code": 0, "kept": true},
+    {"name": "loop_exact", "output": "385", "exit_code": 0, "kept": true},
+    {"name": "off_by_one", "output": "285", "exit_code": 0, "kept": false},
+    {"name": "linear_sum_bug", "output": "55", "exit_code": 0, "kept": false}
+  ],
+  "winner": "formula_exact",
+  "closed_loop": [
+    {"label": "good path 1", "expected": "385", "output": "385", "compute_ok": true, "decision": "held", "reasons": "missing human OK", "ok": true},
+    {"label": "good path 2", "expected": "25", "output": "25", "compute_ok": true, "decision": "held", "reasons": "missing human OK", "ok": true},
+    {"label": "rejection case, wrong expected output", "expected": "999", "output": "385", "compute_ok": false, "decision": "rejected", "reasons": "failed compute check, missing human OK, failed test result", "ok": true}
+  ],
+  "gate": {"allowed": false, "decision": "held", "reasons": "missing human OK"},
+  "boats_created": ["bx_yx7phprw", "bx_cyh4mcvc", "bx_snkh3qyx", "bx_a7vfawp9", "bx_qhcf2x4k", "bx_b82t6h5a"],
+  "boats_stopped": ["bx_yx7phprw", "bx_cyh4mcvc", "bx_snkh3qyx", "bx_a7vfawp9", "bx_qhcf2x4k", "bx_b82t6h5a"],
+  "passed": true
+}

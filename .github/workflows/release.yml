@@ -1,0 +1,64 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x64
+            asset: boatfactory-linux-amd64
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+            asset: boatfactory-linux-arm64
+          - os: macos-14
+            target: macos-arm64
+            asset: boatfactory-darwin-arm64
+          - os: macos-15-intel
+            target: macos-x64
+            asset: boatfactory-darwin-amd64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Blood language
+        shell: bash
+        run: |
+          if [ "$(uname -s)" = "Linux" ]; then sudo apt-get update -q && sudo apt-get install -y -q clang lld; fi
+          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
+          sh /tmp/install-blood.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Build
+        shell: bash
+        working-directory: boatfactory
+        run: |
+          blood build --release --target ${{ matrix.target }} -o ../${{ matrix.asset }}
+          ../${{ matrix.asset }} version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          chmod +x boatfactory-*
+          sha256sum boatfactory-* > checksums.txt
+          cat checksums.txt
+          gh release create "$GITHUB_REF_NAME" boatfactory-* checksums.txt --repo "$GITHUB_REPOSITORY" --title "boatfactory $GITHUB_REF_NAME" --notes "boatfactory $GITHUB_REF_NAME, written in the Blood language (blood-lang.org). Run: boatfactory factory" || gh release upload "$GITHUB_REF_NAME" boatfactory-* checksums.txt --repo "$GITHUB_REPOSITORY" --clobber

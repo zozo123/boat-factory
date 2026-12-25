@@ -1,0 +1,309 @@
+namespace boatfactory
+
+// Boat API client. It calls the same HTTPS API the Boat CLI uses, through curl,
+// and reads model replies from the Boat events API (what 'boat events' shows).
+
+pub const BOAT_BASE: str = "https://boat.dev/api/v1"
+pub const CODEX_PROVIDER: str = "codex"
+pub const CODEX_MODEL: str = "gpt-6.3-astra"
+pub const OPUS_PROVIDER: str = "claude-code"
+pub const OPUS_MODEL: str = "opus-5-6"
+
+pub struct Reply { status: i64, body: str, error: str }
+
+pub fn boat_key() -> str needs { std.sys.Env } {
+    env_var("BOAT_API_KEY").trim().clone()
+}
+
+pub fn boat_base() -> str needs { std.sys.Env } {
+    let b = env_var("BOAT_BASE_URL").trim().clone()
+    if b == "" { return BOAT_BASE.clone() }
+    while b.ends_with("/") { b = b[0..b.len() - 1].clone() }
+    b
+}
+
+pub fn curl_with_stdin(c: std.sys.Command, input: str) -> Reply needs { std.sys.Process } {
+    try {
+        let child = std.sys.spawn_stdin(c)?
+        try { child.write_all(std.bytes.of_str(input))? } catch { std.sys.IoError { .. } => () }
+        child.close_stdin()
+        let o = child.close()?
+        let text = o.stdout.clone()
+        let lines = text.trim_end().split("\n")
+        let code_text = if lines.len() > 0 { lines[lines.len() - 1].trim().clone() } else { "" }
+        let status = std.num.parse_i64(code_text) ?? 0
+        let body = if lines.len() > 1 { std.text.join(lines.slice(0, lines.len() - 1), "\n") } else { "" }
+        if status == 0 { return Reply { status: 0, body: body, error: "curl failed: ${o.stderr.trim()}" } }
+        Reply { status: status, body: body, error: "" }
+    } catch {
+        std.sys.IoError { .. } => Reply { status: 0, body: "", error: "could not run curl" },
+    }
+}
+
+/// One API call. The key goes to curl on stdin as a config line, never on the command line.
+pub fn boat_call(method: str, path: str, body: str) -> Reply needs { std.sys.Process, std.sys.Env } {
+    let key = boat_key()
+    if key == "" { return Reply { status: 0, body: "", error: "BOAT_API_KEY is not set" } }
+    let base = boat_base(); let url = "${base}${path}"
+    let cfg = "header = \"Authorization: Bearer ${key}\"\nheader = \"Accept: application/json\"\n"
+    if body != "" { cfg.push("header = \"Content-Type: application/json\"\n") }
+    let args: Vec<str> = ["-sS", "--max-time", "180", "-X", method.clone(), "-K", "-", "-w", "\n%{http_code}"]
+    if body != "" { args.push("--data-binary"); args.push(body.clone()) }
+    args.push(url.clone())
+    let c = std.sys.Command {
+        program: "curl",
+        args: args,
+        cwd: "",
+        env: .None,
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 0,
+    }
+    let res = curl_with_stdin(c, cfg)
+    if res.error != "" { return res }
+    if res.body.contains(key) { return Reply { status: res.status, body: "", error: "boat response contained the API key; refused" } }
+    if res.status >= 400 {
+        let msg = json_str(res.body, "message")
+        if msg == "" { msg = json_str(res.body, "code") }
+        if msg == "" { msg = "HTTP ${res.status}" }
+        return Reply { status: res.status, body: res.body.clone(), error: "boat ${method} ${path} failed: ${msg}" }
+    }
+    res
+}
+
+
+
+pub fn boat_id(body: str) -> str {
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(body))
+        if c.get_field("sandbox")? is .Some(sb) { return sb.str_or("id", "")? }
+        c.str_or("id", "")?
+    } catch { std.json.Bad { .. } => "" }
+}
+
+pub fn boat_create(no_env: bool) -> Reply needs { std.sys.Process, std.sys.Env } {
+    let body = "{\"noEnv\": ${no_env}, \"type\": \"small\", \"ttlSeconds\": 600}"
+    let r = boat_call("POST", "/sandboxes", body)
+    if r.error != "" { return r }
+    let id = boat_id(r.body)
+    if id == "" { return Reply { status: r.status, body: r.body.clone(), error: "boat create returned no sandbox id" } }
+    Reply { status: r.status, body: id, error: "" }
+}
+
+pub fn boat_stop(id: str) -> bool needs { std.sys.Process, std.sys.Env } {
+    if id == "" { return true }
+    boat_call("POST", "/sandboxes/${id}/stop", "").error == ""
+}
+
+pub fn boat_wait_ready(id: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let last = ""
+    for _ in 0..90 {
+        let r = boat_call("GET", "/sandboxes/${id}", "")
+        if r.error != "" { return r.error }
+        let state = ""
+        try {
+            let c = std.json.Cursor.new(std.bytes.of_str(r.body))
+            let sb = c.get_field("sandbox")? ?? c
+            state = sb.str_or("state", "")?
+            if state == "" { state = sb.str_or("status", "")? }
+        } catch { std.json.Bad { .. } => () }
+        last = state.clone()
+        if state == "ready" || state == "idle" || state == "running" { return "" }
+        if state == "error" || state == "archived" || state == "cancelled" { return "boat ${id} ended in state ${state}" }
+        sleep_s(2)
+    }
+    "boat ${id} was not ready (last state: ${last})"
+}
+
+pub struct CmdOut { exit_code: i64, stdout: str, stderr: str, error: str }
+
+pub fn boat_command(id: str, command: str, timeout_s: i64) -> CmdOut needs { std.sys.Process, std.sys.Env } {
+    let body = "{\"command\": ${json_quote(command)}, \"timeoutSeconds\": ${timeout_s}}"
+    let r = boat_call("POST", "/sandboxes/${id}/commands", body)
+    if r.error != "" { return CmdOut { exit_code: -1, stdout: "", stderr: "", error: r.error } }
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(r.body))
+        let ec = c.i64_or("exitCode", c.i64_or("exit_code", -1)?)?
+        CmdOut { exit_code: ec, stdout: c.str_or("stdout", "")?, stderr: c.str_or("stderr", "")?, error: "" }
+    } catch { std.json.Bad { .. } => CmdOut { exit_code: -1, stdout: "", stderr: "", error: "bad command reply" } }
+}
+
+pub struct Ask { sandbox_id: str, prompt_id: str, status: str, model: str, reply: str, program: str, error: str, cleanup: str }
+
+pub fn fence() -> str { let b = std.bytes.Bytes.new(); b.push_byte(96); b.push_byte(96); b.push_byte(96); b.to_str() ?? "" }
+
+pub fn task_prompt(task: str) -> str {
+    let f = fence()
+    "Write a small Python 3 program that prints only this value: the ${task}. Use only the Python standard library. Do not read or write files. Reply with only the program inside one fenced block that starts with ${f}python and ends with ${f}. Do not add any other text."
+}
+
+/// Pull the program out of a model reply. Text only; it never runs it.
+pub fn find_opt(s: str, needle: str) -> Option<u64> {
+    try { .Some(s.find(needle)?) } catch { std.NotFound { .. } => .None }
+}
+
+/// Pull the program out of a model reply. Text only; it never runs it.
+pub fn extract_program(reply: str) -> str {
+    let f = fence()
+    let text = reply.trim().clone()
+    if text == "" { return "" }
+    if find_opt(text, f) is .Some(start) {
+        let after = text[start + 3..text.len()].clone()
+        let body = if find_opt(after, "\n") is .Some(nl) { after[nl + 1..after.len()].clone() } else { "" }
+        if find_opt(body, f) is .Some(end) {
+            return body[0..end].trim().clone()
+        }
+        return ""
+    }
+    text
+}
+
+pub fn event_text(content: std.json.Cursor) -> str fails { std.json.Bad } {
+    if content.kind()? is std.json.Kind.Str { return content.as_str()? }
+    if content.kind()? is std.json.Kind.Array {
+        let parts: Vec<str> = []
+        let c = content
+        while c.next_elem()? is .Some(e) {
+            if e.kind()? is std.json.Kind.Str { parts.push(e.as_str()?) }
+            else if e.kind()? is std.json.Kind.Object { parts.push(e.str_or("text", "")?) }
+        }
+        return std.text.join(parts, "")
+    }
+    ""
+}
+
+pub fn boat_latest_reply(id: str) -> str needs { std.sys.Process, std.sys.Env } {
+    let best = ""
+    let best_ts = -1.0
+    let cursor = ""
+    for _ in 0..20 {
+        let path = if cursor == "" { "/sandboxes/${id}/events".clone() } else { "/sandboxes/${id}/events?cursor=${cursor}" }
+        let r = boat_call("GET", path, "")
+        if r.error != "" { return "" }
+        let more = false
+        let next = ""
+        try {
+            let top = std.json.Cursor.new(std.bytes.of_str(r.body))
+            if top.get_field("events")? is .Some(evs0) {
+                let evs = evs0
+                let i: f64 = 0.0
+                while evs.next_elem()? is .Some(e) {
+                    i += 1.0
+                    if e.str_or("type", "")? != "response" { continue }
+                    let .Some(data) = e.get_field("data")? else { continue }
+                    if data.bool_or("is_reverted", false)? { continue }
+                    let .Some(content) = data.get_field("content")? else { continue }
+                    let text = event_text(content)?.trim().clone()
+                    if text == "" { continue }
+                    let ts = e.f64_or("timestamp", i)?
+                    if ts >= best_ts { best_ts = ts; best = text.clone() }
+                }
+            }
+            if top.get_field("pageInfo")? is .Some(pi) {
+                more = pi.bool_or("hasMore", false)?
+                next = pi.str_or("nextCursor", "")?
+            }
+        } catch { std.json.Bad { .. } => () }
+        if !more || next == "" { break }
+        cursor = next.clone()
+    }
+    best
+}
+
+pub fn ask_model_inner(id: str, task: str, provider: str, model: str, mut a: Ask) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let ready = boat_wait_ready(id)
+    if ready != "" { return ready }
+    let body = "{\"prompt\": ${json_quote(task_prompt(task))}, \"provider\": ${json_quote(provider)}, \"new\": true, \"model\": ${json_quote(model)}}"
+    let q = boat_call("POST", "/sandboxes/${id}/prompt", body)
+    if q.error != "" { return q.error }
+    let pid = json_str(q.body, "promptId")
+    if pid == "" {
+        try {
+            let c = std.json.Cursor.new(std.bytes.of_str(q.body))
+            if c.get_field("promptRun")? is .Some(pr) { pid = pr.str_or("id", "")? }
+        } catch { std.json.Bad { .. } => () }
+    }
+    a.prompt_id = pid.clone()
+    if pid == "" { return "prompt returned no id" }
+    let status = ""
+    for _ in 0..150 {
+        let p = boat_call("GET", "/sandboxes/${id}/prompts/${pid}", "")
+        if p.error != "" { return p.error }
+        let done = false
+        try {
+            let c = std.json.Cursor.new(std.bytes.of_str(p.body))
+            let run = c.get_field("promptRun")? ?? c
+            done = run.bool_or("done", false)?
+            status = run.str_or("status", "")?
+            a.model = run.str_or("model", "")?
+        } catch { std.json.Bad { .. } => () }
+        if done || status == "finished" || status == "completed" || status == "failed" || status == "error" || status == "cancelled" { break }
+        sleep_s(2)
+    }
+    a.status = status.clone()
+    if status == "failed" || status == "error" || status == "cancelled" { return "prompt ended with status ${status}" }
+    a.reply = boat_latest_reply(id)
+    a.program = extract_program(a.reply)
+    if a.program == "" { return "no program found in the model reply" }
+    ""
+}
+
+/// A compute+inference Boat writes a program. The Boat is stopped before returning.
+pub fn ask_model(task: str, provider: str, model: str) -> Ask needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let a = Ask { sandbox_id: "", prompt_id: "", status: "", model: "", reply: "", program: "", error: "", cleanup: "" }
+    let c = boat_create(false)
+    if c.error != "" { a.error = c.error.clone(); return a }
+    let id = c.body.clone()
+    a.sandbox_id = id.clone()
+    a.error = ask_model_inner(id, task, provider, model, mut a)
+    a.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
+    a
+}
+
+pub struct Check { sandbox_id: str, no_env: bool, exit_code: i64, stdout: str, expected: str, no_credentials: bool, matches: bool, compute_ok: bool, executed: bool, error: str, cleanup: str }
+
+pub const CRED_CHECK: str = "test ! -e /home/user/.codex/auth.json && test ! -e /home/user/.claude/.credentials.json && test -z \"$$OPENAI_API_KEY$$ANTHROPIC_API_KEY$$BOAT_API_KEY\" && echo no-credentials"
+
+pub fn check_command(program: str) -> str {
+    let blob = std.enc.base64_str(std.bytes.of_str(program), std.enc.Base64.Standard)
+    "echo ${blob} | base64 -d > /tmp/model_program.py && python3 /tmp/model_program.py"
+}
+
+/// A fresh compute-only Boat (noEnv=true) runs the program and compares the output.
+pub fn check_on_compute(program: str, expected: str) -> Check needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let r = Check { sandbox_id: "", no_env: true, exit_code: -1, stdout: "", expected: expected.clone(), no_credentials: false, matches: false, compute_ok: false, executed: false, error: "", cleanup: "" }
+    if program == "" { r.error = "no program"; return r }
+    let c = boat_create(true)
+    r.sandbox_id = c.body.clone()
+    if c.error != "" { r.error = c.error.clone(); if r.sandbox_id != "" { let _ = boat_stop(r.sandbox_id) }; return r }
+    let id = c.body.clone()
+    let ready = boat_wait_ready(id)
+    if ready != "" { r.error = ready } else {
+        let res = boat_command(id, check_command(program), 40)
+        r.executed = true
+        if res.error != "" { r.error = res.error.clone() } else {
+            let creds = boat_command(id, CRED_CHECK, 40)
+            r.exit_code = res.exit_code
+            r.stdout = res.stdout.trim().clone()
+            r.no_credentials = creds.error == "" && creds.stdout.trim() == "no-credentials"
+            r.matches = r.exit_code == 0 && r.stdout == expected
+            r.compute_ok = r.matches && r.no_credentials
+        }
+    }
+    r.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
+    r
+}
+
+pub fn resolve_model(preset: str) -> (str, str) {
+    let p = preset.trim().clone()
+    if p == "" || p == "codex" { return (CODEX_PROVIDER.clone(), CODEX_MODEL.clone()) }
+    if p == "opus" || p == "opus-5.6" || p == "opus-5-6" || p == "claude" { return (OPUS_PROVIDER.clone(), OPUS_MODEL.clone()) }
+    (CODEX_PROVIDER.clone(), preset.clone())
+}
+
+test "extracts the program from a fenced reply" {
+    let f = fence()
+    let reply = "${f}python\nprint(385)\n${f}"
+    assert extract_program(reply) == "print(385)"
+    assert extract_program("   ") == ""
+}
