@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  linux:
     strategy:
       matrix:
         include:
@@ -19,24 +19,16 @@ jobs:
           - os: ubuntu-24.04-arm
             target: linux-arm64
             asset: boatfactory-linux-arm64
-          - os: macos-14
-            target: macos-arm64
-            asset: boatfactory-darwin-arm64
-          - os: macos-15-intel
-            target: macos-x64
-            asset: boatfactory-darwin-amd64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install the Blood language
-        shell: bash
+      - name: Install the Blood language and Clang
         run: |
-          if [ "$(uname -s)" = "Linux" ]; then sudo apt-get update -q && sudo apt-get install -y -q clang lld; fi
+          sudo apt-get update -q && sudo apt-get install -y -q clang lld
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
           sh /tmp/install-blood.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Build
-        shell: bash
         working-directory: boatfactory
         run: |
           blood build --release --target ${{ matrix.target }} -o ../${{ matrix.asset }}
@@ -45,8 +37,31 @@ jobs:
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
+  macos:
+    # Blood has no Intel Mac compiler, so the arm64 Mac runner builds both Mac binaries.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Blood language
+        run: |
+          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
+          sh /tmp/install-blood.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Build
+        working-directory: boatfactory
+        run: |
+          blood build --release --target macos-arm64 -o ../boatfactory-darwin-arm64
+          ../boatfactory-darwin-arm64 version
+          blood build --release --target macos-x64 -o ../boatfactory-darwin-amd64
+          file ../boatfactory-darwin-amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boatfactory-darwin
+          path: |
+            boatfactory-darwin-arm64
+            boatfactory-darwin-amd64
   publish:
-    needs: build
+    needs: [linux, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -58,6 +73,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
+          ls -la
           chmod +x boatfactory-*
           sha256sum boatfactory-* > checksums.txt
           cat checksums.txt
