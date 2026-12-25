@@ -109,7 +109,7 @@ Read [POSSIBILITIES.md](POSSIBILITIES.md) (or run `boatfactory possibilities`) f
 
 - **Runtime (prebuilt release binary)**: `BOAT_API_KEY` (from [boat.dev](https://boat.dev)) and `curl`. Works from any folder, no repo checkout required.
 - **Model providers**: Uses Boat's built-in `codex` (`gpt-6.3-astra`, default) and `claude-code` (`opus-5-6`, `--model opus`) via the writer Boat.
-- **Building from source**: [Blood 0.0.22](https://blood-lang.org/) and Clang 16+ (`cd boatfactory && blood build --release -o ../bin/boatfactory`).
+- **Building from source**: [Blood 0.0.23](https://blood-lang.org/) and Clang 16+ (`cd boatfactory && blood build --release -o ../bin/boatfactory`).
 - **Default engine**: [CrystalFab](https://github.com/zozo123/crystalfab) (pinned `ce48e61502e5e88cb57483df5eacae41c02d31fb`, Apache-2.0). Never vendored; no second scheduler is added.
 
 ## Enforced rules

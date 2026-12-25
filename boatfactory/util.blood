@@ -1,6 +1,6 @@
 namespace boatfactory
 
-pub const VERSION: str = "v2.5.0"
+pub const VERSION: str = "v2.5.1"
 pub const TAGLINE: str = "Boat factory is your low-maintenance, affordable BFF"
 
 pub fn out(s: str) needs { std.sys.Stdio } {
