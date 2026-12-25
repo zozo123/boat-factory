@@ -2,7 +2,7 @@
   <img src="assets/banner.jpg" alt="Boat factory harbor workshop" width="100%" />
 </p>
 
-<h1 align="center">boatfactory v3.0.1</h1>
+<h1 align="center">boatfactory v3.0.2</h1>
 
 <p align="center">
   <strong>Boat factory is your low-maintenance, affordable BFF</strong>
@@ -33,7 +33,7 @@
 - **Unit (`boatfactory run`):** One task, one expected answer: a writer Boat writes a small program, a separate `noEnv=true` compute Boat runs it, and a person approves the receipt.
 - **Ensemble (`boatfactory fleet`):** A small team of Boats working together through one shared RAM **Store Boat** (no Amazon S3), where separate compute Boats score the candidates or check the results again.
 - **Grid (`boatfactory autocaptain`):** Multiple ensembles running as lanes that share one Store Boat per shard, and stops every worker Boat when its step ends. A large grid is a plan; live runs stay small. Use `boatfactory limits` to see your account limits before a live run.
-- **Promotion Gate (`--human-ok`):** A fail-closed safety rule. Passing results are saved with receipts and **held** until a person reviews them and passes `--human-ok`. Wrong outputs are always rejected, even with `--human-ok`.
+- **Promotion Gate (`--human-ok`):** A fail-closed safety rule. Passing results are saved with receipts and **held** until a person reviews them. To approve a held result, run `boatfactory promote --receipt <receipt.json> --human-ok` on its receipt. This reads the saved file and starts no Boat. Adding `--human-ok` to a live fleet command starts a new run. Wrong outputs are always rejected, even with `--human-ok`.
 
 ---
 
@@ -100,7 +100,7 @@ Most cloud fleets force you to set up AWS IAM roles, S3 buckets, and billing ala
 2. **Per-run token boundary:** Protected by a random `X-Store-Token` header. Writer Boats (`noEnv=false`) never receive the token; only `noEnv=true` compute Boats pull and push artifacts.
 3. **Measured live speed (`proof/STORE.md`):** **149 ms PUT / 118 ms GET** (1 KB) and **130 ms PUT / 186 ms GET** (64 KB, 65,536/65,536 bytes verified) directly Boat-to-Boat over HTTPS.
 4. **Immediate stop, zero idle cost:** Every writer, compute, and Store Boat calls `POST /sandboxes/{id}/stop` the moment its step finishes.
-5. **Fail-closed Human Gate:** Every run writes Markdown and JSON receipts (`receipt.md`, `receipt.json`). Passing results stay **held** (exit code 1) until a person inspects the saved files and passes `--human-ok`. Wrong outputs are always rejected, even with `--human-ok`.
+5. **Fail-closed Human Gate:** Every run writes Markdown and JSON receipts (`receipt.md`, `receipt.json`). Passing results stay **held** (exit code 1) until a person inspects the saved files. To approve a held result, run `boatfactory promote --receipt <receipt.json> --human-ok` on its receipt. This starts no Boat. Adding `--human-ok` to `fleet --live`, `autocaptain --live`, or `run` starts a new run. A receipt whose compute check failed is rejected, even with `--human-ok`.
 
 ---
 
@@ -204,6 +204,7 @@ chmod +x boatfactory
 | `boatfactory limits [--json]` | Query your live `boat.dev` account limits (`GET /limits`) or print plan caps offline. |
 | `boatfactory check [--json]` | Pre-run audit: CrystalFab pin, 20 pinned sources, and secret scan. |
 | `boatfactory factory` | Offline built-in demo (no API key needed). |
+| `boatfactory promote --receipt <receipt.json> [--human-ok]` | Approve a saved receipt offline. Starts no Boat. Held without `--human-ok`; allowed only if the receipt's compute check passed and `--human-ok` is given. |
 | `boatfactory promote --compute-ok --proof-present --human-ok --test-result JSON` | Fail-closed promotion gate CLI. |
 
 **Clean repo layout:**

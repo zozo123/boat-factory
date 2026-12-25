@@ -39,14 +39,16 @@ pub fn center() needs { std.sys.Stdio } {
     out("  boatfactory limits       Query live boat.dev account limits (GET /limits) or print plan caps\n")
     out("  boatfactory check        Pre-run rules, pins, and security audit (--json)\n")
     out("  boatfactory factory      Offline demo: audit -> CrystalFab engine -> search -> gate -> proof\n")
-    out("  boatfactory promote      Promotion gate: --compute-ok --proof-present --human-ok --test-result JSON\n")
+    out("  boatfactory promote      Promotion gate: --compute-ok --proof-present --human-ok --test-result JSON
+                           or approve a saved receipt offline: --receipt <receipt.json> [--human-ok]\n")
     out("  boatfactory context      Print loaded rules & contracts (--skill prints the harness skill)\n")
     out("  boatfactory crystalfab   Show pinned CrystalFab engine ('crystalfab install' clones it)\n")
     out("  boatfactory sources      List the 20 pinned source repos (--stage)\n")
     out("  boatfactory version      Print the version\n")
 }
 
-pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
+pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } {
+    if args.contains("--receipt") { return promote_receipt(args) }
     let compute = args.contains("--compute-ok")
     let proof = args.contains("--proof-present")
     let human = args.contains("--human-ok")
@@ -117,8 +119,8 @@ pub fn main() -> u8 needs { std.sys.Host } {
     dispatch(std.os.args())
 }
 
-test "version is v3.0.1" {
-    assert VERSION == "v3.0.1"
+test "version is v3.0.2" {
+    assert VERSION == "v3.0.2"
 }
 
 test "parse_fleet_mode and resolve_fleet_args enforce valid non-conflicting targets" {

@@ -76,7 +76,7 @@ pub fn receipt_md(
     let hold_note = if decision == "promoted" {
         "Allowed by human OK."
     } else if decision == "held" {
-        "Held for human review. Inspect the saved program and this receipt, then re-run with --human-ok to allow."
+        "Held for human review. Inspect the saved program and this receipt, then approve it with: boatfactory promote --receipt ${out_path}.receipt.json --human-ok (starts no Boat)."
     } else {
         "Not allowed. Fix the task, program, or failing check before asking a person to approve."
     }

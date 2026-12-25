@@ -1,0 +1,92 @@
+namespace boatfactory
+
+pub struct ReceiptFacts { readable: bool, has_compute: bool, compute_ok: bool, source: str }
+
+pub fn receipt_facts(text: str) -> ReceiptFacts {
+    let f = ReceiptFacts { readable: false, has_compute: false, compute_ok: false, source: "" }
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(text))
+        if !(c.kind()? is std.json.Kind.Object) { return f }
+        f.readable = true
+        if c.get_field("compute_ok")? is .Some(v) {
+            if v.kind()? is std.json.Kind.Bool {
+                f.has_compute = true
+                f.compute_ok = v.as_bool()?
+                f.source = "compute_ok"
+            }
+        } else if c.get_field("compute_boat")? is .Some(cb) {
+            if cb.kind()? is std.json.Kind.Object {
+                let ok = true
+                let complete = true
+                for name in ["matches", "executed", "no_credentials", "distinct_from_writer"] {
+                    if cb.get_field(name)? is .Some(v) {
+                        if v.kind()? is std.json.Kind.Bool { if !v.as_bool()? { ok = false } } else { complete = false }
+                    } else { complete = false }
+                }
+                if c.get_field("security_scan")? is .Some(s) {
+                    if s.kind()? is std.json.Kind.Object {
+                        if s.get_field("clean")? is .Some(v) {
+                            if v.kind()? is std.json.Kind.Bool { if !v.as_bool()? { ok = false } } else { complete = false }
+                        } else { complete = false }
+                    } else { complete = false }
+                } else { complete = false }
+                if complete {
+                    f.has_compute = true
+                    f.compute_ok = ok
+                    f.source = "compute_boat"
+                }
+            }
+        } else if c.get_field("all_ok")? is .Some(v) {
+            if v.kind()? is std.json.Kind.Bool {
+                f.has_compute = true
+                f.compute_ok = v.as_bool()?
+                f.source = "all_ok"
+            }
+        }
+    } catch {
+        std.json.Bad { .. } => { f.readable = false },
+    }
+    f
+}
+
+pub fn promote_receipt(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } {
+    let path = flag_value(args, "--receipt").trim().clone()
+    let human = args.contains("--human-ok")
+    if path == "" || path.starts_with("--") {
+        err("usage: boatfactory promote --receipt <receipt.json> [--human-ok]\n")
+        return 2
+    }
+    if !exists(path) {
+        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":\"receipt not found\"}\n")
+        return 1
+    }
+    let text = read_or(path, "")
+    let f = receipt_facts(text)
+    if !f.readable {
+        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":\"receipt is not a JSON object\"}\n")
+        return 1
+    }
+    if !f.has_compute {
+        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":\"receipt has no compute check result\"}\n")
+        return 1
+    }
+    let g = decide_check(f.compute_ok, true, human, if f.compute_ok { 0 } else { 1 }, "receipt ${f.source}")
+    let decision = decision_word(g, f.compute_ok)
+    out("{\"receipt\":${json_quote(path)},\"compute_ok\":${f.compute_ok},\"compute_source\":${json_quote(f.source)},\"human_ok\":${human},\"allowed\":${g.allowed},\"decision\":${json_quote(decision)},\"reasons\":${json_quote(reasons_text(g))},\"boats_started\":0}\n")
+    if g.allowed { 0 } else { 1 }
+}
+
+test "receipt approval reads compute_ok and ignores allowed" {
+    let a = receipt_facts("{\"compute_ok\":true,\"allowed\":false}")
+    assert a.readable && a.has_compute && a.compute_ok
+    let b = receipt_facts("{\"compute_ok\":false,\"allowed\":true}")
+    assert b.has_compute && !b.compute_ok
+    let c = receipt_facts("{\"allowed\":true}")
+    assert c.readable && !c.has_compute
+    let d = receipt_facts("not json")
+    assert !d.readable
+    let e = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true},\"security_scan\":{\"clean\":true},\"gate\":{\"allowed\":false}}")
+    assert e.has_compute && e.compute_ok && e.source == "compute_boat"
+    let g = receipt_facts("{\"all_ok\":true,\"allowed\":false}")
+    assert g.has_compute && g.compute_ok
+}

@@ -3,7 +3,7 @@ name: boatfactory
 description: Run Boat ensembles on boat.dev in two modes: compute-only fleets (noEnv=true, zero model credentials) or compute+intelligence fleets (writers propose, separate compute Boats verify), with a shared no-S3 Store Boat and a human promotion gate.
 ---
 
-# Boat factory harness skill (v3.0.1)
+# Boat factory harness skill (v3.0.2)
 
 **Boat factory is your low-maintenance, affordable BFF**
 
@@ -48,4 +48,4 @@ boatfactory factory       # offline demo (no key needed)
 2. **CrystalFab is the single default engine.** Do not add a second lifecycle scheduler.
 3. **Separate compute check is enforced.** Writer Boats (`noEnv=false`) never get the Store token and never check their own work. Compute Boats (`noEnv=true`) have zero model credentials.
 4. **Immediate stop, zero idle fleet.** Every Boat stops as soon as its step finishes.
-5. **A person decides.** Passing results are saved with receipts and **held** (exit code 1) until a person reviews them and passes `--human-ok`. Wrong results are always rejected, even with `--human-ok`. Never pass `--human-ok` on a person's behalf.
+5. **A person decides.** Passing results are saved with receipts and **held** (exit code 1) until a person reviews them and approves the saved receipt with `boatfactory promote --receipt <receipt.json> --human-ok`. Adding `--human-ok` to a live fleet command starts a new run. Wrong results are always rejected, even with `--human-ok`. Never pass `--human-ok` on a person's behalf.
