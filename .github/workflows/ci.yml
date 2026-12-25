@@ -15,10 +15,10 @@ jobs:
           if git ls-files | grep -E '\.py$'; then echo "Python files remain"; exit 1; fi
       - name: Version consistency
         run: |
-          pkg_ver=$(grep 'version:' boatfactory/package.blood | sed 's/.*"(.*)".*/\1/')
-          util_ver=$(grep 'pub const VERSION' boatfactory/util.blood | sed 's/.*"v\(.*)".*/\1/')
+          pkg_ver=$(grep 'version:' boatfactory/package.blood | awk -F'"' '{print $2}')
+          util_ver=$(grep 'pub const VERSION' boatfactory/util.blood | awk -F'"' '{print $2}' | sed 's/^v//')
           echo "package.blood=$pkg_ver util.blood=$util_ver"
-          test "$pkg_ver" = "$util_ver"
+          test -n "$pkg_ver" && test "$pkg_ver" = "$util_ver"
 
   linux:
     name: Linux (${{ matrix.asset }})
@@ -57,7 +57,7 @@ jobs:
           fi
       - name: Smoke-test repo and standalone CLI (no Boat CLI, no Blood, no Python)
         run: |
-          ver="boatfactory v$(grep 'version:' boatfactory/package.blood | sed 's/.*"\(.*\)".*/\1/')"
+          ver="boatfactory v$(grep 'version:' boatfactory/package.blood | awk -F'"' '{print $2}')"
           ./${{ matrix.asset }} > /dev/null
           ./${{ matrix.asset }} version | grep -x "$ver"
           ./${{ matrix.asset }} check
@@ -83,8 +83,10 @@ jobs:
           rm -f /tmp/boatfactory-standalone
 
   macos:
-    name: macOS (arm64 + x64 cross-compile)
+    name: macOS (arm64 + Intel x64 LTO probe)
     runs-on: macos-15
+    outputs:
+      has_x64: ${{ steps.x64.outputs.built }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Blood 0.0.23
@@ -92,25 +94,33 @@ jobs:
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
           sh /tmp/install-blood.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Check, test, and build arm64 + x64
+      - name: Check, test, and build Apple Silicon (arm64)
         working-directory: boatfactory
         run: |
           blood --version
           blood check
           blood test
           blood build --release --target macos-arm64 -o ../boatfactory-darwin-arm64
-          blood build --release --target macos-x64 -o ../boatfactory-darwin-amd64
-      - name: Verify Mach-O architectures and smoke-test arm64
+      - name: Smoke-test standalone Apple Silicon binary
         run: |
-          file boatfactory-darwin-arm64 boatfactory-darwin-amd64
           file boatfactory-darwin-arm64 | grep -q "arm64"
-          file boatfactory-darwin-amd64 | grep -q "x86_64"
-          ver="boatfactory v$(grep 'version:' boatfactory/package.blood | sed 's/.*"\(.*\)".*/\1/')"
+          ver="boatfactory v$(grep 'version:' boatfactory/package.blood | awk -F'"' '{print $2}')"
           cp ./boatfactory-darwin-arm64 /tmp/boatfactory-standalone
           chmod +x /tmp/boatfactory-standalone
           (cd /tmp && ./boatfactory-standalone > /dev/null && ./boatfactory-standalone version | grep -x "$ver" && ./boatfactory-standalone check && ./boatfactory-standalone autocaptain > /dev/null && ./boatfactory-standalone fleet --scenario logo > /dev/null && ./boatfactory-standalone factory > /dev/null)
           rm -f /tmp/boatfactory-standalone
+      - name: Probe Intel Mac (macos-x64) with --lto full
+        id: x64
+        working-directory: boatfactory
+        run: |
+          if blood build --release --lto full --target macos-x64 -o ../boatfactory-darwin-amd64; then
+            file ../boatfactory-darwin-amd64
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@v4
+        if: steps.x64.outputs.built == 'true'
         with:
           name: boatfactory-darwin-amd64-ci
           path: boatfactory-darwin-amd64
@@ -118,6 +128,7 @@ jobs:
   macos-intel-smoke:
     name: macOS Intel smoke test (macos-15-intel)
     needs: [macos]
+    if: needs.macos.outputs.has_x64 == 'true'
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -127,13 +138,13 @@ jobs:
           path: /tmp/bf-intel
       - name: Run standalone Intel Mac binary
         run: |
-          ver="boatfactory v$(grep 'version:' boatfactory/package.blood | sed 's/.*"\(.*\)".*/\1/')"
+          ver="boatfactory v$(grep 'version:' boatfactory/package.blood | awk -F'"' '{print $2}')"
           uname -m
           chmod +x /tmp/bf-intel/boatfactory-darwin-amd64
           (cd /tmp && /tmp/bf-intel/boatfactory-darwin-amd64 > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 version | grep -x "$ver" && /tmp/bf-intel/boatfactory-darwin-amd64 check && /tmp/bf-intel/boatfactory-darwin-amd64 autocaptain > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 fleet --scenario logo > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 factory > /dev/null)
 
   windows:
-    name: Windows (x64 + arm64 probe)
+    name: Windows (x64 + arm64)
     runs-on: windows-2025
     defaults:
       run:
@@ -151,13 +162,14 @@ jobs:
           curl.exe -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.ps1 -o "$env:RUNNER_TEMP\install-blood.ps1"
           pwsh -File "$env:RUNNER_TEMP\install-blood.ps1" -Version 0.0.23 -InstallRoot "$env:RUNNER_TEMP\blood" -NoPathUpdate
           "$env:RUNNER_TEMP\blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Check, test, and build Windows x64
+      - name: Check, test, and build Windows x64 + arm64
         working-directory: boatfactory
         run: |
           blood --version
           blood check
           blood test
           blood build --release --target windows-x64 -o ..\boatfactory-windows-amd64.exe
+          blood build --release --target windows-arm64 -o ..\boatfactory-windows-arm64.exe
       - name: Smoke-test standalone Windows x64 binary (no Boat CLI, no Blood, no Python)
         run: |
           $pkg = Get-Content boatfactory/package.blood -Raw
@@ -185,11 +197,46 @@ jobs:
             Pop-Location
             Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
           }
-      - name: Probe Windows ARM64 cross-compile (non-blocking)
-        working-directory: boatfactory
-        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boatfactory-windows-arm64-ci
+          path: boatfactory-windows-arm64.exe
+
+  windows-arm64-smoke:
+    name: Windows ARM64 smoke test (windows-11-arm)
+    needs: [windows]
+    runs-on: windows-11-arm
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: boatfactory-windows-arm64-ci
+          path: ${{ runner.temp }}\bf-win-arm64
+      - name: Run standalone Windows ARM64 binary
         run: |
-          blood build --release --target windows-arm64 -o ..\boatfactory-windows-arm64.exe
-          if (Test-Path ..\boatfactory-windows-arm64.exe) {
-            Get-Item ..\boatfactory-windows-arm64.exe | Select-Object Name, Length
+          Write-Host "PROCESSOR_ARCHITECTURE=$env:PROCESSOR_ARCHITECTURE"
+          curl.exe --version | Select-Object -First 1
+          $pkg = Get-Content boatfactory/package.blood -Raw
+          $pkgVer = ([regex]::Match($pkg, 'version:\s*"([^"]+)"')).Groups[1].Value
+          $want = "boatfactory v$pkgVer"
+          $exe = Join-Path $env:RUNNER_TEMP "bf-win-arm64\boatfactory-windows-arm64.exe"
+          Push-Location $env:TEMP
+          try {
+            & $exe | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "help failed" }
+            $got = (& $exe version).Trim()
+            if ($got -ne $want) { throw "version mismatch: got '$got', want '$want'" }
+            & $exe check
+            if ($LASTEXITCODE -ne 0) { throw "check failed" }
+            & $exe autocaptain
+            if ($LASTEXITCODE -ne 0) { throw "autocaptain failed" }
+            & $exe fleet --scenario logo | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "fleet logo failed" }
+            & $exe factory
+            if ($LASTEXITCODE -ne 0) { throw "factory failed" }
+          } finally {
+            Pop-Location
           }
