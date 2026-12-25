@@ -1,20 +1,66 @@
 namespace boatfactory
 
-pub struct ReceiptFacts { readable: bool, has_compute: bool, compute_ok: bool, source: str }
+pub struct ReceiptFacts { readable: bool, has_compute: bool, compute_ok: bool, source: str, evidence_ok: bool, evidence_reason: str }
+
+// Reads a boat count that is either a number (fleet, grid) or a list of Boat ids (run).
+// Returns (readable, count).
+pub fn json_count(v: std.json.Cursor) -> (bool, i64) fails { std.json.Bad } {
+    if v.kind()? is std.json.Kind.Number { return (true, v.as_i64()?) }
+    if v.kind()? is std.json.Kind.Array {
+        let n: i64 = 0
+        let a = v
+        while a.next_elem()? is .Some(_) { n += 1 }
+        return (true, n)
+    }
+    (false, 0)
+}
+
+// Checks that a boolean field, when present, is true. Returns "" when fine, else a reason.
+pub fn bool_field_reason(c: std.json.Cursor, name: str, missing_reason: str) -> str fails { std.json.Bad } {
+    if c.get_field(name)? is .Some(v) {
+        if !(v.kind()? is std.json.Kind.Bool) { return "${name} is not true or false" }
+        if !v.as_bool()? { return "${name} is false" }
+        return ""
+    }
+    missing_reason.clone()
+}
+
+// Boats created and stopped must both be recorded, readable, equal, and more than 0.
+pub fn counts_reason(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    let has_c = false
+    let has_s = false
+    let ok_c = false
+    let ok_s = false
+    let nc: i64 = 0
+    let ns: i64 = 0
+    if c.get_field("boats_created")? is .Some(v) { has_c = true; let (ok, n) = json_count(v)?; ok_c = ok; nc = n }
+    if c.get_field("boats_stopped")? is .Some(v) { has_s = true; let (ok, n) = json_count(v)?; ok_s = ok; ns = n }
+    if !has_c || !has_s { return "receipt has no record of Boats created and stopped" }
+    if !ok_c || !ok_s { return "boat counts are not readable" }
+    if nc != ns { return "boats_created (${nc}) != boats_stopped (${ns})" }
+    if nc <= 0 { return "no Boats were created" }
+    ""
+}
 
 pub fn receipt_facts(text: str) -> ReceiptFacts {
-    let f = ReceiptFacts { readable: false, has_compute: false, compute_ok: false, source: "" }
+    let f = ReceiptFacts { readable: false, has_compute: false, compute_ok: false, source: "", evidence_ok: false, evidence_reason: "" }
     try {
         let c = std.json.Cursor.new(std.bytes.of_str(text))
         if !(c.kind()? is std.json.Kind.Object) { return f }
         f.readable = true
+        let reason = ""
         if c.get_field("compute_ok")? is .Some(v) {
+            // Fleet receipt.
             if v.kind()? is std.json.Kind.Bool {
                 f.has_compute = true
                 f.compute_ok = v.as_bool()?
                 f.source = "compute_ok"
+                reason = bool_field_reason(c, "sec_ok", "receipt has no security scan result (sec_ok)")?
+                if reason == "" { reason = bool_field_reason(c, "sec_scanned", "")? }
+                if reason == "" { reason = counts_reason(c)? }
             }
         } else if c.get_field("compute_boat")? is .Some(cb) {
+            // Run receipt.
             if cb.kind()? is std.json.Kind.Object {
                 let ok = true
                 let complete = true
@@ -34,19 +80,31 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                     f.has_compute = true
                     f.compute_ok = ok
                     f.source = "compute_boat"
+                    let has_c = c.get_field("boats_created")? is .Some(_)
+                    let has_s = c.get_field("boats_stopped")? is .Some(_)
+                    if has_c || has_s { reason = counts_reason(c)? }
                 }
             }
         } else if c.get_field("all_ok")? is .Some(v) {
+            // Grid receipt.
             if v.kind()? is std.json.Kind.Bool {
                 f.has_compute = true
                 f.compute_ok = v.as_bool()?
                 f.source = "all_ok"
+                reason = counts_reason(c)?
             }
         }
+        f.evidence_reason = reason.clone()
+        f.evidence_ok = reason == ""
     } catch {
         std.json.Bad { .. } => { f.readable = false },
     }
     f
+}
+
+// True when the receipt's own evidence passes. The file's "allowed" field is never read.
+pub fn receipt_passes(f: ReceiptFacts) -> bool {
+    f.readable && f.has_compute && f.compute_ok && f.evidence_ok
 }
 
 pub fn promote_receipt(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } {
@@ -57,36 +115,90 @@ pub fn promote_receipt(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs }
         return 2
     }
     if !exists(path) {
-        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":\"receipt not found\"}\n")
+        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":\"receipt not found\",\"boats_started\":0}\n")
         return 1
     }
     let text = read_or(path, "")
     let f = receipt_facts(text)
     if !f.readable {
-        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":\"receipt is not a JSON object\"}\n")
+        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":\"receipt is not a JSON object\",\"boats_started\":0}\n")
         return 1
     }
     if !f.has_compute {
-        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":\"receipt has no compute check result\"}\n")
+        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":\"receipt has no complete compute check result\",\"boats_started\":0}\n")
         return 1
     }
-    let g = decide_check(f.compute_ok, true, human, if f.compute_ok { 0 } else { 1 }, "receipt ${f.source}")
-    let decision = decision_word(g, f.compute_ok)
-    out("{\"receipt\":${json_quote(path)},\"compute_ok\":${f.compute_ok},\"compute_source\":${json_quote(f.source)},\"human_ok\":${human},\"allowed\":${g.allowed},\"decision\":${json_quote(decision)},\"reasons\":${json_quote(reasons_text(g))},\"boats_started\":0}\n")
+    let passes = receipt_passes(f)
+    let g = decide_check(passes, true, human, if passes { 0 } else { 1 }, "receipt ${f.source}")
+    let decision = decision_word(g, passes)
+    let reasons = reasons_text(g)
+    if !f.evidence_ok {
+        let parts: Vec<str> = []
+        if !f.compute_ok { parts.push("failed compute check") }
+        parts.push(f.evidence_reason.clone())
+        if !human { parts.push("missing human OK") }
+        reasons = std.text.join(parts, ", ")
+    }
+    out("{\"receipt\":${json_quote(path)},\"compute_ok\":${f.compute_ok},\"compute_source\":${json_quote(f.source)},\"evidence_ok\":${f.evidence_ok},\"human_ok\":${human},\"allowed\":${g.allowed},\"decision\":${json_quote(decision)},\"reasons\":${json_quote(reasons)},\"boats_started\":0}\n")
     if g.allowed { 0 } else { 1 }
 }
 
 test "receipt approval reads compute_ok and ignores allowed" {
-    let a = receipt_facts("{\"compute_ok\":true,\"allowed\":false}")
-    assert a.readable && a.has_compute && a.compute_ok
-    let b = receipt_facts("{\"compute_ok\":false,\"allowed\":true}")
-    assert b.has_compute && !b.compute_ok
+    let a = receipt_facts("{\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":3,\"boats_stopped\":3,\"allowed\":false}")
+    assert a.readable && a.has_compute && a.compute_ok && receipt_passes(a)
+    let b = receipt_facts("{\"compute_ok\":false,\"sec_ok\":true,\"boats_created\":3,\"boats_stopped\":3,\"allowed\":true}")
+    assert b.has_compute && !b.compute_ok && !receipt_passes(b)
     let c = receipt_facts("{\"allowed\":true}")
-    assert c.readable && !c.has_compute
+    assert c.readable && !c.has_compute && !receipt_passes(c)
     let d = receipt_facts("not json")
-    assert !d.readable
+    assert !d.readable && !receipt_passes(d)
     let e = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true},\"security_scan\":{\"clean\":true},\"gate\":{\"allowed\":false}}")
-    assert e.has_compute && e.compute_ok && e.source == "compute_boat"
-    let g = receipt_facts("{\"all_ok\":true,\"allowed\":false}")
-    assert g.has_compute && g.compute_ok
+    assert e.has_compute && e.compute_ok && e.source == "compute_boat" && receipt_passes(e)
+    let g = receipt_facts("{\"all_ok\":true,\"boats_created\":6,\"boats_stopped\":6,\"allowed\":false}")
+    assert g.has_compute && g.compute_ok && receipt_passes(g)
+}
+
+test "receipt approval rejects sec_ok false even with human OK" {
+    let a = receipt_facts("{\"compute_ok\":true,\"sec_ok\":false,\"boats_created\":3,\"boats_stopped\":3,\"allowed\":true}")
+    assert a.compute_ok && !a.evidence_ok && !receipt_passes(a)
+    let g = decide_check(receipt_passes(a), true, true, 1, "receipt")
+    assert !g.allowed
+    assert decision_word(g, receipt_passes(a)) == "rejected"
+    let unscanned = receipt_facts("{\"compute_ok\":true,\"sec_scanned\":false,\"sec_ok\":true,\"boats_created\":3,\"boats_stopped\":3}")
+    assert !receipt_passes(unscanned)
+    let missing = receipt_facts("{\"compute_ok\":true,\"boats_created\":3,\"boats_stopped\":3}")
+    assert !receipt_passes(missing)
+}
+
+test "receipt approval rejects unequal boat counts even with human OK" {
+    let a = receipt_facts("{\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":3,\"boats_stopped\":2,\"allowed\":true}")
+    assert a.compute_ok && !a.evidence_ok && !receipt_passes(a)
+    let g = decide_check(receipt_passes(a), true, true, 1, "receipt")
+    assert !g.allowed
+    assert decision_word(g, receipt_passes(a)) == "rejected"
+    let grid = receipt_facts("{\"all_ok\":true,\"boats_created\":6,\"boats_stopped\":5}")
+    assert !receipt_passes(grid)
+    let grid_missing = receipt_facts("{\"all_ok\":true}")
+    assert !receipt_passes(grid_missing)
+    let zero = receipt_facts("{\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":0,\"boats_stopped\":0}")
+    assert !receipt_passes(zero)
+    let run = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true},\"security_scan\":{\"clean\":true},\"boats_created\":[\"a\",\"b\"],\"boats_stopped\":[\"a\"]}")
+    assert !receipt_passes(run)
+}
+
+test "receipt approval rejects a failed run security scan" {
+    let a = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true},\"security_scan\":{\"clean\":false}}")
+    assert a.has_compute && !a.compute_ok && !receipt_passes(a)
+    let b = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true}}")
+    assert !b.has_compute && !receipt_passes(b)
+}
+
+test "a passing receipt is held until a person says OK" {
+    let a = receipt_facts("{\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":3,\"boats_stopped\":3}")
+    assert receipt_passes(a)
+    let held = decide_check(receipt_passes(a), true, false, 0, "receipt")
+    assert !held.allowed
+    assert decision_word(held, receipt_passes(a)) == "held"
+    let ok = decide_check(receipt_passes(a), true, true, 0, "receipt")
+    assert ok.allowed
 }

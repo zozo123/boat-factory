@@ -119,8 +119,8 @@ pub fn main() -> u8 needs { std.sys.Host } {
     dispatch(std.os.args())
 }
 
-test "version is v3.0.2" {
-    assert VERSION == "v3.0.2"
+test "version is v3.0.3" {
+    assert VERSION == "v3.0.3"
 }
 
 test "parse_fleet_mode and resolve_fleet_args enforce valid non-conflicting targets" {

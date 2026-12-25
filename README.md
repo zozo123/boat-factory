@@ -2,7 +2,7 @@
   <img src="assets/banner.jpg" alt="Boat factory harbor workshop" width="100%" />
 </p>
 
-<h1 align="center">boatfactory v3.0.2</h1>
+<h1 align="center">boatfactory v3.0.3</h1>
 
 <p align="center">
   <strong>Boat factory is your low-maintenance, affordable BFF</strong>
@@ -100,7 +100,7 @@ Most cloud fleets force you to set up AWS IAM roles, S3 buckets, and billing ala
 2. **Per-run token boundary:** Protected by a random `X-Store-Token` header. Writer Boats (`noEnv=false`) never receive the token; only `noEnv=true` compute Boats pull and push artifacts.
 3. **Measured live speed (`proof/STORE.md`):** **149 ms PUT / 118 ms GET** (1 KB) and **130 ms PUT / 186 ms GET** (64 KB, 65,536/65,536 bytes verified) directly Boat-to-Boat over HTTPS.
 4. **Immediate stop, zero idle cost:** Every writer, compute, and Store Boat calls `POST /sandboxes/{id}/stop` the moment its step finishes.
-5. **Fail-closed Human Gate:** Every run writes Markdown and JSON receipts (`receipt.md`, `receipt.json`). Passing results stay **held** (exit code 1) until a person inspects the saved files. To approve a held result, run `boatfactory promote --receipt <receipt.json> --human-ok` on its receipt. This starts no Boat. Adding `--human-ok` to `fleet --live`, `autocaptain --live`, or `run` starts a new run. A receipt whose compute check failed is rejected, even with `--human-ok`.
+5. **Fail-closed Human Gate:** Every run writes Markdown and JSON receipts (`receipt.md`, `receipt.json`). Passing results stay **held** (exit code 1) until a person inspects the saved files. To approve a held result, run `boatfactory promote --receipt <receipt.json> --human-ok` on its receipt. This starts no Boat. Adding `--human-ok` to `fleet --live`, `autocaptain --live`, or `run` starts a new run. A receipt whose compute check or security scan failed, whose Boat counts differ, or that lacks this evidence is rejected, even with `--human-ok`.
 
 ---
 
@@ -204,7 +204,7 @@ chmod +x boatfactory
 | `boatfactory limits [--json]` | Query your live `boat.dev` account limits (`GET /limits`) or print plan caps offline. |
 | `boatfactory check [--json]` | Pre-run audit: CrystalFab pin, 20 pinned sources, and secret scan. |
 | `boatfactory factory` | Offline built-in demo (no API key needed). |
-| `boatfactory promote --receipt <receipt.json> [--human-ok]` | Approve a saved receipt offline. Starts no Boat. Held without `--human-ok`; allowed only if the receipt's compute check passed and `--human-ok` is given. |
+| `boatfactory promote --receipt <receipt.json> [--human-ok]` | Approve a saved receipt offline. Starts no Boat. Held without `--human-ok`; allowed only with `--human-ok`, and only if the receipt's own checks passed: the compute check (or `all_ok` for a grid), the security scan when the receipt records one, and equal counts of Boats created and stopped (more than 0). A receipt missing this evidence, or with a failed scan or unequal counts, is rejected even with `--human-ok`. The `allowed` field in the file is ignored. |
 | `boatfactory promote --compute-ok --proof-present --human-ok --test-result JSON` | Fail-closed promotion gate CLI. |
 
 **Clean repo layout:**
