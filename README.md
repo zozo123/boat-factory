@@ -1,3 +1,11 @@
+<p align="center">
+  <img src="assets/logo.jpg" alt="Warm sailboat logo for the Boat factory" width="280">
+</p>
+
+<p align="center">
+  <img src="assets/banner.jpg" alt="A warm sunrise boat workshop, with one boat on the dock and another checking it" width="900">
+</p>
+
 ```text
                     \   |   /
                      .-'-.
@@ -48,6 +56,11 @@ python -m factory final
 ```
 
 It needs `BOAT_API_KEY`. It prints the ASCII logo above, then does this:
+
+<p align="center">
+  <img src="assets/loop.png" alt="Closed loop: an inference Boat writes a program, a compute Boat checks it, and the promotion gate holds it until a person says OK" width="900">
+</p>
+
 
 ```text
    +------------------+      +------------------+      +------------------+
