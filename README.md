@@ -2,7 +2,7 @@
   <img src="assets/banner.jpg" alt="Boat factory harbor workshop" width="100%" />
 </p>
 
-<h1 align="center">boatfactory v4.0.0</h1>
+<h1 align="center">boatfactory v5.0.0</h1>
 
 <p align="center">
   <strong>Boat factory is your low-maintenance, affordable BFF</strong>
@@ -26,7 +26,19 @@
 
 ---
 
-## What's new in v4.0.0 — Local repo & worktree dev loop
+## What's new in v5.0.0
+
+v5.0.0 finishes the local multi-fleet dev loop and adds wave orchestration while keeping the same single Blood binary, zero Python requirement, CrystalFab default engine, and human approval gate.
+
+- **Interactive and one-shot `attach`**: `boatfactory attach <run-id>` connects to an active `managed-by=boatfactory` Boat (isolated Linux sandbox VM) without SSH or Python—supporting an interactive command loop (`:status`, `:diff`, `:events`, `:logs`, `:quit`), `--cmd "<command>"` for one-shot inspection, and `--follow` for live log/state streaming.
+- **Idempotent launches and safe retries**: `--idempotency-key <key|auto>` (a unique key that prevents duplicate runs when retried) deduplicates active or verified runs in the local ledger (`~/.boatfactory`), and every `POST /sandboxes` call sends a deterministic `Idempotency-Key` header with safe retry on transient `429`/`5xx` errors.
+- **Limits-aware staggered starts**: preflight checks `canStart`, active concurrency, and remaining per-minute, per-hour, and per-day start budgets from `GET /limits`, automatically computing a safe stagger delay (with optional `--stagger <seconds>` and `--max-parallel <N>`).
+- **Multi-track fan-out and fan-in (`fanout`)**: launch a wave of workspace loops across multiple Git worktrees (separate checked-out folders of a repo) via `--spec <tracks.json>` or `--workspaces d1,d2`, saving a combined `wave-receipt.json` while holding every verified patch for explicit `--human-ok`.
+- **Cross-family patch review (`--review`)**: optionally run a read-only review Boat (`--review codex|claude|kimi`) after the `noEnv=true` (zero-secret) checker passes, saving `review.json` and `review.md` into the local ledger.
+- **Pre-apply inspection (`diff`), compact fleet overview (`status`), per-iteration history, and confirmed teardown**: `boatfactory diff <run-id>` previews the patch and `git apply --check` result before approval; `boatfactory status [--json]` gives hub sessions one compact fleet summary; retry iterations are preserved in `iterations/iter-N.json`; and `boat_stop_and_delete` retries `409` and confirms teardown.
+- **Roadmap**: see [ROADMAP.md](ROADMAP.md) for the next-hour (v5.0.0) and next-year (v5.x–v6.x) plan.
+
+## Introduced in v4.0.0 — Local repo & worktree dev loop
 
 `boatfactory` v4 turns the CLI into a daily local multi-fleet dev loop for real git repositories and worktrees:
 

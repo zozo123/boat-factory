@@ -20,6 +20,10 @@ pub fn inspect_workspace(ws: str) -> WorkspaceInfo needs { std.sys.Process, std.
     if !top.ok || top.stdout.trim() != "true" {
         return WorkspaceInfo { ok: false, path: abs_path, base_sha: "", branch: "", dirty: false, error: "workspace is not a git repository or worktree" }
     }
+    let root_p = run("git", ["-C", abs_path.clone(), "rev-parse", "--show-toplevel"], "")
+    if root_p.ok && root_p.stdout.trim() != "" {
+        abs_path = root_p.stdout.trim().clone()
+    }
     let sha = run("git", ["-C", abs_path.clone(), "rev-parse", "HEAD"], "")
     if !sha.ok || sha.stdout.trim() == "" {
         return WorkspaceInfo { ok: false, path: abs_path, base_sha: "", branch: "", dirty: false, error: "workspace has no HEAD commit (commit at least once first)" }
@@ -205,4 +209,53 @@ test "inspect_workspace and pack_workspace_b64 include uncommitted changes" {
         assert b64.len() > 20
         let _ = sh("rm -rf ${shell_quote(dir)}")
     }
+}
+
+pub fn is_unsafe_patch_path(raw: str) -> bool {
+    let p = raw.trim().clone()
+    if p == "" || p == "/dev/null" { return false }
+    if p.starts_with("/") || p.starts_with("\\") { return true }
+    if p.len() >= 2 && p[1..2] == ":" { return true }
+    let segs = p.split("/")
+    for seg in segs {
+        if seg == ".." { return true }
+    }
+    let bsegs = p.split("\\")
+    for seg in bsegs {
+        if seg == ".." { return true }
+    }
+    false
+}
+
+pub fn validate_patch_paths(patch: str) -> (bool, str) {
+    if patch.trim() == "" { return (true, "") }
+    let lines = patch.split("\n")
+    for line in lines {
+        if line.starts_with("diff --git ") {
+            let (p1, p2) = parse_diff_git_paths(line)
+            if is_unsafe_patch_path(p1) || is_unsafe_patch_path(p2) {
+                return (false, "unsafe path in patch header: ${line}")
+            }
+        } else if line.starts_with("--- ") || line.starts_with("+++ ") {
+            let rest = line[4..line.len()].trim().clone()
+            if rest == "/dev/null" { continue }
+            let clean = if rest.starts_with("a/") || rest.starts_with("b/") { rest[2..rest.len()].clone() } else { rest.clone() }
+            if is_unsafe_patch_path(clean) {
+                return (false, "unsafe path in diff target: ${line}")
+            }
+        }
+    }
+    (true, "")
+}
+
+test "validate_patch_paths rejects path traversal and absolute paths" {
+    let good = "diff --git a/src/a.txt b/src/a.txt\n--- a/src/a.txt\n+++ b/src/a.txt\n@@ -1 +1 @@\n-x\n+y\n"
+    let (ok1, _) = validate_patch_paths(good)
+    assert ok1
+    let bad1 = "diff --git a/../evil.txt b/../evil.txt\n--- a/../evil.txt\n+++ b/../evil.txt\n"
+    let (ok2, _) = validate_patch_paths(bad1)
+    assert !ok2
+    let bad2 = "diff --git a/ok.txt b/ok.txt\n--- /dev/null\n+++ /etc/passwd\n"
+    let (ok3, _) = validate_patch_paths(bad2)
+    assert !ok3
 }

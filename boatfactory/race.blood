@@ -79,7 +79,7 @@ pub fn pick_race_winner(summaries: Vec<RaceSummary>) -> i64 {
     let i: u64 = 0
     while i < summaries.len() {
         let cur = summaries[i].clone()
-        if cur.verified {
+        if cur.verified && cur.patch_bytes > 0 {
             if best < 0 {
                 best = i.to_i64()
             } else {
@@ -106,6 +106,8 @@ pub fn run_harness_race(
     max_iters: i64,
     idem_key: str,
     out_dir: str,
+    stagger_override: i64,
+    review_h: str,
     as_json: bool,
 ) -> u8 needs { std.sys.Host } {
     let started = now_utc()
@@ -130,7 +132,8 @@ pub fn run_harness_race(
     let _ = save_run_meta(meta)
     ledger_append_log(run_id, "starting parallel harness race: ${harnesses_csv}")
 
-    let (lim_ok, _, lim_err) = boat_preflight_limits((harnesses.len() * 2).to_i64())
+    let (lim_ok, _, auto_stagger, lim_err) = boat_preflight_and_pace((harnesses.len() * 2).to_i64())
+    let stagger_s = if stagger_override >= 0 { stagger_override } else { auto_stagger }
     if !lim_ok {
         meta.status = "failed"
         meta.failure_kind = "infra_error"
@@ -160,14 +163,15 @@ pub fn run_harness_race(
         let cmd = "nohup ${shell_quote(exe)} loop --run-id ${shell_quote(child_id)} --workspace ${shell_quote(ws.path)} --prompt ${shell_quote(prompt_file)} --verify-cmd ${shell_quote(verify_cmd)} --harness ${shell_quote(h)} --size ${shell_quote(size)} --ttl ${ttl} --max-iters ${max_iters} --out ${shell_quote(adir)} --json"
         if from_snap != "" { cmd.push(" --from ${shell_quote(from_snap)}") }
         if idem_key != "" { cmd.push(" --idempotency-key ${shell_quote("${idem_key}-${h}")}") }
+        if review_h != "" { cmd.push(" --review ${shell_quote(review_h)}") }
         cmd.push(" > ${shell_quote(child_log)} 2>&1 </dev/null & echo $$!")
         let sp = sh(cmd)
         let cpid = if sp.ok { parse_i64_or(sp.stdout.trim(), 0) } else { 0 }
         pids.push(cpid)
         ledger_append_log(run_id, "launched harness=${h} child_run=${child_id} pid=${cpid}")
         h_idx += 1
-        // Stagger launches by 2s to respect rolling start rate limits
-        if h_idx < harnesses.len() { sleep_s(2) }
+        // Limits-aware stagger between launches
+        if h_idx < harnesses.len() && stagger_s > 0 { sleep_s(stagger_s) }
     }
 
     // Wait for all parallel harness workers to finish
@@ -327,4 +331,251 @@ test "pick_race_winner prefers verified attempt with fewest iterations then smal
     let b = RaceSummary { harness: "claude", model: "opus-5-6", verified: true, compute_ok: true, sec_ok: true, infra_error: false, failure_kind: "none", iterations_used: 2, patch_bytes: 120, patch_sha256: "aaa", patch_path: "p1", error: "", boats_created: ["2","3"], boats_stopped: ["2","3"] }
     let c = RaceSummary { harness: "codex", model: "gpt-6.3-astra", verified: true, compute_ok: true, sec_ok: true, infra_error: false, failure_kind: "none", iterations_used: 1, patch_bytes: 200, patch_sha256: "bbb", patch_path: "p2", error: "", boats_created: ["4","5"], boats_stopped: ["4","5"] }
     assert pick_race_winner([a, b, c]) == 2
+}
+
+pub struct FanoutTrack {
+    name: str,
+    workspace: str,
+    prompt_file: str,
+    verify_cmd: str,
+    harnesses: str,
+}
+
+pub fn parse_fanout_spec(text: str) -> (Vec<FanoutTrack>, str) {
+    let tracks: Vec<FanoutTrack> = []
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(text))
+        if !(c.kind()? is std.json.Kind.Object) { return (tracks, "spec must be a JSON object") }
+        let .Some(arr0) = c.get_field("tracks")? else { return (tracks, "spec missing 'tracks' array") }
+        let arr = arr0
+        if !(arr.kind()? is std.json.Kind.Array) { return (tracks, "'tracks' must be an array") }
+        let idx: i64 = 1
+        while arr.next_elem()? is .Some(el) {
+            let name = el.str_or("name", "track-${idx}")?
+            let ws = el.str_or("workspace", "")?
+            let pf = el.str_or("prompt", "")?
+            let vc = el.str_or("verify_cmd", "")?
+            let hs = el.str_or("harnesses", "")?
+            if ws == "" || pf == "" || vc == "" {
+                return (tracks, "track '${name}' missing workspace, prompt, or verify_cmd")
+            }
+            tracks.push(FanoutTrack { name: sanitize_id(name), workspace: ws, prompt_file: pf, verify_cmd: vc, harnesses: hs })
+            idx += 1
+        }
+    } catch { std.json.Bad { .. } => return (tracks, "invalid JSON in fanout spec") }
+    if tracks.len() == 0 { return (tracks, "fanout spec has zero tracks") }
+    (tracks, "")
+}
+
+pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let as_json = args.contains("--json")
+    if args.contains("--help") || args.contains("-h") {
+        out("Usage: boatfactory fanout (--spec <tracks.json> | --workspaces <d1,d2> --prompt <file> --verify-cmd \"<cmd>\")\n")
+        out("       [--harnesses codex,claude] [--review <h>] [--max-parallel N] [--stagger S] [--size S] [--ttl N] [--from SNAP] [--max-iters N] [--detach] [--json]\n")
+        return 0
+    }
+    let spec_file = flag_value(args, "--spec").trim().clone()
+    let ws_csv = flag_value(args, "--workspaces").trim().clone()
+    let prompt_file = flag_value(args, "--prompt").trim().clone()
+    let verify_cmd = flag_value(args, "--verify-cmd").trim().clone()
+    let harnesses_csv = flag_value(args, "--harnesses").trim().clone()
+    let review_h = flag_value(args, "--review").trim().clone()
+    let size_raw = flag_value(args, "--size").trim().clone()
+    let ttl_raw = flag_value(args, "--ttl").trim().clone()
+    let from_snap = flag_value(args, "--from").trim().clone()
+    let max_iters_raw = flag_value(args, "--max-iters").trim().clone()
+    let max_par_raw = flag_value(args, "--max-parallel").trim().clone()
+    let stagger_raw = flag_value(args, "--stagger").trim().clone()
+    let detach = args.contains("--detach") || args.contains("-d")
+
+    if (spec_file == "" && ws_csv == "") || (spec_file != "" && ws_csv != "") {
+        let msg = "pass either --spec <file.json> or --workspaces <dir1,dir2,...>"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("fanout: ${msg}\n") }
+        return 2
+    }
+    let tracks: Vec<FanoutTrack> = []
+    if spec_file != "" {
+        if !exists(spec_file) {
+            let msg = "spec file not found: ${spec_file}"
+            if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("fanout: ${msg}\n") }
+            return 2
+        }
+        let (ts, terr) = parse_fanout_spec(read_or(spec_file, ""))
+        if terr != "" {
+            if as_json { out("{\"ok\": false, \"error\": ${json_quote(terr)}}\n") } else { err("fanout: ${terr}\n") }
+            return 2
+        }
+        tracks = ts
+    } else {
+        if prompt_file == "" || verify_cmd == "" {
+            let msg = "--workspaces requires --prompt and --verify-cmd"
+            if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("fanout: ${msg}\n") }
+            return 2
+        }
+        let parts = ws_csv.split(",")
+        let ti: i64 = 1
+        for p in parts {
+            let pt = p.trim().clone()
+            if pt == "" { continue }
+            tracks.push(FanoutTrack { name: "track-${ti}", workspace: pt, prompt_file: prompt_file.clone(), verify_cmd: verify_cmd.clone(), harnesses: harnesses_csv.clone() })
+            ti += 1
+        }
+    }
+    if tracks.len() == 0 {
+        let msg = "no valid tracks to run"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("fanout: ${msg}\n") }
+        return 2
+    }
+
+    let size = if size_raw == "" { "small".clone() } else { normalize_size(size_raw) }
+    if size == "" {
+        let msg = "invalid --size '${size_raw}'"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("fanout: ${msg}\n") }
+        return 2
+    }
+    let ttl = if ttl_raw == "" { 600 } else { parse_i64_or(ttl_raw, 0) }
+    let max_iters = if max_iters_raw == "" { 1 } else { parse_i64_or(max_iters_raw, 1) }
+    let max_par = if max_par_raw == "" { 4 } else { parse_i64_or(max_par_raw, 4) }
+    if max_par < 1 { max_par = 1 }
+    let stagger_override: i64 = if stagger_raw == "" { -1 } else { parse_i64_or(stagger_raw, -1) }
+
+    // Validate all tracks before launching any Boats
+    for t in tracks {
+        let wi = inspect_workspace(t.workspace)
+        if !wi.ok {
+            let msg = "track '${t.name}': ${wi.error}"
+            if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("fanout: ${msg}\n") }
+            return 2
+        }
+        if !exists(t.prompt_file) {
+            let msg = "track '${t.name}': prompt file not found: ${t.prompt_file}"
+            if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("fanout: ${msg}\n") }
+            return 2
+        }
+    }
+
+    let need_slots = if max_par < tracks.len().to_i64() { max_par * 2 } else { tracks.len().to_i64() * 2 }
+    let (lim_ok, _, auto_stagger, lim_err) = boat_preflight_and_pace(need_slots)
+    if !lim_ok {
+        let msg = "limits preflight failed: ${lim_err}"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("fanout: ${msg}\n") }
+        return 1
+    }
+    let stagger_s = if stagger_override >= 0 { stagger_override } else { auto_stagger }
+
+    let wave_id = new_run_id("wave")
+    let wdir = ledger_wave_dir(wave_id)
+    ensure_dir(wdir)
+    let wm = empty_wave_meta(wave_id)
+    wm.started_at = now_utc()
+    wm.max_parallel = max_par
+    wm.stagger_s = stagger_s
+    wm.total_tracks = tracks.len().to_i64()
+    wm.receipt_path = std.path.join(wdir, "wave-receipt.json")
+    let _ = save_wave_meta(wm)
+
+    let exe = resolve_self_bin()
+    let active_pids: Vec<i64> = []
+    let all_pids: Vec<i64> = []
+    let run_ids: Vec<str> = []
+    let idx: u64 = 0
+    while idx < tracks.len() {
+        // Enforce --max-parallel semaphore
+        while !detach && active_pids.len().to_i64() >= max_par {
+            let next_active: Vec<i64> = []
+            for p in active_pids {
+                if p > 0 && is_pid_alive(p) { next_active.push(p) }
+            }
+            active_pids = next_active
+            if active_pids.len().to_i64() >= max_par { sleep_s(2) }
+        }
+        let t = tracks[idx].clone()
+        let rid = "${wave_id}-${t.name}"
+        run_ids.push(rid.clone())
+        wm.run_ids.push(rid.clone())
+        let log_p = ledger_log_path(rid)
+        ensure_dir(ledger_run_dir(rid))
+        let h_use = if t.harnesses != "" { t.harnesses.clone() } else { harnesses_csv.clone() }
+        let cmd = "nohup ${shell_quote(exe)} loop --run-id ${shell_quote(rid)} --workspace ${shell_quote(t.workspace)} --prompt ${shell_quote(t.prompt_file)} --verify-cmd ${shell_quote(t.verify_cmd)} --size ${shell_quote(size)} --ttl ${ttl} --max-iters ${max_iters} --idempotency-key ${shell_quote("wave-${rid}")}"
+        if h_use != "" { cmd.push(" --harnesses ${shell_quote(h_use)}") }
+        if from_snap != "" { cmd.push(" --from ${shell_quote(from_snap)}") }
+        if review_h != "" { cmd.push(" --review ${shell_quote(review_h)}") }
+        cmd.push(" >> ${shell_quote(log_p)} 2>&1 </dev/null & echo $$!")
+        let sp = sh(cmd)
+        let pid = if sp.ok { parse_i64_or(sp.stdout.trim(), 0) } else { 0 }
+        active_pids.push(pid)
+        all_pids.push(pid)
+        let _ = save_wave_meta(wm)
+        idx += 1
+        if idx < tracks.len() && stagger_s > 0 { sleep_s(stagger_s) }
+    }
+
+    if detach {
+        if as_json {
+            out("{\"ok\": true, \"wave_id\": ${json_quote(wave_id)}, \"status\": \"running\", \"detached\": true, \"stagger_s\": ${stagger_s}, \"run_ids\": [${str_list_json(run_ids)}]}\n")
+        } else {
+            out("Launched wave ${wave_id} in background (${run_ids.len()} tracks, stagger=${stagger_s}s).\n")
+            out("  Check status: boatfactory status\n")
+            out("  List runs:    boatfactory ps\n")
+        }
+        return 0
+    }
+
+    // Wait for all tracks to complete (fan-in)
+    let max_wait = if ttl > 300 { ttl + 240 } else { 720 }
+    let elapsed: i64 = 0
+    while elapsed < max_wait {
+        let any_alive = false
+        for p in all_pids {
+            if p > 0 && is_pid_alive(p) { any_alive = true }
+        }
+        if !any_alive { break }
+        sleep_s(2)
+        elapsed += 2
+    }
+
+    let verified_n: i64 = 0
+    let failed_n: i64 = 0
+    let rj = "{\n  \"kind\": \"fanout_wave\",\n  \"version\": ${json_quote(VERSION)},\n  \"wave_id\": ${json_quote(wave_id)},\n  \"max_parallel\": ${max_par},\n  \"stagger_s\": ${stagger_s},\n  \"tracks\": [\n"
+    let rmd = "# Boatfactory Fan-Out Wave Receipt (${wave_id})\n\n| Track Run | Status | Decision | Patch SHA-256 |\n|---|---|---|---|\n"
+    let i: u64 = 0
+    while i < run_ids.len() {
+        let rid = run_ids[i].clone()
+        let (rm, rok) = load_run_meta(rid)
+        let st = if rok { rm.status.clone() } else { "missing" }
+        let dec = if rok { rm.decision.clone() } else { "rejected" }
+        let sha = if rok { rm.patch_sha256.clone() } else { "" }
+        if dec == "held" || st == "applied" { verified_n += 1 } else { failed_n += 1 }
+        if i > 0 { rj.push(",\n") }
+        rj.push("    {\"run_id\": ${json_quote(rid)}, \"status\": ${json_quote(st)}, \"decision\": ${json_quote(dec)}, \"patch_sha256\": ${json_quote(sha)}}")
+        rmd.push("| `${rid}` | ${st} | ${dec} | `${short(sha, 12)}` |\n")
+        i += 1
+    }
+    wm.verified_tracks = verified_n
+    wm.failed_tracks = failed_n
+    wm.finished_at = now_utc()
+    wm.status = if verified_n > 0 && failed_n == 0 { "completed" } else if verified_n > 0 { "partial" } else { "failed" }
+    let _ = save_wave_meta(wm)
+
+    rj.push("\n  ],\n  \"total_tracks\": ${tracks.len()},\n  \"verified_tracks\": ${verified_n},\n  \"failed_tracks\": ${failed_n},\n  \"status\": ${json_quote(wm.status)},\n  \"finished_at\": ${json_quote(wm.finished_at)}\n}\n")
+    let _ = write_text_file(wm.receipt_path, rj)
+    let _ = write_text_file(std.path.join(wdir, "wave-receipt.md"), rmd)
+
+    if as_json {
+        out(rj)
+    } else {
+        out("Boatfactory ${VERSION} — Fan-Out Wave (${wave_id})\n\n")
+        out("  status:   ${wm.status} (${verified_n}/${tracks.len()} verified, ${failed_n} failed)\n")
+        out("  receipt:  ${wm.receipt_path}\n")
+        out("  Note:     Every verified patch is held until you run `boatfactory apply <run-id> --human-ok`.\n")
+    }
+    if verified_n > 0 && failed_n == 0 { 0 } else { 1 }
+}
+
+test "parse_fanout_spec validates tracks array" {
+    let good = "{\"tracks\": [{\"name\": \"a\", \"workspace\": \".\", \"prompt\": \"p.md\", \"verify_cmd\": \"true\"}]}"
+    let (ts, err1) = parse_fanout_spec(good)
+    assert err1 == "" && ts.len() == 1 && ts[0].name == "a"
+    let (_, err2) = parse_fanout_spec("{\"tracks\": []}")
+    assert err2 != ""
 }

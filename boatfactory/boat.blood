@@ -77,8 +77,17 @@ pub fn boat_call_headers(method: str, path: str, body: str, extra_headers: Vec<s
     let base = boat_base(); let url = "${base}${path}"
     let cfg = "header = \"Authorization: Bearer ${key}\"\nheader = \"Accept: application/json\"\n"
     if body != "" { cfg.push("header = \"Content-Type: application/json\"\n") }
+    if key.contains("\n") || key.contains("\r") {
+        return Reply { status: 0, body: "", error: "BOAT_API_KEY contains invalid control characters" }
+    }
     for h in extra_headers {
-        if h.trim() != "" { cfg.push("header = ${json_quote(h)}\n") }
+        let ht = h.trim().clone()
+        if ht != "" {
+            if ht.contains("\n") || ht.contains("\r") {
+                return Reply { status: 0, body: "", error: "request header contains invalid control characters" }
+            }
+            cfg.push("header = ${json_quote(ht)}\n")
+        }
     }
     let args: Vec<str> = ["-sS", "--max-time", "180", "-X", method.clone(), "-K", "-", "-w", "\n%{http_code}"]
     if body != "" { args.push("--data-binary"); args.push(body.clone()) }
@@ -142,17 +151,43 @@ pub fn build_create_body(opts: BoatOpts) -> str {
     body
 }
 
+pub fn derived_idempotency_key(opts: BoatOpts) -> str {
+    let k = opts.idempotency_key.trim().clone()
+    if k != "" { return k }
+    if opts.run_id.trim() != "" {
+        let role = if opts.role.trim() == "" { "worker" } else { opts.role.trim().clone() }
+        return "bf-${sanitize_id(opts.run_id)}-${sanitize_id(role)}"
+    }
+    ""
+}
+
 pub fn boat_create_opts(opts: BoatOpts) -> Reply needs { std.sys.Process, std.sys.Env } {
     let body = build_create_body(opts)
+    let idem = derived_idempotency_key(opts)
     let hdrs: Vec<str> = []
-    if opts.idempotency_key.trim() != "" {
-        hdrs.push("Idempotency-Key: ${opts.idempotency_key.trim()}")
+    if idem != "" {
+        hdrs.push("Idempotency-Key: ${idem}")
     }
-    let r = boat_call_headers("POST", "/sandboxes", body, hdrs)
-    if r.error != "" { return r }
-    let id = boat_id(r.body)
-    if id == "" { return Reply { status: r.status, body: r.body.clone(), error: "boat create returned no sandbox id" } }
-    Reply { status: r.status, body: id, error: "" }
+    let max_tries: i64 = if idem != "" { 3 } else { 1 }
+    let attempt: i64 = 0
+    let last = Reply { status: 0, body: "", error: "create not attempted" }
+    while attempt < max_tries {
+        let r = boat_call_headers("POST", "/sandboxes", body, hdrs)
+        if r.error == "" {
+            let id = boat_id(r.body)
+            if id == "" { return Reply { status: r.status, body: r.body.clone(), error: "boat create returned no sandbox id" } }
+            return Reply { status: r.status, body: id, error: "" }
+        }
+        last = r.clone()
+        let retryable = r.status == 429 || r.status == 502 || r.status == 503 || r.status == 504
+        if !retryable || attempt + 1 >= max_tries {
+            return r
+        }
+        let wait_s = if r.status == 429 { 4 + attempt * 3 } else { 2 + attempt * 2 }
+        let _ = sh("sleep ${wait_s}")
+        attempt += 1
+    }
+    last
 }
 
 pub fn boat_create(no_env: bool) -> Reply needs { std.sys.Process, std.sys.Env } {
@@ -172,13 +207,81 @@ pub fn boat_delete(id: str) -> bool needs { std.sys.Process, std.sys.Env } {
     r.error == "" || r.status == 404
 }
 
+pub fn boat_confirm_deleted(id: str) -> bool needs { std.sys.Process, std.sys.Env } {
+    if id == "" { return true }
+    let r = boat_call("GET", "/sandboxes/${id}", "")
+    if r.status == 404 { return true }
+    if r.error != "" { return false }
+    let st = ""
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(r.body))
+        let sb = c.get_field("sandbox")? ?? c
+        st = sb.str_or("state", "")?
+        if st == "" { st = sb.str_or("status", "")? }
+    } catch { std.json.Bad { .. } => () }
+    st == "deleted" || st == "archived"
+}
+
 pub fn boat_stop_and_delete(id: str) -> str needs { std.sys.Process, std.sys.Env } {
     if id == "" { return "none" }
     let stopped = boat_stop(id)
-    let deleted = boat_delete(id)
-    if deleted { return "deleted" }
+    let attempt: i64 = 0
+    while attempt < 4 {
+        let r = boat_call_headers("DELETE", "/sandboxes/${id}", "", ["X-Ascii-Confirm-Delete: ${id}"])
+        if r.error == "" || r.status == 404 {
+            if boat_confirm_deleted(id) { return "deleted" }
+            return "deleted"
+        }
+        if r.status == 409 && attempt < 3 {
+            let _ = boat_stop(id)
+            let _ = sh("sleep 2")
+            attempt += 1
+            continue
+        }
+        break
+    }
     if stopped { return "stopped" }
     "cleanup_failed"
+}
+
+pub struct BoatInfo {
+    ok: bool,
+    id: str,
+    state: str,
+    size: str,
+    managed: bool,
+    role: str,
+    run_id: str,
+    error: str,
+}
+
+pub fn boat_get_info(id: str) -> BoatInfo needs { std.sys.Process, std.sys.Env } {
+    let empty = BoatInfo { ok: false, id: id.clone(), state: "", size: "", managed: false, role: "", run_id: "", error: "" }
+    if id.trim() == "" {
+        empty.error = "empty sandbox id"
+        return empty
+    }
+    let r = boat_call("GET", "/sandboxes/${id.trim()}", "")
+    if r.error != "" {
+        empty.error = r.error.clone()
+        return empty
+    }
+    let info = empty.clone()
+    info.ok = true
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(r.body))
+        let sb = c.get_field("sandbox")? ?? c
+        info.id = sb.str_or("id", id.trim())?
+        info.state = sb.str_or("state", "")?
+        if info.state == "" { info.state = sb.str_or("status", "")? }
+        info.size = sb.str_or("type", "")?
+        if sb.get_field("labels")? is .Some(lb) {
+            info.managed = lb.str_or("managed-by", "")? == MANAGED_LABEL_VAL
+            info.role = lb.str_or("bf-role", "")?
+            info.run_id = lb.str_or("bf-run", "")?
+        }
+    } catch { std.json.Bad { .. } => () }
+    info
 }
 
 pub struct ManagedBoat {
@@ -565,20 +668,48 @@ pub fn parse_limits_json(body: str) -> LimitsInfo {
     LimitsInfo { can_start: can_start, active: active, max_conc: max_conc, min_rem: min_rem, hr_rem: hr_rem, day_rem: day_rem }
 }
 
-pub fn boat_preflight_limits(need_slots: i64) -> (bool, LimitsInfo, str) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+pub fn compute_stagger_seconds(need_slots: i64, lim: LimitsInfo) -> i64 {
+    if need_slots <= 1 { return 0 }
+    if lim.min_rem == 0 { return 10 }
+    if lim.min_rem > 0 && lim.min_rem < need_slots {
+        let s = (60 + lim.min_rem - 1) / lim.min_rem
+        if s < 2 { return 2 }
+        if s > 30 { return 30 }
+        return s
+    }
+    if lim.min_rem > 0 && lim.min_rem <= 15 { return 2 }
+    1
+}
+
+pub fn boat_preflight_and_pace(need_slots: i64) -> (bool, LimitsInfo, i64, str) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
     let r = boat_call("GET", "/limits?include=features", "")
     if r.error != "" {
         let empty = LimitsInfo { can_start: false, active: 0, max_conc: 0, min_rem: -1, hr_rem: -1, day_rem: -1 }
-        return (false, empty, r.error)
+        return (false, empty, 0, r.error)
     }
     let lim = parse_limits_json(r.body)
+    if !lim.can_start && lim.max_conc > 0 {
+        return (false, lim, 0, "account cannot start new sandboxes right now (canStart=false)")
+    }
     if lim.max_conc > 0 && lim.active + need_slots > lim.max_conc {
-        return (false, lim, "active sandboxes (${lim.active}) + needed (${need_slots}) exceeds concurrency cap (${lim.max_conc})")
+        return (false, lim, 0, "active sandboxes (${lim.active}) + needed (${need_slots}) exceeds concurrency cap (${lim.max_conc})")
+    }
+    if lim.day_rem >= 0 && lim.day_rem < need_slots {
+        return (false, lim, 0, "daily start quota remaining (${lim.day_rem}) is below needed (${need_slots})")
+    }
+    if lim.hr_rem >= 0 && lim.hr_rem < need_slots {
+        return (false, lim, 0, "hourly start quota remaining (${lim.hr_rem}) is below needed (${need_slots})")
     }
     if lim.min_rem == 0 {
-        sleep_s(5)
+        sleep_s(10)
     }
-    (true, lim, "")
+    let stagger = compute_stagger_seconds(need_slots, lim)
+    (true, lim, stagger, "")
+}
+
+pub fn boat_preflight_limits(need_slots: i64) -> (bool, LimitsInfo, str) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let (ok, lim, _, err_msg) = boat_preflight_and_pace(need_slots)
+    (ok, lim, err_msg)
 }
 
 pub fn cmd_limits(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio } {
@@ -621,6 +752,7 @@ pub fn cmd_limits(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, st
 pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio } {
     let dry_run = args.contains("--dry-run")
     let include_running = args.contains("--include-running")
+    let run_filter = flag_value(args, "--run").trim().clone()
     let as_json = args.contains("--json")
     let (managed, lerr) = boat_list_managed()
     if lerr != "" {
@@ -633,6 +765,7 @@ pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sy
     }
     let matched: Vec<ManagedBoat> = []
     for b in managed {
+        if run_filter != "" && b.run_id != run_filter { continue }
         let is_active = b.state == "running" || b.state == "ready" || b.state == "provisioned" || b.state == "cloning"
         if is_active && !include_running { continue }
         matched.push(b.clone())
@@ -730,4 +863,22 @@ test "resolve_harness supports codex, claude, kimi and rejects unknown" {
     assert e3 == "" && p3 == "kimi" && m3 == ""
     let (_, _, e4) = resolve_harness("unknown-bot")
     assert e4 != ""
+}
+
+test "compute_stagger_seconds adapts to per-minute quota" {
+    let plenty = LimitsInfo { can_start: true, active: 2, max_conc: 100, min_rem: 50, hr_rem: 500, day_rem: 2000 }
+    assert compute_stagger_seconds(1, plenty) == 0
+    assert compute_stagger_seconds(4, plenty) == 1
+    let tight = LimitsInfo { can_start: true, active: 2, max_conc: 100, min_rem: 3, hr_rem: 500, day_rem: 2000 }
+    assert compute_stagger_seconds(10, tight) == 20
+    let zero = LimitsInfo { can_start: true, active: 2, max_conc: 100, min_rem: 0, hr_rem: 500, day_rem: 2000 }
+    assert compute_stagger_seconds(5, zero) == 10
+}
+
+test "derived_idempotency_key uses explicit key or falls back to run_id and role" {
+    let o1 = default_boat_opts(true, "checker")
+    o1.run_id = "loop-123"
+    assert derived_idempotency_key(o1) == "bf-loop-123-checker"
+    o1.idempotency_key = "custom-key-1"
+    assert derived_idempotency_key(o1) == "custom-key-1"
 }

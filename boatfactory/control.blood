@@ -24,7 +24,10 @@ pub fn cmd_spawn(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let from_snap = flag_value(args, "--from").trim().clone()
     let max_iters_raw = flag_value(args, "--max-iters").trim().clone()
     let run_id_arg = flag_value(args, "--run-id").trim().clone()
-    let idem_key = flag_value(args, "--idempotency-key").trim().clone()
+    let idem_key_raw = flag_value(args, "--idempotency-key").trim().clone()
+    let review_h = flag_value(args, "--review").trim().clone()
+    let stagger_raw = flag_value(args, "--stagger").trim().clone()
+    let force_run = args.contains("--force")
     let out_dir = flag_value(args, "--out").trim().clone()
 
     if ws_arg == "" || prompt_file == "" || verify_cmd == "" {
@@ -61,9 +64,27 @@ pub fn cmd_spawn(args: Vec<str>) -> u8 needs { std.sys.Host } {
         return 2
     }
 
-    let run_id = if run_id_arg != "" { sanitize_id(run_id_arg) } else { new_run_id("loop") }
     let harnesses_label = if harnesses_csv != "" { harnesses_csv.clone() } else if harness_one != "" { harness_one.clone() } else { "codex".clone() }
+    let prompt_text = read_or(prompt_file, "")
+    let idem_key = if idem_key_raw == "auto" {
+        compute_auto_idempotency_key(ws.path, ws.base_sha, prompt_text, verify_cmd, harnesses_label)
+    } else {
+        idem_key_raw.clone()
+    }
+    if idem_key != "" && !force_run && run_id_arg == "" {
+        let (dup, has_dup) = find_run_by_idempotency_key(idem_key)
+        if has_dup {
+            if as_json {
+                out("{\"ok\": true, \"deduplicated\": true, \"run_id\": ${json_quote(dup.run_id)}, \"status\": ${json_quote(dup.status)}, \"pid\": ${dup.pid}, \"idempotency_key\": ${json_quote(idem_key)}}\n")
+            } else {
+                out("Deduplicated spawn: reusing existing run ${dup.run_id} (status=${dup.status}, key=${idem_key}). Pass --force to start a new run.\n")
+            }
+            return 0
+        }
+    }
+    let run_id = if run_id_arg != "" { sanitize_id(run_id_arg) } else { new_run_id("loop") }
     let meta = empty_run_meta(run_id)
+    meta.idempotency_key = idem_key.clone()
     meta.status = "starting"
     meta.workspace = ws.path.clone()
     meta.base_sha = ws.base_sha.clone()
@@ -87,6 +108,8 @@ pub fn cmd_spawn(args: Vec<str>) -> u8 needs { std.sys.Host } {
     if harnesses_csv != "" { cmd.push(" --harnesses ${shell_quote(harnesses_csv)}") }
     if from_snap != "" { cmd.push(" --from ${shell_quote(from_snap)}") }
     if idem_key != "" { cmd.push(" --idempotency-key ${shell_quote(idem_key)}") }
+    if review_h != "" { cmd.push(" --review ${shell_quote(review_h)}") }
+    if stagger_raw != "" { cmd.push(" --stagger ${shell_quote(stagger_raw)}") }
     if out_dir != "" { cmd.push(" --out ${shell_quote(out_dir)}") }
     cmd.push(" >> ${shell_quote(log_p)} 2>&1 </dev/null & echo $$!")
 
@@ -143,6 +166,10 @@ pub fn apply_patch_verified(
     }
     if patch_path == "" || !exists(patch_path) {
         return (false, "rejected", "patch file not found: ${patch_path}", run_id, target_ws)
+    }
+    let (p_ok, p_err) = validate_patch_paths(read_or(patch_path, ""))
+    if !p_ok {
+        return (false, "rejected", p_err, run_id, target_ws)
     }
     let actual_hash = sha256_file(patch_path)
     if actual_hash != patch_sha {
@@ -252,5 +279,222 @@ test "apply_patch_verified holds without human_ok, rejects tampered hash and mov
         assert !ok4 && dec4 == "rejected"
 
         let _ = sh("rm -rf ${shell_quote(dir)}")
+    }
+}
+
+pub fn cmd_diff(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let as_json = args.contains("--json")
+    let ws_override = flag_value(args, "--workspace").trim().clone()
+    let target = ""
+    let skip_next = false
+    for a in args {
+        if skip_next { skip_next = false; continue }
+        if a == "--workspace" { skip_next = true; continue }
+        if !a.starts_with("-") && target == "" { target = a.clone() }
+    }
+    if target == "" {
+        err("usage: boatfactory diff <run-id|receipt.json> [--workspace <dir>] [--json]\n")
+        return 2
+    }
+    let receipt_path = if exists(target) { target.clone() } else { ledger_receipt_json_path(target) }
+    if !exists(receipt_path) {
+        let msg = "receipt not found: ${receipt_path}"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("diff: ${msg}\n") }
+        return 1
+    }
+    let text = read_or(receipt_path, "")
+    let run_id = json_str(text, "run_id")
+    let base_sha = json_str(text, "base_sha")
+    let patch_sha = json_str(text, "patch_sha256")
+    let patch_path = json_str(text, "patch_path")
+    let rec_ws = json_str(text, "workspace")
+    let review_v = json_str(text, "review_verdict")
+    let target_ws = if ws_override != "" { ws_override.clone() } else { rec_ws.clone() }
+    let patch_body = if patch_path != "" && exists(patch_path) { read_or(patch_path, "") } else { "" }
+    let actual_sha = if patch_path != "" && exists(patch_path) { sha256_file(patch_path) } else { "" }
+    let hash_ok = patch_sha != "" && actual_sha == patch_sha
+    let (paths_ok, paths_err) = validate_patch_paths(patch_body)
+    let apply_clean = false
+    if hash_ok && paths_ok && target_ws != "" && exists(target_ws) && patch_path != "" {
+        let ck = run("git", ["-C", target_ws.clone(), "apply", "--check", patch_path.clone()], "")
+        apply_clean = ck.ok
+    }
+    if as_json {
+        out("{\"ok\": ${hash_ok && paths_ok}, \"run_id\": ${json_quote(run_id)}, \"workspace\": ${json_quote(target_ws)}, \"base_sha\": ${json_quote(base_sha)}, \"patch_sha256\": ${json_quote(patch_sha)}, \"hash_ok\": ${hash_ok}, \"paths_ok\": ${paths_ok}, \"paths_error\": ${json_quote(paths_err)}, \"apply_check_ok\": ${apply_clean}, \"review_verdict\": ${json_quote(review_v)}, \"patch_bytes\": ${patch_body.len()}, \"patch\": ${json_quote(patch_body)}}\n")
+        return if hash_ok && paths_ok { 0 } else { 1 }
+    }
+    out("Boatfactory ${VERSION} — Patch Preview (${run_id})\n\n")
+    out("  workspace:    ${target_ws} (base ${short(base_sha, 12)})\n")
+    out("  patch:        ${patch_path} (${patch_body.len()} bytes, sha256=${short(patch_sha, 16)}, match=${yes_no(hash_ok)})\n")
+    out("  path safety:  ${yes_no(paths_ok)}${if paths_err != "" { " (${paths_err})" } else { "" }}\n")
+    out("  git apply:    ${if apply_clean { "clean (--check passed)" } else { "would not apply cleanly" }}\n")
+    if review_v != "" { out("  review:       ${review_v}\n") }
+    out("\n--- BEGIN PATCH ---\n${patch_body}--- END PATCH ---\n")
+    if hash_ok && paths_ok {
+        out("\nTo apply locally (never pushes): boatfactory apply ${run_id} --human-ok\n")
+    }
+    if hash_ok && paths_ok { 0 } else { 1 }
+}
+
+pub fn resolve_attach_sandbox(target: str, explicit_sb: str) -> (str, str, str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    // Returns (sandbox_id, run_id, error)
+    if explicit_sb != "" {
+        let info = boat_get_info(explicit_sb)
+        if !info.ok { return ("", target.clone(), info.error) }
+        if !info.managed { return ("", target.clone(), "refusing to attach: sandbox ${explicit_sb} is not labeled managed-by=boatfactory") }
+        return (info.id, info.run_id, "")
+    }
+    let (m, ok) = load_run_meta(target)
+    if !ok {
+        return ("", target.clone(), "run '${target}' not found in ${ledger_root()} (pass --sandbox <id> to attach directly to a managed Boat)")
+    }
+    if m.boats_created.len() == 0 {
+        return ("", m.run_id, "run '${m.run_id}' has no recorded Boats yet (status=${m.status})")
+    }
+    // Find latest Boat in boats_created that is not in boats_stopped
+    let candidate = ""
+    for b in m.boats_created {
+        if !m.boats_stopped.contains(b) { candidate = b.clone() }
+    }
+    if candidate == "" {
+        return ("", m.run_id, "run '${m.run_id}' already finished (${m.status}) and all ${m.boats_stopped.len()} Boat(s) were cleaned up. Inspect with: boatfactory logs ${m.run_id} or boatfactory diff ${m.run_id}")
+    }
+    let info = boat_get_info(candidate)
+    if !info.ok {
+        return ("", m.run_id, "Boat ${candidate} for run '${m.run_id}' is no longer reachable (${info.error}). Inspect logs: boatfactory logs ${m.run_id}")
+    }
+    if !info.managed {
+        return ("", m.run_id, "refusing to attach: sandbox ${candidate} is not labeled managed-by=boatfactory")
+    }
+    (candidate, m.run_id, "")
+}
+
+pub fn cmd_attach(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    if args.contains("--help") || args.contains("-h") {
+        out("Usage: boatfactory attach <run-id> [--sandbox <id>] [--cmd \"<command>\"] [--follow] [--json]\n")
+        out("  Connects to an active managed-by=boatfactory Boat without SSH or Python.\n")
+        out("  Interactive commands: :status, :diff, :events, :logs, :help, :quit\n")
+        return 0
+    }
+    let as_json = args.contains("--json")
+    let follow = args.contains("--follow") || args.contains("-f")
+    let explicit_sb = flag_value(args, "--sandbox").trim().clone()
+    let one_cmd = flag_value(args, "--cmd").trim().clone()
+    let target = ""
+    let skip_next = false
+    for a in args {
+        if skip_next { skip_next = false; continue }
+        if a == "--sandbox" || a == "--cmd" { skip_next = true; continue }
+        if !a.starts_with("-") && target == "" { target = a.clone() }
+    }
+    if target == "" && explicit_sb == "" {
+        err("usage: boatfactory attach <run-id> [--sandbox <id>] [--cmd \"<cmd>\"] [--follow] [--json]\n")
+        return 2
+    }
+    let (sb_id, run_id, rerr) = resolve_attach_sandbox(target, explicit_sb)
+    if rerr != "" {
+        if as_json {
+            out("{\"ok\": false, \"run_id\": ${json_quote(run_id)}, \"error\": ${json_quote(rerr)}}\n")
+        } else {
+            err("attach: ${rerr}\n")
+        }
+        return 1
+    }
+
+    // One-shot non-interactive command mode
+    if one_cmd != "" {
+        let res = boat_command(sb_id, one_cmd, 60)
+        if as_json {
+            out("{\"ok\": ${res.error == "" && res.exit_code == 0}, \"run_id\": ${json_quote(run_id)}, \"sandbox_id\": ${json_quote(sb_id)}, \"exit_code\": ${res.exit_code}, \"stdout\": ${json_quote(res.stdout)}, \"stderr\": ${json_quote(res.stderr)}, \"error\": ${json_quote(res.error)}}\n")
+        } else {
+            if res.stdout != "" { out(res.stdout) }
+            if res.stderr != "" { err(res.stderr) }
+            if res.error != "" { err("attach error: ${res.error}\n") }
+        }
+        return if res.error == "" && res.exit_code == 0 { 0 } else { 1 }
+    }
+
+    // Follow mode: stream local run log + live sandbox state until terminal
+    if follow {
+        out("Attached (follow) to run ${run_id} / Boat ${sb_id}\n")
+        let printed: u64 = 0
+        for _ in 0..300 {
+            let log_p = ledger_log_path(run_id)
+            if exists(log_p) {
+                let txt = read_or(log_p, "")
+                if txt.len() > printed {
+                    out(txt[printed..txt.len()].clone())
+                    printed = txt.len()
+                }
+            }
+            let info = boat_get_info(sb_id)
+            if !info.ok || info.state == "stopped" || info.state == "deleted" || info.state == "archived" {
+                out("\n[attach] Boat ${sb_id} is now ${if info.ok { info.state } else { "gone" }}.\n")
+                break
+            }
+            sleep_s(2)
+        }
+        return 0
+    }
+
+    // Interactive REPL via POSIX read (zero extra dependencies, works with piped stdin too)
+    let info0 = boat_get_info(sb_id)
+    out("Attached to Boat ${sb_id} (run=${run_id}, state=${info0.state}, role=${info0.role}, size=${info0.size})\n")
+    out("Type a shell command to run inside the Boat, or :status :diff :events :logs :help :quit\n")
+    for _ in 0..1000 {
+        out("boat[${short(sb_id, 8)}]> ")
+        let rd = sh("IFS= read -r line && printf '%s' \"$$line\"")
+        if !rd.ok { break }
+        let line = rd.stdout.trim().clone()
+        if line == "" { continue }
+        if line == ":quit" || line == ":exit" || line == "exit" { break }
+        if line == ":help" {
+            out("  :status  Show live Boat state and labels\n")
+            out("  :diff    Show git status and diff --stat in /home/user/bf-repo\n")
+            out("  :events  Show latest harness reply event from the Boat\n")
+            out("  :logs    Show last 25 lines of local run.log\n")
+            out("  :quit    Detach without stopping the Boat\n")
+            continue
+        }
+        if line == ":status" {
+            let st = boat_get_info(sb_id)
+            out("  sandbox=${sb_id} state=${st.state} size=${st.size} role=${st.role} run=${st.run_id}\n")
+            continue
+        }
+        if line == ":diff" {
+            let dr = boat_command(sb_id, "cd /home/user/bf-repo 2>/dev/null && git status -s && git diff --stat || echo 'no /home/user/bf-repo yet'", 30)
+            if dr.stdout != "" { out(dr.stdout) }
+            if dr.stderr != "" { err(dr.stderr) }
+            continue
+        }
+        if line == ":events" {
+            let rep = boat_latest_reply(sb_id)
+            if rep == "" { out("  (no response events yet)\n") } else { out("${short(rep, 2000)}\n") }
+            continue
+        }
+        if line == ":logs" {
+            let lp = ledger_log_path(run_id)
+            if exists(lp) { out("${tail_lines(read_or(lp, ""), 25)}\n") } else { out("  (no local log)\n") }
+            continue
+        }
+        let cr = boat_command(sb_id, line, 60)
+        if cr.stdout != "" { out(cr.stdout) }
+        if cr.stderr != "" { err(cr.stderr) }
+        if cr.error != "" { err("error: ${cr.error}\n") } else if cr.exit_code != 0 { out("[exit ${cr.exit_code}]\n") }
+    }
+    out("Detached from ${sb_id} (Boat left running).\n")
+    0
+}
+
+test "resolve_attach_sandbox reports finished runs honestly" {
+    provide { std.sys.Host } {
+        let m = empty_run_meta("done-attach-test")
+        m.status = "held"
+        m.boats_created = ["sb-1"]
+        m.boats_stopped = ["sb-1"]
+        let _ = save_run_meta(m)
+        let (sb, _, rerr) = resolve_attach_sandbox("done-attach-test", "")
+        assert sb == ""
+        assert rerr.contains("already finished")
     }
 }
