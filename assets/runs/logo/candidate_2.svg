@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" role="img" aria-labelledby="fleet-title fleet-desc">
+  <title id="fleet-title">boatfactory — Fleet Chevron</title>
+  <desc id="fleet-desc">Three cheerful harbor boats traveling together in a chevron formation. Boat factory is your low-maintenance, affordable BFF.</desc>
+  <circle cx="160" cy="160" r="154" fill="#fbf5e8"/>
+  <g stroke="#6b3f1d" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(160 98)">
+      <rect x="-9" y="-58" width="18" height="23" rx="4" fill="#d48942"/>
+      <path d="M-33 2L-27-38H27L33 2Z" fill="#e2caa2"/>
+      <path d="M-33-38H33" fill="none"/>
+      <path d="M-16-24H-8M8-24H16" fill="none"/>
+      <path d="M-53 4L0-11L53 4L38 30L0 43L-38 30Z" fill="#d48942"/>
+      <path d="M0-11V43" fill="none"/>
+      <path d="M-27 51L0 61L27 51" fill="none" stroke="#3c8d9e" stroke-width="8"/>
+    </g>
+    <g transform="translate(92 202)">
+      <rect x="-9" y="-58" width="18" height="23" rx="4" fill="#d48942"/>
+      <path d="M-33 2L-27-38H27L33 2Z" fill="#e2caa2"/>
+      <path d="M-33-38H33" fill="none"/>
+      <path d="M-16-24H-8M8-24H16" fill="none"/>
+      <path d="M-53 4L0-11L53 4L38 30L0 43L-38 30Z" fill="#3c8d9e"/>
+      <path d="M0-11V43" fill="none"/>
+      <path d="M-27 51L0 61L27 51" fill="none" stroke="#3c8d9e" stroke-width="8"/>
+    </g>
+    <g transform="translate(228 202)">
+      <rect x="-9" y="-58" width="18" height="23" rx="4" fill="#d48942"/>
+      <path d="M-33 2L-27-38H27L33 2Z" fill="#e2caa2"/>
+      <path d="M-33-38H33" fill="none"/>
+      <path d="M-16-24H-8M8-24H16" fill="none"/>
+      <path d="M-53 4L0-11L53 4L38 30L0 43L-38 30Z" fill="#3c8d9e"/>
+      <path d="M0-11V43" fill="none"/>
+      <path d="M-27 51L0 61L27 51" fill="none" stroke="#3c8d9e" stroke-width="8"/>
+    </g>
+  </g>
+</svg>

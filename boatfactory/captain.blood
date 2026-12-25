@@ -1,0 +1,230 @@
+namespace boatfactory
+
+pub struct LaneOutcome {
+    lane: str,
+    writer_id: str,
+    compute_ids: Vec<str>,
+    ok: bool,
+    summary: str,
+}
+
+pub fn parse_lanes(raw: str) -> Vec<str> {
+    let out_v: Vec<str> = []
+    let src = if raw.trim() == "" { "logo,math".clone() } else { raw.trim().clone() }
+    for part in src.split(",") {
+        let s = part.trim().clone()
+        if s == "logo" || s == "evolution" || s == "math" {
+            if !out_v.contains(s) { out_v.push(s) }
+        }
+    }
+    if out_v.len() == 0 { out_v.push("logo"); out_v.push("math") }
+    out_v
+}
+
+pub fn print_autocaptain_plan(lanes: Vec<str>, grid_spec: str) needs { std.sys.Stdio } {
+    let g = if grid_spec == "" { "4x4".clone() } else { grid_spec.clone() }
+    out("Boatfactory ${VERSION} — AutoCaptain Grid Fleet Manager (offline plan)\n\n")
+    out("  Grid topology:  ${g} ensembles (plan only — live runs stay small & affordable)\n")
+    out("  Active lanes:   ${std.text.join(lanes, ", ")}\n")
+    out("  Shared store:   1 Store Boat (noEnv=true, /dev/shm HTTP store) reused across all lanes in a shard\n")
+    out("  Affordability:  Writer & compute Boats stop immediately when their step ends (zero idle fleet)\n")
+    out("  Separation:     Writers (noEnv=false) never get the store token; compute Boats (noEnv=true) verify\n")
+    out("  Engine:         CrystalFab (${short(engine_commit(), 12)}) stays the single default engine; no second scheduler\n")
+    out("  Gate:           Every lane winner is saved with a receipt and held until a person passes --human-ok\n\n")
+    out("  Run a small live grid: boatfactory autocaptain --live --lanes logo,math --out out/autocaptain\n")
+}
+
+pub fn run_lane_shared(
+    lane: str,
+    root: str,
+    st: BoatStore,
+    provider: str,
+    model_name: str,
+    out_dir: str,
+    mut created: Vec<str>,
+    mut stopped: Vec<str>,
+) -> LaneOutcome needs { std.sys.Host } {
+    let res = LaneOutcome { lane: lane.clone(), writer_id: "", compute_ids: [], ok: false, summary: "" }
+    let lane_dir = std.path.join(out_dir, lane)
+    if lane == "logo" {
+        let ask = ask_fleet_writer(logo_prompt(root), provider, model_name)
+        res.writer_id = ask.sandbox_id.clone()
+        if ask.sandbox_id != "" { created.push(ask.sandbox_id.clone()); if ask.cleanup == "stopped" { stopped.push(ask.sandbox_id.clone()) } }
+        let secs = extract_sections(ask.reply, "===CANDIDATE")
+        if ask.error != "" || secs.len() == 0 || scan_text(ask.reply, "logo").len() > 0 {
+            res.summary = "writer failed or security flagged"
+            return res
+        }
+        let idx: u64 = 1
+        for sec in secs {
+            let _ = store_put(st, "logo/candidates/c${idx}.svg", sec.body)
+            idx += 1
+        }
+        let cj = run_compute_script(LOGO_CHECKER_PY, st.url, st.token, 45)
+        if cj.sandbox_id != "" {
+            created.push(cj.sandbox_id.clone())
+            res.compute_ids.push(cj.sandbox_id.clone())
+            if cj.cleanup == "stopped" { stopped.push(cj.sandbox_id.clone()) }
+        }
+        let (scores, sok, _) = store_get(st, "logo/scores.json")
+        let (winner, _, _) = store_get(st, "logo/winner.txt")
+        let distinct = cj.sandbox_id != "" && cj.sandbox_id != ask.sandbox_id && cj.sandbox_id != st.sandbox_id
+        res.ok = distinct && cj.no_credentials && cj.exit_code == 0 && sok && winner.trim() != ""
+        res.summary = "winner=${winner.trim()} ${cj.stdout}"
+        if sok {
+            ensure_parent(std.path.join(lane_dir, "scores.json"))
+            try { std.sys.write_text(std.path.join(lane_dir, "scores.json"), scores)? } catch { std.sys.IoError { .. } => () }
+        }
+        return res
+    }
+    if lane == "evolution" {
+        let ask = ask_fleet_writer(evolution_prompt(root), provider, model_name)
+        res.writer_id = ask.sandbox_id.clone()
+        if ask.sandbox_id != "" { created.push(ask.sandbox_id.clone()); if ask.cleanup == "stopped" { stopped.push(ask.sandbox_id.clone()) } }
+        let fjson = extract_program(ask.reply)
+        if ask.error != "" || fjson == "" || scan_text(fjson, "evo").len() > 0 {
+            res.summary = "writer failed or security flagged"
+            return res
+        }
+        let _ = store_put(st, "evo/gen0/founders.json", fjson)
+        let c1 = run_compute_script(EVO_GEN0_PY, st.url, st.token, 45)
+        if c1.sandbox_id != "" { created.push(c1.sandbox_id.clone()); res.compute_ids.push(c1.sandbox_id.clone()); if c1.cleanup == "stopped" { stopped.push(c1.sandbox_id.clone()) } }
+        let c2 = run_compute_script(EVO_GEN12_PY, st.url, st.token, 45)
+        if c2.sandbox_id != "" { created.push(c2.sandbox_id.clone()); res.compute_ids.push(c2.sandbox_id.clone()); if c2.cleanup == "stopped" { stopped.push(c2.sandbox_id.clone()) } }
+        let (lin, lok, _) = store_get(st, "evo/lineage.json")
+        let distinct = c1.sandbox_id != "" && c2.sandbox_id != "" && c1.sandbox_id != c2.sandbox_id && c1.sandbox_id != ask.sandbox_id
+        res.ok = distinct && c1.no_credentials && c2.no_credentials && c1.exit_code == 0 && c2.exit_code == 0 && lok
+        res.summary = "${c2.stdout}"
+        if lok {
+            ensure_parent(std.path.join(lane_dir, "lineage.json"))
+            try { std.sys.write_text(std.path.join(lane_dir, "lineage.json"), lin)? } catch { std.sys.IoError { .. } => () }
+        }
+        return res
+    }
+    let ask = ask_fleet_writer(math_prompt(root), provider, model_name)
+    res.writer_id = ask.sandbox_id.clone()
+    if ask.sandbox_id != "" { created.push(ask.sandbox_id.clone()); if ask.cleanup == "stopped" { stopped.push(ask.sandbox_id.clone()) } }
+    let secs = extract_sections(ask.reply, "===APPROACH")
+    if ask.error != "" || secs.len() == 0 || scan_text(ask.reply, "math").len() > 0 {
+        res.summary = "writer failed or security flagged"
+        return res
+    }
+    let idx: u64 = 1
+    for sec in secs {
+        let _ = store_put(st, "math/approaches/a${idx}.py", sec.body)
+        idx += 1
+    }
+    let c1 = run_compute_script(MATH_RUN_PY, st.url, st.token, 45)
+    if c1.sandbox_id != "" { created.push(c1.sandbox_id.clone()); res.compute_ids.push(c1.sandbox_id.clone()); if c1.cleanup == "stopped" { stopped.push(c1.sandbox_id.clone()) } }
+    let c2 = run_compute_script(MATH_VERIFY_PY, st.url, st.token, 45)
+    if c2.sandbox_id != "" { created.push(c2.sandbox_id.clone()); res.compute_ids.push(c2.sandbox_id.clone()); if c2.cleanup == "stopped" { stopped.push(c2.sandbox_id.clone()) } }
+    let (ver, vok, _) = store_get(st, "math/verify.json")
+    let ind_ok = false
+    try { ind_ok = std.json.Cursor.new(std.bytes.of_str(ver)).bool_or("independent_ok", false)? } catch { std.json.Bad { .. } => () }
+    let distinct = c1.sandbox_id != "" && c2.sandbox_id != "" && c1.sandbox_id != c2.sandbox_id && c1.sandbox_id != ask.sandbox_id
+    res.ok = distinct && c1.no_credentials && c2.no_credentials && c1.exit_code == 0 && c2.exit_code == 0 && vok && ind_ok
+    res.summary = "${c2.stdout}"
+    if vok {
+        ensure_parent(std.path.join(lane_dir, "verify.json"))
+        try { std.sys.write_text(std.path.join(lane_dir, "verify.json"), ver)? } catch { std.sys.IoError { .. } => () }
+    }
+    res
+}
+
+pub fn cmd_autocaptain(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let lanes = parse_lanes(flag_value(args, "--lanes"))
+    let grid_spec = flag_value(args, "--grid")
+    let live = args.contains("--live")
+    let human_ok = args.contains("--human-ok")
+    let model_preset = flag_value(args, "--model")
+    let out_dir = flag_value(args, "--out")
+    if out_dir == "" { out_dir = "out/autocaptain".clone() }
+    let root = find_root()
+
+    if !live {
+        print_autocaptain_plan(lanes, grid_spec)
+        let pre = run_checks(root)
+        let eng = run_engine(root, 4, 2, true)
+        out("  Pre-run audit: ${mark(pre.passed)} | CrystalFab pin: ${yes_no(eng.pin_ok)}\n")
+        return if pre.passed && eng.pin_ok { 0 } else { 1 }
+    }
+
+    if boat_key() == "" { err("BOAT_API_KEY is not set\n"); return 1 }
+    let started = now_utc()
+    let resolved = resolve_model(model_preset)
+    let provider = resolved.0
+    let model_name = resolved.1
+
+    out("Boatfactory ${VERSION} — AutoCaptain Live Grid (${std.text.join(lanes, ", ")}, writer: ${model_name})\n\n")
+    let pre = run_checks(root)
+    let eng = run_engine(root, 4, 2, true)
+    out("1. Pre-run audit: ${mark(pre.passed)} | CrystalFab pin=${yes_no(eng.pin_ok)}\n")
+    if !pre.passed || !eng.pin_ok { return 1 }
+
+    let created: Vec<str> = []
+    let stopped: Vec<str> = []
+
+    out("\n2. Starting 1 shared Store Boat for all ${lanes.len()} grid lanes\n")
+    let st = store_start()
+    if st.sandbox_id != "" { created.push(st.sandbox_id.clone()) }
+    if st.error != "" {
+        if st.cleanup == "stopped" { stopped.push(st.sandbox_id.clone()) }
+        out("  [FAIL] Store Boat: ${st.error}\n")
+        return 1
+    }
+    out("  [PASS] Shared Store Boat ${st.sandbox_id} live at ${st.url}\n")
+
+    let outcomes: Vec<LaneOutcome> = []
+    let all_ok = true
+    let step: u64 = 3
+    for lane in lanes {
+        out("\n${step}. Lane '${lane}' (sharing Store Boat ${st.sandbox_id})\n")
+        let o = run_lane_shared(lane, root, st, provider, model_name, out_dir, mut created, mut stopped)
+        out("  [${mark(o.ok)}] writer=${o.writer_id} compute=${std.text.join(o.compute_ids, ",")} | ${o.summary}\n")
+        if !o.ok { all_ok = false }
+        outcomes.push(o)
+        step += 1
+    }
+
+    let keys = store_list(st)
+    let _ = store_put(st, "grid/manifest.json", "{\"lanes\":${json_quote(std.text.join(lanes, ","))},\"objects\":${keys.len()},\"all_ok\":${all_ok}}")
+    let _ = store_stop(mut st)
+    if st.cleanup == "stopped" && !stopped.contains(st.sandbox_id) { stopped.push(st.sandbox_id.clone()) }
+
+    let finished = now_utc()
+    let eff_ok = all_ok && created.len() == stopped.len()
+    let gate = decide_check(eff_ok, true, human_ok, if eff_ok { 0 } else { 1 }, "lanes=${lanes.len()}, objects=${keys.len()}")
+    let decision = decision_word(gate, eff_ok)
+
+    let md = "# AutoCaptain Grid Fleet Receipt (${VERSION})\n\n"
+    md.push("- **Started:** ${started}\n")
+    md.push("- **Finished:** ${finished}\n")
+    md.push("- **Lanes run:** ${std.text.join(lanes, ", ")}\n")
+    md.push("- **Shared Store Boat (noEnv=true):** ${code(st.sandbox_id)} (${st.cleanup}, ${keys.len()} objects stored)\n")
+    md.push("- **Store Boats saved by reuse:** ${if lanes.len() > 1 { lanes.len() - 1 } else { 0 }}\n")
+    for o in outcomes {
+        md.push("- **Lane ${code(o.lane)}:** ${mark(o.ok)} | writer=${code(o.writer_id)} | compute=${code(std.text.join(o.compute_ids, ","))} | ${o.summary}\n")
+    }
+    md.push("- **Boats:** created ${created.len()}, stopped ${stopped.len()}\n")
+    md.push("- **Gate decision:** **${decision}** (allowed=${gate.allowed}, reasons=${reasons_text(gate)})\n")
+
+    let js = "{\"version\":${json_quote(VERSION)},\"started\":${json_quote(started)},\"finished\":${json_quote(finished)},\"lanes\":${json_quote(std.text.join(lanes, ","))},\"store_boat\":${json_quote(st.sandbox_id)},\"store_objects\":${keys.len()},\"all_ok\":${all_ok},\"boats_created\":${created.len()},\"boats_stopped\":${stopped.len()},\"decision\":${json_quote(decision)},\"allowed\":${gate.allowed}}\n"
+    ensure_parent(std.path.join(out_dir, "grid-receipt.md"))
+    try {
+        std.sys.write_text(std.path.join(out_dir, "grid-receipt.md"), md)?
+        std.sys.write_text(std.path.join(out_dir, "grid-receipt.json"), js)?
+    } catch { std.sys.IoError { .. } => () }
+
+    out("\n${step}. AutoCaptain summary & gate\n")
+    out("  Shared Store Boat held ${keys.len()} objects across ${lanes.len()} lanes (stopped immediately after grid)\n")
+    out("  Decision: ${decision} (allowed=${gate.allowed}, reasons=${reasons_text(gate)})\n")
+    out("  Boats created ${created.len()}, stopped ${stopped.len()}\n")
+    if gate.allowed { 0 } else { 1 }
+}
+
+test "parse_lanes defaults and filters valid scenarios" {
+    let d = parse_lanes("")
+    assert d.len() == 2 && d[0] == "logo" && d[1] == "math"
+    let c = parse_lanes("evolution,invalid,logo,logo")
+    assert c.len() == 2 && c[0] == "evolution" && c[1] == "logo"
+}

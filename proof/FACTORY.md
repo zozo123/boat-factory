@@ -1,9 +1,9 @@
 # Factory proof: boatfactory factory
 
 - Command: `boatfactory factory` (written in the Blood language, no Python on your machine)
-- Started at: 2026-12-25T02:16:32.940302617Z
-- Search checks: live-boat-compute
-- Live closed loop: true
+- Started at: 2026-12-25T17:40:32.501206491Z
+- Search checks: local-compute
+- Live closed loop: false
 - Human OK: false
 - Passed: true
 
@@ -35,19 +35,11 @@
 
 Winner: `formula_exact`
 
-## 4. Closed loop on live Boats
-
-| Case | Output | Expected | Gate |
-| --- | --- | --- | --- |
-| good path 1 | 385 | 385 | held: missing human OK |
-| good path 2 | 25 | 25 | held: missing human OK |
-| rejection case, wrong expected output | 385 | 999 | rejected: failed compute check, missing human OK, failed test result |
-
 ## 5. Promotion gate
 
 - Winner decision: held: missing human OK
 
 ## 6. Boats
 
-- Created: 6
-- Stopped: 6
+- Created: 0
+- Stopped: 0

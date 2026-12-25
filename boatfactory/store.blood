@@ -1,0 +1,347 @@
+namespace boatfactory
+
+pub const STORE_PORT: i64 = 8765
+
+pub struct BoatStore {
+    sandbox_id: str,
+    url: str,
+    token: str,
+    cleanup: str,
+    error: str,
+}
+
+pub struct StoreBench {
+    store_id: str,
+    store_url: str,
+    store_cleanup: str,
+    worker_id: str,
+    worker_cleanup: str,
+    worker_no_creds: bool,
+    put_1k_ms: i64,
+    get_1k_ms: i64,
+    put_64k_ms: i64,
+    get_64k_ms: i64,
+    coord_put_ms: i64,
+    coord_get_ms: i64,
+    bytes_verified: i64,
+    ok: bool,
+    error: str,
+}
+
+pub const STORE_SERVER_PY: str = "import http.server, os, pathlib, json
+ROOT = pathlib.Path(\"/dev/shm/bfstore\")
+ROOT.mkdir(parents=True, exist_ok=True)
+TOK = os.environ.get(\"BF_TOK\", \"\")
+class H(http.server.BaseHTTPRequestHandler):
+    def _auth(self):
+        return bool(TOK) and self.headers.get(\"X-Store-Token\") == TOK
+    def _p(self):
+        rel = self.path.lstrip(\"/\").split(\"?\")[0]
+        if not rel or \"..\" in rel.split(\"/\"): return None
+        return ROOT / rel
+    def do_PUT(self):
+        if not self._auth(): self.send_response(403); self.end_headers(); return
+        p = self._p()
+        if p is None: self.send_response(400); self.end_headers(); return
+        p.parent.mkdir(parents=True, exist_ok=True)
+        n = int(self.headers.get(\"Content-Length\", \"0\"))
+        p.write_bytes(self.rfile.read(n))
+        self.send_response(200); self.end_headers(); self.wfile.write(b\"ok\")
+    def do_GET(self):
+        if not self._auth(): self.send_response(403); self.end_headers(); return
+        if self.path.split(\"?\")[0] == \"/_list\":
+            items = [str(x.relative_to(ROOT)) for x in sorted(ROOT.rglob(\"*\")) if x.is_file()]
+            b = json.dumps(items).encode()
+            self.send_response(200); self.send_header(\"Content-Type\", \"application/json\"); self.end_headers(); self.wfile.write(b); return
+        p = self._p()
+        if p is None or not p.is_file(): self.send_response(404); self.end_headers(); return
+        b = p.read_bytes()
+        self.send_response(200); self.send_header(\"Content-Length\", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer((\"0.0.0.0\", 8765), H).serve_forever()
+"
+
+pub fn make_store_token(id: str, stamp: str) -> str {
+    let raw = "bfstore-${id}-${stamp}"
+    let b64 = std.enc.base64_str(std.bytes.of_str(raw), std.enc.Base64.Standard)
+    let out_s = ""
+    for ch in b64.chars() {
+        if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') {
+            out_s.push_char(ch)
+        }
+    }
+    short(out_s, 32)
+}
+
+pub fn boat_host(id: str, port: i64, title: str) -> Reply needs { std.sys.Process, std.sys.Env } {
+    let body = "{\"port\": ${port}, \"public\": true, \"title\": ${json_quote(title)}}"
+    let r = boat_call("POST", "/sandboxes/${id}/host", body)
+    if r.error != "" { return r }
+    let url = json_str(r.body, "url")
+    if url == "" {
+        try {
+            let c = std.json.Cursor.new(std.bytes.of_str(r.body))
+            if c.get_field("host")? is .Some(h) { url = h.str_or("url", "")? }
+        } catch { std.json.Bad { .. } => () }
+    }
+    if url == "" { return Reply { status: r.status, body: r.body.clone(), error: "boat host returned no url" } }
+    while url.ends_with("/") { url = url[0..url.len() - 1].clone() }
+    Reply { status: r.status, body: url, error: "" }
+}
+
+pub fn store_start() -> BoatStore needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let s = BoatStore { sandbox_id: "", url: "", token: "", cleanup: "", error: "" }
+    let c = boat_create(true)
+    if c.error != "" { s.error = c.error.clone(); return s }
+    let id = c.body.clone()
+    s.sandbox_id = id.clone()
+    let ready = boat_wait_ready(id)
+    if ready != "" {
+        s.error = ready
+        s.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
+        return s
+    }
+    let tok = make_store_token(id, now_utc())
+    s.token = tok.clone()
+    let launcher = "import subprocess, os\nenv = os.environ.copy()\nenv[\"BF_TOK\"] = \"${tok}\"\nsubprocess.Popen([\"python3\", \"/tmp/bfstore.py\"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)\n"
+    let b64_srv = std.enc.base64_str(std.bytes.of_str(STORE_SERVER_PY), std.enc.Base64.Standard)
+    let b64_run = std.enc.base64_str(std.bytes.of_str(launcher), std.enc.Base64.Standard)
+    let cmd = "echo ${b64_srv} | base64 -d > /tmp/bfstore.py && echo ${b64_run} | base64 -d > /tmp/bflaunch.py && python3 /tmp/bflaunch.py && sleep 0.5 && curl -fsS -H \"X-Store-Token: ${tok}\" http://127.0.0.1:8765/_list"
+    let res = boat_command(id, cmd, 25)
+    if res.error != "" || res.exit_code != 0 {
+        s.error = if res.error != "" { res.error.clone() } else { "store launch failed: ${res.stderr}" }
+        s.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
+        return s
+    }
+    let h = boat_host(id, STORE_PORT, "boatfactory-store")
+    if h.error != "" {
+        s.error = h.error.clone()
+        s.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
+        return s
+    }
+    s.url = h.body.clone()
+    s
+}
+
+pub fn store_stop(mut s: BoatStore) -> bool needs { std.sys.Process, std.sys.Env } {
+    if s.sandbox_id == "" || s.cleanup == "stopped" { return true }
+    let ok = boat_stop(s.sandbox_id)
+    s.cleanup = if ok { "stopped" } else { "stop_failed" }
+    ok
+}
+
+pub fn parse_curl_ms(s: str) -> i64 {
+    let t = s.trim().clone()
+    if t == "" { return -1 }
+    if find_opt(t, ".") is .Some(dot) {
+        let secs = std.num.parse_i64(t[0..dot].clone()) ?? 0
+        let frac = t[dot + 1..t.len()].clone()
+        let f3 = if frac.len() >= 3 { frac[0..3].clone() } else if frac.len() == 2 { "${frac}0" } else if frac.len() == 1 { "${frac}00" } else { "000" }
+        let ms = std.num.parse_i64(f3) ?? 0
+        return secs * 1000 + ms
+    }
+    (std.num.parse_i64(t) ?? 0) * 1000
+}
+
+pub fn store_put(s: BoatStore, key: str, content: str) -> (bool, i64) needs { std.sys.Process } {
+    if s.url == "" || s.token == "" { return (false, -1) }
+    let url = "${s.url}/${key}"
+    let c = std.sys.Command {
+        program: "curl",
+        args: ["-sS", "--max-time", "30", "-X", "PUT", "-H", "X-Store-Token: ${s.token}", "--data-binary", "@-", "-w", "\n%{http_code}\n%{time_total}", url],
+        cwd: "",
+        env: .None,
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 0,
+    }
+    try {
+        let child = std.sys.spawn_stdin(c)?
+        try { child.write_all(std.bytes.of_str(content))? } catch { std.sys.IoError { .. } => () }
+        child.close_stdin()
+        let o = child.close()?
+        let lines = o.stdout.trim_end().split("\n")
+        if lines.len() < 2 { return (false, -1) }
+        let ms = parse_curl_ms(lines[lines.len() - 1])
+        let code = std.num.parse_i64(lines[lines.len() - 2].trim().clone()) ?? 0
+        (code >= 200 && code < 300, ms)
+    } catch {
+        std.sys.IoError { .. } => (false, -1),
+    }
+}
+
+pub fn store_get(s: BoatStore, key: str) -> (str, bool, i64) needs { std.sys.Process } {
+    if s.url == "" || s.token == "" { return ("", false, -1) }
+    let url = "${s.url}/${key}"
+    let p = run("curl", ["-sS", "--max-time", "30", "-H", "X-Store-Token: ${s.token}", "-w", "\n%{http_code}\n%{time_total}", url], "")
+    if !p.ok { return ("", false, -1) }
+    let lines = p.stdout.trim_end().split("\n")
+    if lines.len() < 2 { return ("", false, -1) }
+    let ms = parse_curl_ms(lines[lines.len() - 1])
+    let code = std.num.parse_i64(lines[lines.len() - 2].trim().clone()) ?? 0
+    let body = if lines.len() > 2 { std.text.join(lines.slice(0, lines.len() - 2), "\n") } else { "" }
+    (body, code >= 200 && code < 300, ms)
+}
+
+pub fn store_list(s: BoatStore) -> Vec<str> needs { std.sys.Process } {
+    let (body, ok, _) = store_get(s, "_list")
+    let out_v: Vec<str> = []
+    if !ok { return out_v }
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(body))
+        while c.next_elem()? is .Some(e) {
+            out_v.push(e.as_str()?)
+        }
+    } catch { std.json.Bad { .. } => () }
+    out_v
+}
+
+pub fn run_store_benchmark() -> StoreBench needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let b = StoreBench {
+        store_id: "", store_url: "", store_cleanup: "",
+        worker_id: "", worker_cleanup: "", worker_no_creds: false,
+        put_1k_ms: -1, get_1k_ms: -1, put_64k_ms: -1, get_64k_ms: -1,
+        coord_put_ms: -1, coord_get_ms: -1, bytes_verified: 0,
+        ok: false, error: "",
+    }
+    let st = store_start()
+    b.store_id = st.sandbox_id.clone()
+    b.store_url = st.url.clone()
+    if st.error != "" {
+        b.store_cleanup = st.cleanup.clone()
+        b.error = st.error.clone()
+        return b
+    }
+    let (cput_ok, cput_ms) = store_put(st, "bench/coord.txt", "boatfactory-v2.5-coordinator-hello")
+    let (cbody, cget_ok, cget_ms) = store_get(st, "bench/coord.txt")
+    b.coord_put_ms = cput_ms
+    b.coord_get_ms = cget_ms
+    if !cput_ok || !cget_ok || cbody != "boatfactory-v2.5-coordinator-hello" {
+        b.error = "coordinator round-trip failed"
+        let _ = store_stop(mut st)
+        b.store_cleanup = st.cleanup.clone()
+        return b
+    }
+
+    let wc = boat_create(true)
+    if wc.error != "" {
+        b.error = wc.error.clone()
+        let _ = store_stop(mut st)
+        b.store_cleanup = st.cleanup.clone()
+        return b
+    }
+    let wid = wc.body.clone()
+    b.worker_id = wid.clone()
+    let ready = boat_wait_ready(wid)
+    if ready != "" {
+        b.error = ready
+    } else {
+        let creds = boat_command(wid, CRED_CHECK, 30)
+        b.worker_no_creds = creds.error == "" && creds.stdout.trim() == "no-credentials"
+        let bench_py = "import time, urllib.request, json, sys
+url = sys.argv[1]
+tok = sys.argv[2]
+def put(k, data):
+    t0 = time.monotonic()
+    req = urllib.request.Request(url + \"/\" + k, data=data, method=\"PUT\", headers={\"X-Store-Token\": tok})
+    with urllib.request.urlopen(req, timeout=20) as r: r.read()
+    return int((time.monotonic() - t0) * 1000)
+def get(k):
+    t0 = time.monotonic()
+    req = urllib.request.Request(url + \"/\" + k, headers={\"X-Store-Token\": tok})
+    with urllib.request.urlopen(req, timeout=20) as r: data = r.read()
+    return data, int((time.monotonic() - t0) * 1000)
+d1 = b\"B\" * 1024
+d64 = b\"F\" * 65536
+p1 = put(\"bench/1k.bin\", d1)
+g1_data, g1 = get(\"bench/1k.bin\")
+p64 = put(\"bench/64k.bin\", d64)
+g64_data, g64 = get(\"bench/64k.bin\")
+assert g1_data == d1 and g64_data == d64
+print(json.dumps({\"put_1k_ms\": p1, \"get_1k_ms\": g1, \"put_64k_ms\": p64, \"get_64k_ms\": g64, \"bytes\": len(g64_data)}))
+"
+        let b64 = std.enc.base64_str(std.bytes.of_str(bench_py), std.enc.Base64.Standard)
+        let cmd = "echo ${b64} | base64 -d > /tmp/bench.py && python3 /tmp/bench.py ${st.url} ${st.token}"
+        let r = boat_command(wid, cmd, 45)
+        if r.error != "" || r.exit_code != 0 {
+            b.error = if r.error != "" { r.error.clone() } else { "worker bench failed: ${r.stderr}" }
+        } else {
+            try {
+                let c = std.json.Cursor.new(std.bytes.of_str(r.stdout.trim().clone()))
+                b.put_1k_ms = c.i64_or("put_1k_ms", -1)?
+                b.get_1k_ms = c.i64_or("get_1k_ms", -1)?
+                b.put_64k_ms = c.i64_or("put_64k_ms", -1)?
+                b.get_64k_ms = c.i64_or("get_64k_ms", -1)?
+                b.bytes_verified = c.i64_or("bytes", 0)?
+                b.ok = b.bytes_verified == 65536 && b.worker_no_creds
+            } catch { std.json.Bad { .. } => { b.error = "bad bench json: ${r.stdout}" } }
+        }
+    }
+    b.worker_cleanup = if boat_stop(wid) { "stopped" } else { "stop_failed" }
+    let _ = store_stop(mut st)
+    b.store_cleanup = st.cleanup.clone()
+    b
+}
+
+pub fn cmd_store(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let live = args.contains("--live")
+    let write_proof = args.contains("--write-proof")
+    if !live {
+        out("Boat Store - Indie S3 alternative (no AWS account, no S3 bucket)\n\n")
+        out("  How it works:\n")
+        out("    1. Coordinator starts 1 Store Boat (noEnv=true, zero model credentials).\n")
+        out("    2. Store Boat serves HTTP PUT / GET / /_list from RAM (/dev/shm/bfstore) on port 8765.\n")
+        out("    3. boat.dev exposes port 8765 on an HTTPS URL via POST /sandboxes/{id}/host.\n")
+        out("    4. Every request requires a per-run X-Store-Token header.\n")
+        out("    5. Compute-only worker Boats pull candidates and push scores directly over HTTPS.\n")
+        out("    6. Writer Boats never get the store token; coordinator scans their text first.\n")
+        out("    7. Store Boat is stopped automatically when the fleet run ends.\n\n")
+        out("  Run live 2-Boat benchmark: boatfactory store --live [--write-proof]\n")
+        return 0
+    }
+    if boat_key() == "" { err("BOAT_API_KEY is not set\n"); return 1 }
+    let started = now_utc()
+    out("Boat Store live benchmark (1 Store Boat + 1 Worker Boat, both noEnv=true)\n")
+    let b = run_store_benchmark()
+    let finished = now_utc()
+    out("  Store Boat:       ${b.store_id} (${b.store_cleanup})\n")
+    out("  Store URL:        ${b.store_url}\n")
+    out("  Worker Boat:      ${b.worker_id} (no_creds=${yes_no(b.worker_no_creds)}, ${b.worker_cleanup})\n")
+    out("  Coordinator RTT:  PUT=${b.coord_put_ms}ms, GET=${b.coord_get_ms}ms\n")
+    out("  Boat->Boat 1KB:   PUT=${b.put_1k_ms}ms, GET=${b.get_1k_ms}ms\n")
+    out("  Boat->Boat 64KB:  PUT=${b.put_64k_ms}ms, GET=${b.get_64k_ms}ms (verified=${b.bytes_verified} bytes)\n")
+    if b.error != "" { out("  Error: ${b.error}\n") }
+    let created: u64 = (if b.store_id != "" { 1 } else { 0 }) + (if b.worker_id != "" { 1 } else { 0 })
+    let stopped: u64 = (if b.store_cleanup == "stopped" { 1 } else { 0 }) + (if b.worker_cleanup == "stopped" { 1 } else { 0 })
+    out("  Boats created ${created}, stopped ${stopped}\n")
+    if write_proof {
+        let root = find_root()
+        if root != "" {
+            let pdir = std.path.join(root, "proof")
+            let md = "# Boat Store Live Benchmark (${VERSION})\n\n"
+            md.push("- **Started:** ${started}\n")
+            md.push("- **Finished:** ${finished}\n")
+            md.push("- **Store Boat (noEnv=true):** ${code(b.store_id)} (${b.store_cleanup})\n")
+            md.push("- **Worker Boat (noEnv=true):** ${code(b.worker_id)} (no_creds=${yes_no(b.worker_no_creds)}, ${b.worker_cleanup})\n")
+            md.push("- **Transport:** Direct HTTPS via ${code("POST /sandboxes/{id}/host")} (port 8765, ${code("/dev/shm/bfstore")}, per-run ${code("X-Store-Token")})\n")
+            md.push("- **Coordinator PUT / GET:** ${b.coord_put_ms} ms / ${b.coord_get_ms} ms\n")
+            md.push("- **Boat-to-Boat 1 KB PUT / GET:** ${b.put_1k_ms} ms / ${b.get_1k_ms} ms\n")
+            md.push("- **Boat-to-Boat 64 KB PUT / GET:** ${b.put_64k_ms} ms / ${b.get_64k_ms} ms (${b.bytes_verified} bytes verified)\n")
+            md.push("- **Boats:** created ${created}, stopped ${stopped}\n")
+            let js = "{\"version\":${json_quote(VERSION)},\"started\":${json_quote(started)},\"finished\":${json_quote(finished)},\"store_id\":${json_quote(b.store_id)},\"store_cleanup\":${json_quote(b.store_cleanup)},\"worker_id\":${json_quote(b.worker_id)},\"worker_cleanup\":${json_quote(b.worker_cleanup)},\"worker_no_creds\":${b.worker_no_creds},\"coord_put_ms\":${b.coord_put_ms},\"coord_get_ms\":${b.coord_get_ms},\"put_1k_ms\":${b.put_1k_ms},\"get_1k_ms\":${b.get_1k_ms},\"put_64k_ms\":${b.put_64k_ms},\"get_64k_ms\":${b.get_64k_ms},\"bytes_verified\":${b.bytes_verified},\"boats_created\":${created},\"boats_stopped\":${stopped},\"ok\":${b.ok}}\n"
+            try {
+                std.sys.write_text(std.path.join(pdir, "STORE.md"), md)?
+                std.sys.write_text(std.path.join(pdir, "STORE.json"), js)?
+                out("  Wrote proof/STORE.md and proof/STORE.json\n")
+            } catch { std.sys.IoError { .. } => { err("could not write proof/STORE.*\n") } }
+        }
+    }
+    if b.ok && created == stopped { 0 } else { 1 }
+}
+
+test "store token is alphanumeric and bounded" {
+    let t = make_store_token("bx_abc123", "2026-12-25T17:00:00Z")
+    assert t.len() > 8 && t.len() <= 32
+    assert parse_curl_ms("0.184") == 184
+    assert parse_curl_ms("1.25") == 1250
+}

@@ -1,0 +1,784 @@
+namespace boatfactory
+
+pub struct FleetSection {
+    name: str,
+    body: str,
+}
+
+pub fn extract_sections(reply: str, prefix: str) -> Vec<FleetSection> {
+    let out_v: Vec<FleetSection> = []
+    let lines = reply.split("\n")
+    let in_sec = false
+    let cur_name = ""
+    let cur_lines: Vec<str> = []
+    for line in lines {
+        let trimmed = line.trim().clone()
+        if !in_sec {
+            if trimmed.starts_with(prefix) {
+                in_sec = true
+                cur_name = trimmed[prefix.len()..trimmed.len()].trim().clone()
+                while cur_name.ends_with("=") { cur_name = cur_name[0..cur_name.len() - 1].trim().clone() }
+                cur_lines = []
+            }
+        } else {
+            if trimmed == "===END===" || trimmed.starts_with("===END") {
+                let raw = std.text.join(cur_lines, "\n").trim().clone()
+                let cleaned = extract_program(raw)
+                if cleaned != "" {
+                    out_v.push(FleetSection { name: cur_name.clone(), body: cleaned })
+                }
+                in_sec = false
+                cur_name = ""
+                cur_lines = []
+            } else {
+                cur_lines.push(line.clone())
+            }
+        }
+    }
+    if in_sec && cur_lines.len() > 0 {
+        let raw = std.text.join(cur_lines, "\n").trim().clone()
+        let cleaned = extract_program(raw)
+        if cleaned != "" {
+            out_v.push(FleetSection { name: cur_name.clone(), body: cleaned })
+        }
+    }
+    out_v
+}
+
+pub fn ask_fleet_writer(prompt: str, provider: str, model: str) -> Ask needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let a = Ask { sandbox_id: "", prompt_id: "", status: "", model: "", reply: "", program: "", error: "", cleanup: "" }
+    let c = boat_create(false)
+    if c.error != "" { a.error = c.error.clone(); return a }
+    let id = c.body.clone()
+    a.sandbox_id = id.clone()
+    let ready = boat_wait_ready(id)
+    if ready != "" {
+        a.error = ready
+        a.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
+        return a
+    }
+    let body = "{\"prompt\": ${json_quote(prompt)}, \"provider\": ${json_quote(provider)}, \"new\": true, \"model\": ${json_quote(model)}}"
+    let q = boat_call("POST", "/sandboxes/${id}/prompt", body)
+    if q.error != "" {
+        a.error = q.error.clone()
+        a.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
+        return a
+    }
+    let pid = json_str(q.body, "promptId")
+    if pid == "" {
+        try {
+            let cur = std.json.Cursor.new(std.bytes.of_str(q.body))
+            if cur.get_field("promptRun")? is .Some(pr) { pid = pr.str_or("id", "")? }
+        } catch { std.json.Bad { .. } => () }
+    }
+    a.prompt_id = pid.clone()
+    if pid == "" {
+        a.error = "prompt returned no id"
+        a.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
+        return a
+    }
+    let status = ""
+    for _ in 0..180 {
+        let p = boat_call("GET", "/sandboxes/${id}/prompts/${pid}", "")
+        if p.error != "" { a.error = p.error.clone(); break }
+        let done = false
+        try {
+            let cur = std.json.Cursor.new(std.bytes.of_str(p.body))
+            let run = cur.get_field("promptRun")? ?? cur
+            done = run.bool_or("done", false)?
+            status = run.str_or("status", "")?
+            a.model = run.str_or("model", "")?
+        } catch { std.json.Bad { .. } => () }
+        if done || status == "finished" || status == "completed" || status == "failed" || status == "error" || status == "cancelled" { break }
+        sleep_s(2)
+    }
+    a.status = status.clone()
+    if a.error == "" && (status == "failed" || status == "error" || status == "cancelled") {
+        a.error = "prompt ended with status ${status}"
+    }
+    if a.error == "" {
+        a.reply = boat_latest_reply(id)
+        if a.reply == "" { a.error = "empty writer reply" }
+    }
+    a.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
+    a
+}
+
+pub struct ComputeJob {
+    sandbox_id: str,
+    no_credentials: bool,
+    exit_code: i64,
+    stdout: str,
+    stderr: str,
+    error: str,
+    cleanup: str,
+}
+
+pub fn run_compute_script(script_py: str, arg1: str, arg2: str, timeout_s: i64) -> ComputeJob needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let j = ComputeJob { sandbox_id: "", no_credentials: false, exit_code: -1, stdout: "", stderr: "", error: "", cleanup: "" }
+    let c = boat_create(true)
+    if c.error != "" { j.error = c.error.clone(); return j }
+    let id = c.body.clone()
+    j.sandbox_id = id.clone()
+    let ready = boat_wait_ready(id)
+    if ready != "" {
+        j.error = ready
+    } else {
+        let creds = boat_command(id, CRED_CHECK, 30)
+        j.no_credentials = creds.error == "" && creds.stdout.trim() == "no-credentials"
+        let b64 = std.enc.base64_str(std.bytes.of_str(script_py), std.enc.Base64.Standard)
+        let cmd = "echo ${b64} | base64 -d > /tmp/worker.py && python3 /tmp/worker.py ${arg1} ${arg2}"
+        let r = boat_command(id, cmd, timeout_s)
+        j.exit_code = r.exit_code
+        j.stdout = r.stdout.trim().clone()
+        j.stderr = r.stderr.trim().clone()
+        j.error = r.error.clone()
+    }
+    j.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
+    j
+}
+
+pub fn logo_prompt(root: str) -> str needs { std.sys.Fs } {
+    let ctx = context_bundle(root)
+    "You are the writer Boat inside boatfactory v2.5.
+
+Follow this factory context:
+${ctx}
+Task: Design 3 distinct, clean, warm SVG brand marks (logos) for 'boatfactory' (tagline: 'Boat factory is your low-maintenance, affordable BFF').
+
+Requirements for EACH of the 3 SVGs:
+- Valid standalone XML SVG with xmlns=\"http://www.w3.org/2000/svg\" and viewBox=\"0 0 320 320\".
+- Warm harbor palette: cream (#fbf5e8), sand (#e2caa2), warm brown (#6b3f1d), amber (#d48942), ocean teal (#3c8d9e).
+- Clean geometric shapes (sails, hull, lantern, waves, fleet chevron) — at least 5 SVG shape elements per logo.
+- NO <script>, NO javascript:, NO external http(s) links or images.
+- Distinct visual concepts:
+  1. Warm Harbor Sail (classic sailboat + sun + gentle waves)
+  2. Fleet Chevron (three small boats in formation)
+  3. Lantern Mark (harbor lantern + hull badge)
+
+Output format (STRICT — no extra text outside markers):
+===CANDIDATE 1: Warm Harbor Sail===
+<svg ...>...</svg>
+===END===
+===CANDIDATE 2: Fleet Chevron===
+<svg ...>...</svg>
+===END===
+===CANDIDATE 3: Lantern Mark===
+<svg ...>...</svg>
+===END==="
+}
+
+pub const LOGO_CHECKER_PY: str = "import sys, json, urllib.request, xml.etree.ElementTree as ET
+url, tok = sys.argv[1], sys.argv[2]
+def sget(k):
+    req = urllib.request.Request(url + '/' + k, headers={'X-Store-Token': tok})
+    with urllib.request.urlopen(req, timeout=20) as r: return r.read().decode('utf-8', 'replace')
+def sput(k, text):
+    req = urllib.request.Request(url + '/' + k, data=text.encode('utf-8'), method='PUT', headers={'X-Store-Token': tok})
+    with urllib.request.urlopen(req, timeout=20) as r: r.read()
+
+keys = json.loads(sget('_list'))
+cands = [k for k in keys if k.startswith('logo/candidates/') and k.endswith('.svg')]
+results = []
+warm = ['#fbf5e8', '#e2caa2', '#6b3f1d', '#d48942', '#3c8d9e']
+for k in sorted(cands):
+    svg = sget(k)
+    low = svg.lower()
+    checks = {'xml_valid': False, 'svg_root': False, 'has_viewbox': False, 'safe_no_script': False, 'shapes': 0, 'warm_colors': 0, 'bytes': len(svg)}
+    no_ns = low.replace('http://www.w3.org/2000/svg', '').replace('https://www.w3.org/2000/svg', '')
+    checks['safe_no_script'] = ('<script' not in low) and ('javascript:' not in low) and ('http://' not in no_ns) and ('https://' not in no_ns)
+    try:
+        root = ET.fromstring(svg)
+        checks['xml_valid'] = True
+        checks['svg_root'] = root.tag.endswith('svg')
+        checks['has_viewbox'] = 'viewBox' in root.attrib or 'viewbox' in root.attrib
+        shape_tags = {'path', 'circle', 'rect', 'polygon', 'polyline', 'ellipse', 'line'}
+        checks['shapes'] = sum(1 for el in root.iter() if el.tag.split('}')[-1] in shape_tags)
+    except Exception as e:
+        checks['error'] = str(e)
+    checks['warm_colors'] = sum(1 for c in warm if c in low)
+    score = 0
+    if checks['xml_valid']: score += 25
+    if checks['svg_root']: score += 15
+    if checks['has_viewbox']: score += 15
+    if checks['safe_no_script']: score += 20
+    score += min(15, checks['shapes'] * 3)
+    score += min(10, checks['warm_colors'] * 3)
+    passed = checks['xml_valid'] and checks['svg_root'] and checks['has_viewbox'] and checks['safe_no_script'] and checks['shapes'] >= 3
+    results.append({'key': k, 'score': score, 'passed': passed, 'checks': checks})
+
+results.sort(key=lambda r: (-r['score'], r['key']))
+winner = results[0]['key'] if results and results[0]['passed'] else ''
+report = {'scenario': 'logo', 'candidates': results, 'winner': winner, 'passed_count': sum(1 for r in results if r['passed'])}
+sput('logo/scores.json', json.dumps(report, indent=2))
+sput('logo/winner.txt', winner)
+print(json.dumps({'passed_count': report['passed_count'], 'winner': winner, 'top_score': results[0]['score'] if results else 0}))
+"
+
+pub fn evolution_prompt(root: str) -> str needs { std.sys.Fs } {
+    let ctx = context_bundle(root)
+    let f = fence()
+    "You are the writer Boat inside boatfactory v2.5.
+
+Follow this factory context:
+${ctx}
+Task: For a small synthetic bioinformatics Tree of Life demo (not real biological discovery), propose 4 diverse founder 24-nucleotide DNA sequences (alphabet A, C, G, T only, exact length 24, roughly balanced GC content, no homopolymer run of 4+ identical bases).
+The evolutionary target motif is length 24 with ~50% GC.
+
+Output ONLY one JSON object inside a fenced block starting with ${f}json and ending with ${f}:
+{
+  \"founders\": [
+    {\"id\": \"Clade_A\", \"seq\": \"24 chars of ACGT\"},
+    {\"id\": \"Clade_B\", \"seq\": \"24 chars of ACGT\"},
+    {\"id\": \"Clade_C\", \"seq\": \"24 chars of ACGT\"},
+    {\"id\": \"Clade_D\", \"seq\": \"24 chars of ACGT\"}
+  ]
+}"
+}
+
+pub const EVO_GEN0_PY: str = "import sys, json, urllib.request, random
+url, tok = sys.argv[1], sys.argv[2]
+TARGET = 'ATGGCTAGCGATCGATTCGATAGC'
+def sget(k):
+    req = urllib.request.Request(url + '/' + k, headers={'X-Store-Token': tok})
+    with urllib.request.urlopen(req, timeout=20) as r: return r.read().decode('utf-8', 'replace')
+def sput(k, text):
+    req = urllib.request.Request(url + '/' + k, data=text.encode('utf-8'), method='PUT', headers={'X-Store-Token': tok})
+    with urllib.request.urlopen(req, timeout=20) as r: r.read()
+
+def fitness(seq):
+    s = seq.upper().strip()
+    if len(s) != 24 or any(c not in 'ACGT' for c in s): return -100
+    matches = sum(1 for a, b in zip(s, TARGET) if a == b)
+    gc = (s.count('G') + s.count('C')) / 24.0
+    gc_bonus = 10 if 0.45 <= gc <= 0.55 else 0
+    homo_pen = sum(5 for base in 'ACGT' if base * 4 in s)
+    return matches * 4 + gc_bonus - homo_pen
+
+data = json.loads(sget('evo/gen0/founders.json'))
+founders = data.get('founders', [])
+scored = []
+for f in founders:
+    seq = f['seq'].upper().strip()
+    scored.append({'id': f['id'], 'parent': 'ROOT', 'gen': 0, 'seq': seq, 'fitness': fitness(seq)})
+scored.sort(key=lambda x: (-x['fitness'], x['id']))
+survivors = scored[:2]
+
+rng = random.Random(20261225)
+def mutate(seq, child_idx):
+    arr = list(seq)
+    diffs = [i for i, (a, b) in enumerate(zip(arr, TARGET)) if a != b]
+    rng.shuffle(diffs)
+    for pos in diffs[:3]:
+        arr[pos] = TARGET[pos] if rng.random() < 0.75 else rng.choice('ACGT')
+    if child_idx % 2 == 1:
+        p = rng.randrange(24)
+        arr[p] = rng.choice('ACGT')
+    return ''.join(arr)
+
+gen1 = []
+for s in survivors:
+    for j in range(2):
+        cid = s['id'] + '_g1_' + str(j + 1)
+        gen1.append({'id': cid, 'parent': s['id'], 'gen': 1, 'seq': mutate(s['seq'], j)})
+
+sput('evo/gen0/scores.json', json.dumps({'gen': 0, 'target': TARGET, 'scored': scored, 'survivors': [s['id'] for s in survivors]}, indent=2))
+sput('evo/gen1/population.json', json.dumps({'gen': 1, 'target': TARGET, 'gen0': scored, 'population': gen1}, indent=2))
+print(json.dumps({'gen0_best': scored[0]['fitness'] if scored else -1, 'survivors': [s['id'] for s in survivors]}))
+"
+
+pub const EVO_GEN12_PY: str = "import sys, json, urllib.request, random
+url, tok = sys.argv[1], sys.argv[2]
+def sget(k):
+    req = urllib.request.Request(url + '/' + k, headers={'X-Store-Token': tok})
+    with urllib.request.urlopen(req, timeout=20) as r: return r.read().decode('utf-8', 'replace')
+def sput(k, text):
+    req = urllib.request.Request(url + '/' + k, data=text.encode('utf-8'), method='PUT', headers={'X-Store-Token': tok})
+    with urllib.request.urlopen(req, timeout=20) as r: r.read()
+
+pkg = json.loads(sget('evo/gen1/population.json'))
+TARGET = pkg['target']
+gen0 = pkg['gen0']
+def fitness(seq):
+    s = seq.upper().strip()
+    if len(s) != 24 or any(c not in 'ACGT' for c in s): return -100
+    matches = sum(1 for a, b in zip(s, TARGET) if a == b)
+    gc = (s.count('G') + s.count('C')) / 24.0
+    gc_bonus = 10 if 0.45 <= gc <= 0.55 else 0
+    homo_pen = sum(5 for base in 'ACGT' if base * 4 in s)
+    return matches * 4 + gc_bonus - homo_pen
+
+gen1 = []
+for c in pkg['population']:
+    c['fitness'] = fitness(c['seq'])
+    gen1.append(c)
+gen1.sort(key=lambda x: (-x['fitness'], x['id']))
+surv1 = gen1[:2]
+
+rng = random.Random(20261226)
+def mutate(seq, child_idx):
+    arr = list(seq)
+    diffs = [i for i, (a, b) in enumerate(zip(arr, TARGET)) if a != b]
+    rng.shuffle(diffs)
+    for pos in diffs[:4]:
+        arr[pos] = TARGET[pos] if rng.random() < 0.8 else rng.choice('ACGT')
+    return ''.join(arr)
+
+gen2 = []
+for s in surv1:
+    for j in range(2):
+        cid = s['id'] + '_g2_' + str(j + 1)
+        seq = mutate(s['seq'], j)
+        gen2.append({'id': cid, 'parent': s['id'], 'gen': 2, 'seq': seq, 'fitness': fitness(seq)})
+gen2.sort(key=lambda x: (-x['fitness'], x['id']))
+
+all_nodes = gen0 + gen1 + gen2
+by_parent = {}
+for n in all_nodes:
+    by_parent.setdefault(n['parent'], []).append(n)
+def to_newick(nid):
+    kids = by_parent.get(nid, [])
+    if not kids: return nid
+    return '(' + ','.join(to_newick(k['id']) + ':' + str(max(1, 106 - k['fitness'])) for k in kids) + ')' + nid
+newick = to_newick('ROOT') + ';'
+
+svg = ['<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 920 460\">']
+svg.append('<rect width=\"920\" height=\"460\" rx=\"18\" fill=\"#fbf5e8\" stroke=\"#e2caa2\" stroke-width=\"2\"/>')
+svg.append('<text x=\"460\" y=\"38\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"22\" font-weight=\"bold\" fill=\"#6b3f1d\">Bioinformatics Fleet Demo: Tree of Life (3 Generations)</text>')
+svg.append('<text x=\"460\" y=\"60\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"13\" fill=\"#8c6239\">Synthetic 24-nt motif evolution across separate noEnv=true compute Boats via Boat Store</text>')
+cols = {0: 210, 1: 490, 2: 760}
+pos = {'ROOT': (65, 255)}
+for g, arr in [(0, gen0), (1, gen1), (2, gen2)]:
+    step = 320 / max(1, len(arr))
+    for i, n in enumerate(arr):
+        pos[n['id']] = (cols[g], int(115 + i * step + step * 0.4))
+svg.append('<circle cx=\"65\" cy=\"255\" r=\"16\" fill=\"#6b3f1d\"/><text x=\"65\" y=\"290\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"12\" font-weight=\"bold\" fill=\"#6b3f1d\">ROOT</text>')
+surv_ids = set([n['id'] for n in gen0[:2]] + [n['id'] for n in surv1] + [gen2[0]['id']])
+for n in all_nodes:
+    x1, y1 = pos[n['parent']]
+    x2, y2 = pos[n['id']]
+    col = '#3c8d9e' if n['id'] in surv_ids else '#d8c3a5'
+    w = '3' if n['id'] in surv_ids else '1.5'
+    svg.append(f'<path d=\"M {x1+14} {y1} C {(x1+x2)//2} {y1}, {(x1+x2)//2} {y2}, {x2-14} {y2}\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{w}\"/>')
+for n in all_nodes:
+    x, y = pos[n['id']]
+    is_top = n['id'] == gen2[0]['id']
+    fill = '#d48942' if is_top else ('#3c8d9e' if n['id'] in surv_ids else '#e2caa2')
+    svg.append(f'<rect x=\"{x-72}\" y=\"{y-18}\" width=\"144\" height=\"36\" rx=\"10\" fill=\"{fill}\" stroke=\"#6b3f1d\" stroke-width=\"1.2\"/>')
+    txt_col = '#ffffff' if (is_top or n['id'] in surv_ids) else '#6b3f1d'
+    nid = n['id']; nfit = n['fitness']
+    svg.append(f'<text x=\"{x}\" y=\"{y-2}\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"11\" font-weight=\"bold\" fill=\"{txt_col}\">{nid}</text>')
+    svg.append(f'<text x=\"{x}\" y=\"{y+12}\" text-anchor=\"middle\" font-family=\"monospace\" font-size=\"10\" fill=\"{txt_col}\">fit={nfit}/106</text>')
+for g, label in [(0, 'Gen 0 (Founders)'), (1, 'Gen 1 (Compute 1)'), (2, 'Gen 2 (Compute 2)')]:
+    svg.append(f'<text x=\"{cols[g]}\" y=\"90\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"13\" font-weight=\"bold\" fill=\"#6b3f1d\">{label}</text>')
+b0, b1, b2 = gen0[0]['fitness'], gen1[0]['fitness'], gen2[0]['fitness']
+svg.append(f'<text x=\"460\" y=\"438\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"11\" fill=\"#8c6239\">Small synthetic demo (not real biological discovery). Best Gen 0={b0} -> Gen 1={b1} -> Gen 2={b2}/106</text>')
+svg.append('</svg>')
+svg_text = chr(10).join(svg)
+
+lineage = {'scenario': 'evolution', 'synthetic_demo': True, 'target': TARGET, 'gen0_best': gen0[0]['fitness'], 'gen1_best': gen1[0]['fitness'], 'gen2_best': gen2[0]['fitness'], 'best_node': gen2[0], 'newick': newick, 'gen0': gen0, 'gen1': gen1, 'gen2': gen2}
+sput('evo/lineage.json', json.dumps(lineage, indent=2))
+sput('evo/tree.nwk', newick)
+sput('evo/tree_of_life.svg', svg_text)
+print(json.dumps({'gen0_best': gen0[0]['fitness'], 'gen1_best': gen1[0]['fitness'], 'gen2_best': gen2[0]['fitness'], 'best_id': gen2[0]['id'], 'improved': gen2[0]['fitness'] >= gen0[0]['fitness']}))
+"
+
+pub fn math_prompt(root: str) -> str needs { std.sys.Fs } {
+    let ctx = context_bundle(root)
+    let f = fence()
+    "You are the writer Boat inside boatfactory v2.5.
+
+Follow this factory context:
+${ctx}
+Task: Solve Pell's equation x^2 - 61*y^2 = 1 for the smallest positive integer pair (x, y) using 3 DISTINCT Python 3 algorithms (standard library only, no files, no network):
+  1. Continued fraction expansion of sqrt(61)
+  2. Chakravala cyclic method
+  3. Brahmagupta composition starting from a fundamental solution to x^2 - 61*y^2 = -4 (or -1)
+
+Each program MUST print ONLY: x,y (for example: 1766319049,226153980) and exit 0.
+
+Output format (STRICT — no extra text outside markers):
+===APPROACH 1: Continued Fraction===
+${f}python
+...
+${f}
+===END===
+===APPROACH 2: Chakravala Method===
+${f}python
+...
+${f}
+===END===
+===APPROACH 3: Brahmagupta Composition===
+${f}python
+...
+${f}
+===END==="
+}
+
+pub const MATH_RUN_PY: str = "import sys, json, urllib.request, subprocess, time
+url, tok = sys.argv[1], sys.argv[2]
+def sget(k):
+    req = urllib.request.Request(url + '/' + k, headers={'X-Store-Token': tok})
+    with urllib.request.urlopen(req, timeout=20) as r: return r.read().decode('utf-8', 'replace')
+def sput(k, text):
+    req = urllib.request.Request(url + '/' + k, data=text.encode('utf-8'), method='PUT', headers={'X-Store-Token': tok})
+    with urllib.request.urlopen(req, timeout=20) as r: r.read()
+
+keys = [k for k in json.loads(sget('_list')) if k.startswith('math/approaches/') and k.endswith('.py')]
+runs = []
+for idx, k in enumerate(sorted(keys)):
+    code = sget(k)
+    path = f'/tmp/approach_{idx}.py'
+    open(path, 'w').write(code)
+    t0 = time.monotonic()
+    p = subprocess.run(['python3', path], capture_output=True, text=True, timeout=15)
+    ms = int((time.monotonic() - t0) * 1000)
+    out = p.stdout.strip()
+    valid = False
+    x_val, y_val = 0, 0
+    if p.returncode == 0 and ',' in out:
+        parts = out.split(',')
+        if len(parts) == 2 and parts[0].strip().isdigit() and parts[1].strip().isdigit():
+            x_val, y_val = int(parts[0].strip()), int(parts[1].strip())
+            valid = x_val > 0 and y_val > 0 and (x_val * x_val - 61 * y_val * y_val == 1)
+    runs.append({'key': k, 'exit_code': p.returncode, 'stdout': out, 'stderr': p.stderr.strip()[:200], 'ms': ms, 'valid_pell': valid, 'x': str(x_val), 'y': str(y_val)})
+
+survivors = [r for r in runs if r['valid_pell']]
+agreed = len(survivors) >= 2 and len({(r['x'], r['y']) for r in survivors}) == 1
+report = {'scenario': 'math', 'equation': 'x^2 - 61*y^2 = 1', 'runs': runs, 'survivor_count': len(survivors), 'agreed': agreed, 'answer': survivors[0]['stdout'] if survivors else ''}
+sput('math/results.json', json.dumps(report, indent=2))
+print(json.dumps({'survivor_count': len(survivors), 'agreed': agreed, 'answer': report['answer']}))
+"
+
+pub const MATH_VERIFY_PY: str = "import sys, json, urllib.request, math
+url, tok = sys.argv[1], sys.argv[2]
+def sget(k):
+    req = urllib.request.Request(url + '/' + k, headers={'X-Store-Token': tok})
+    with urllib.request.urlopen(req, timeout=20) as r: return r.read().decode('utf-8', 'replace')
+def sput(k, text):
+    req = urllib.request.Request(url + '/' + k, data=text.encode('utf-8'), method='PUT', headers={'X-Store-Token': tok})
+    with urllib.request.urlopen(req, timeout=20) as r: r.read()
+
+res = json.loads(sget('math/results.json'))
+ans = res.get('answer', '')
+ok = False
+x_val, y_val, lhs_minus_rhs, g = 0, 0, -1, 0
+if ',' in ans:
+    a, b = ans.split(',', 1)
+    if a.strip().isdigit() and b.strip().isdigit():
+        x_val, y_val = int(a.strip()), int(b.strip())
+        lhs_minus_rhs = x_val * x_val - 61 * y_val * y_val
+        g = math.gcd(x_val, y_val)
+        ok = (lhs_minus_rhs == 1) and (g == 1) and (x_val == 1766319049) and (y_val == 226153980) and bool(res.get('agreed'))
+ver = {'independent_ok': ok, 'x': str(x_val), 'y': str(y_val), 'x2_minus_61y2': lhs_minus_rhs, 'gcd': g, 'survivor_count': res.get('survivor_count', 0), 'agreed': bool(res.get('agreed'))}
+sput('math/verify.json', json.dumps(ver, indent=2))
+print(json.dumps(ver))
+"
+
+pub fn print_fleet_plan(scenario: str) needs { std.sys.Stdio } {
+    out("Boatfactory ${VERSION} Fleet Plan (offline preview — pass --live to run on boat.dev)\n\n")
+    out("  Scenario: ${scenario}\n")
+    out("  Store:    1 Store Boat (noEnv=true, /dev/shm HTTP PUT/GET on port 8765 via POST /sandboxes/{id}/host)\n")
+    if scenario == "logo" {
+        out("  Writer:   1 Writer Boat (noEnv=false) proposes 3 distinct warm SVG brand marks\n")
+        out("  Compute:  1 Compute Boat (noEnv=true) pulls SVGs from Store Boat, validates XML/viewBox/safety/palette, writes scores.json\n")
+        out("  Gate:     Held until a person inspects the saved SVGs and passes --human-ok\n")
+    } else if scenario == "evolution" {
+        out("  Writer:   1 Writer Boat (noEnv=false) proposes 4 founder 24-nt synthetic clades\n")
+        out("  Compute1: 1 Compute Boat (noEnv=true) scores Gen 0 from Store Boat, selects top 2, mutates Gen 1 -> Store Boat\n")
+        out("  Compute2: 1 Compute Boat (noEnv=true) pulls Gen 1 from Store Boat, evolves Gen 2, builds Newick + SVG Tree of Life -> Store Boat\n")
+        out("  Gate:     Held until a person reviews the lineage & tree and passes --human-ok (small synthetic demo)\n")
+    } else {
+        out("  Writer:   1 Writer Boat (noEnv=false) writes 3 distinct Python solvers for Pell's equation x^2 - 61*y^2 = 1\n")
+        out("  Compute1: 1 Compute Boat (noEnv=true) pulls all 3 solvers from Store Boat, runs them, checks agreement -> Store Boat\n")
+        out("  Compute2: 1 Compute Boat (noEnv=true) pulls results.json from Store Boat and independently cross-checks arithmetic -> Store Boat\n")
+        out("  Gate:     Held until a person reviews the verified solution and passes --human-ok (classical math check)\n")
+    }
+}
+
+pub fn write_fleet_receipt(
+    out_dir: str,
+    scenario: str,
+    started: str,
+    finished: str,
+    model_name: str,
+    store: BoatStore,
+    writer_id: str,
+    writer_cleanup: str,
+    compute_ids: Vec<str>,
+    summary: str,
+    compute_ok: bool,
+    sec_ok: bool,
+    human_ok: bool,
+    created: Vec<str>,
+    stopped: Vec<str>,
+) -> (Gate, str) needs { std.sys.Fs } {
+    let eff_ok = compute_ok && sec_ok && created.len() == stopped.len()
+    let gate = decide_check(eff_ok, true, human_ok, if eff_ok { 0 } else { 1 }, summary)
+    let decision = decision_word(gate, eff_ok)
+    let md = "# Boatfactory Fleet Receipt: ${scenario} (${VERSION})\n\n"
+    md.push("- **Started:** ${started}\n")
+    md.push("- **Finished:** ${finished}\n")
+    md.push("- **Scenario:** ${code(scenario)}\n")
+    md.push("- **Writer model:** ${code(model_name)}\n")
+    md.push("- **Store Boat (noEnv=true):** ${code(store.sandbox_id)} (${store.cleanup})\n")
+    md.push("- **Writer Boat (noEnv=false):** ${code(writer_id)} (${writer_cleanup})\n")
+    md.push("- **Compute Boats (noEnv=true):** ${std.text.join(compute_ids, ", ")}\n")
+    md.push("- **Compute check passed:** ${yes_no(compute_ok)}\n")
+    md.push("- **Security scan clean:** ${yes_no(sec_ok)}\n")
+    md.push("- **Summary:** ${summary}\n")
+    md.push("- **Boats:** created ${created.len()}, stopped ${stopped.len()}\n")
+    md.push("- **Gate decision:** **${decision}** (allowed=${gate.allowed}, reasons=${reasons_text(gate)})\n")
+    let js = "{\"version\":${json_quote(VERSION)},\"scenario\":${json_quote(scenario)},\"started\":${json_quote(started)},\"finished\":${json_quote(finished)},\"model\":${json_quote(model_name)},\"store_boat\":${json_quote(store.sandbox_id)},\"writer_boat\":${json_quote(writer_id)},\"compute_boats\":${json_quote(std.text.join(compute_ids, ","))},\"compute_ok\":${compute_ok},\"sec_ok\":${sec_ok},\"summary\":${json_quote(summary)},\"boats_created\":${created.len()},\"boats_stopped\":${stopped.len()},\"decision\":${json_quote(decision)},\"allowed\":${gate.allowed}}\n"
+    ensure_parent(std.path.join(out_dir, "receipt.md"))
+    try {
+        std.sys.write_text(std.path.join(out_dir, "receipt.md"), md)?
+        std.sys.write_text(std.path.join(out_dir, "receipt.json"), js)?
+    } catch { std.sys.IoError { .. } => () }
+    (gate, decision)
+}
+
+pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let scenario = flag_value(args, "--scenario")
+    if scenario == "" { scenario = "logo".clone() }
+    if scenario != "logo" && scenario != "evolution" && scenario != "math" {
+        err("fleet: --scenario must be logo, evolution, or math\n")
+        return 2
+    }
+    let live = args.contains("--live")
+    let human_ok = args.contains("--human-ok")
+    let model_preset = flag_value(args, "--model")
+    let out_dir = flag_value(args, "--out")
+    if out_dir == "" { out_dir = "out/fleet-${scenario}" }
+    let root = find_root()
+
+    if !live {
+        print_fleet_plan(scenario)
+        let pre = run_checks(root)
+        let eng = run_engine(root, 3, 2, true)
+        out("\n  Pre-run audit: ${mark(pre.passed)} | CrystalFab pin: ${yes_no(eng.pin_ok)}\n")
+        return if pre.passed && eng.pin_ok { 0 } else { 1 }
+    }
+
+    if boat_key() == "" { err("BOAT_API_KEY is not set\n"); return 1 }
+    let started = now_utc()
+    let resolved = resolve_model(model_preset)
+    let provider = resolved.0
+    let model_name = resolved.1
+    out("Boatfactory ${VERSION} — Fleet Run (${scenario}, writer: ${model_name})\n\n")
+
+    out("1. Pre-run audit & CrystalFab engine\n")
+    let pre = run_checks(root)
+    let eng = run_engine(root, 3, 2, true)
+    out("  [${mark(pre.passed)}] audit | CrystalFab pin=${yes_no(eng.pin_ok)} phase=${if eng.phase == "" { "none" } else { eng.phase.clone() }}\n")
+    if !pre.passed || !eng.pin_ok { err("pre-run audit failed\n"); return 1 }
+
+    let created: Vec<str> = []
+    let stopped: Vec<str> = []
+    let compute_ids: Vec<str> = []
+
+    out("\n2. Starting Store Boat (noEnv=true, /dev/shm HTTP store)\n")
+    let st = store_start()
+    if st.sandbox_id != "" {
+        created.push(st.sandbox_id.clone())
+        if st.cleanup == "stopped" { stopped.push(st.sandbox_id.clone()) }
+    }
+    if st.error != "" {
+        out("  [FAIL] Store Boat error: ${st.error}\n")
+        return 1
+    }
+    out("  [PASS] Store Boat ${st.sandbox_id} live at ${st.url}\n")
+
+    let writer_id = ""
+    let writer_cleanup = ""
+    let compute_ok = false
+    let sec_ok = true
+    let summary = ""
+
+    if scenario == "logo" {
+        out("\n3. Writer Boat (noEnv=false): proposing 3 SVG logo candidates\n")
+        let ask = ask_fleet_writer(logo_prompt(root), provider, model_name)
+        writer_id = ask.sandbox_id.clone()
+        writer_cleanup = ask.cleanup.clone()
+        if writer_id != "" { created.push(writer_id.clone()); if writer_cleanup == "stopped" { stopped.push(writer_id.clone()) } }
+        let secs = extract_sections(ask.reply, "===CANDIDATE")
+        if ask.error != "" || secs.len() == 0 {
+            summary = "writer failed: ${ask.error} (candidates=${secs.len()})"
+            out("  [FAIL] ${summary}\n")
+        } else {
+            out("  [PASS] writer ${writer_id} proposed ${secs.len()} SVG candidates (${writer_cleanup})\n")
+            let hits = scan_text(ask.reply, "logo_reply")
+            sec_ok = hits.len() == 0
+            if sec_ok {
+                let idx: u64 = 1
+                for sec in secs {
+                    let (pok, pms) = store_put(st, "logo/candidates/c${idx}.svg", sec.body)
+                    out("  [STORE] PUT logo/candidates/c${idx}.svg ok=${yes_no(pok)} (${pms}ms)\n")
+                    idx += 1
+                }
+                out("\n4. Compute-only Boat (noEnv=true): pulling SVGs from Store Boat & scoring\n")
+                let cj = run_compute_script(LOGO_CHECKER_PY, st.url, st.token, 45)
+                if cj.sandbox_id != "" {
+                    created.push(cj.sandbox_id.clone())
+                    compute_ids.push("${cj.sandbox_id} (${cj.cleanup})")
+                    if cj.cleanup == "stopped" { stopped.push(cj.sandbox_id.clone()) }
+                }
+                let distinct = cj.sandbox_id != "" && cj.sandbox_id != writer_id && cj.sandbox_id != st.sandbox_id
+                let (scores_json, sg_ok, _) = store_get(st, "logo/scores.json")
+                let (winner, _, _) = store_get(st, "logo/winner.txt")
+                compute_ok = distinct && cj.no_credentials && cj.exit_code == 0 && sg_ok && winner.trim() != ""
+                summary = "candidates=${secs.len()}, winner=${winner.trim()}, compute=${cj.stdout}"
+                out("  [${mark(compute_ok)}] compute ${cj.sandbox_id} (distinct=${yes_no(distinct)}, no_creds=${yes_no(cj.no_credentials)}) ${cj.stdout}\n")
+                if sg_ok {
+                    ensure_parent(std.path.join(out_dir, "scores.json"))
+                    try {
+                        std.sys.write_text(std.path.join(out_dir, "scores.json"), scores_json)?
+                        let j: u64 = 1
+                        for sec in secs {
+                            std.sys.write_text(std.path.join(out_dir, "candidate_${j}.svg"), sec.body)?
+                            j += 1
+                        }
+                        if winner.trim() != "" {
+                            let (wsvg, wok, _) = store_get(st, winner.trim().clone())
+                            if wok { std.sys.write_text(std.path.join(out_dir, "winner.svg"), wsvg)? }
+                        }
+                    } catch { std.sys.IoError { .. } => () }
+                }
+            }
+        }
+    } else if scenario == "evolution" {
+        out("\n3. Writer Boat (noEnv=false): proposing 4 founder clades\n")
+        let ask = ask_fleet_writer(evolution_prompt(root), provider, model_name)
+        writer_id = ask.sandbox_id.clone()
+        writer_cleanup = ask.cleanup.clone()
+        if writer_id != "" { created.push(writer_id.clone()); if writer_cleanup == "stopped" { stopped.push(writer_id.clone()) } }
+        let founders_json = extract_program(ask.reply)
+        if ask.error != "" || founders_json == "" {
+            summary = "writer failed: ${ask.error}"
+            out("  [FAIL] ${summary}\n")
+        } else {
+            let hits = scan_text(founders_json, "founders")
+            sec_ok = hits.len() == 0
+            if sec_ok {
+                let (pok, pms) = store_put(st, "evo/gen0/founders.json", founders_json)
+                out("  [PASS] writer ${writer_id} -> Store Boat evo/gen0/founders.json ok=${yes_no(pok)} (${pms}ms)\n")
+                out("\n4. Compute Boat 1 (noEnv=true): Gen 0 scoring & Gen 1 mutation\n")
+                let c1 = run_compute_script(EVO_GEN0_PY, st.url, st.token, 45)
+                if c1.sandbox_id != "" {
+                    created.push(c1.sandbox_id.clone())
+                    compute_ids.push("${c1.sandbox_id} (${c1.cleanup})")
+                    if c1.cleanup == "stopped" { stopped.push(c1.sandbox_id.clone()) }
+                }
+                out("  [${mark(c1.exit_code == 0 && c1.no_credentials)}] compute1 ${c1.sandbox_id} ${c1.stdout}\n")
+                out("\n5. Compute Boat 2 (noEnv=true): Gen 1 -> Gen 2 evolution & Tree of Life SVG\n")
+                let c2 = run_compute_script(EVO_GEN12_PY, st.url, st.token, 45)
+                if c2.sandbox_id != "" {
+                    created.push(c2.sandbox_id.clone())
+                    compute_ids.push("${c2.sandbox_id} (${c2.cleanup})")
+                    if c2.cleanup == "stopped" { stopped.push(c2.sandbox_id.clone()) }
+                }
+                let distinct = c1.sandbox_id != "" && c2.sandbox_id != "" && c1.sandbox_id != c2.sandbox_id && c1.sandbox_id != writer_id && c2.sandbox_id != writer_id
+                let (lin, lok, _) = store_get(st, "evo/lineage.json")
+                let (nwk, nok, _) = store_get(st, "evo/tree.nwk")
+                let (svg, sok, _) = store_get(st, "evo/tree_of_life.svg")
+                compute_ok = distinct && c1.no_credentials && c2.no_credentials && c1.exit_code == 0 && c2.exit_code == 0 && lok && nok && sok
+                summary = "gen0=${c1.stdout} | gen2=${c2.stdout}"
+                out("  [${mark(compute_ok)}] compute2 ${c2.sandbox_id} ${c2.stdout} ${c2.stderr}\n")
+                if lok {
+                    ensure_parent(std.path.join(out_dir, "lineage.json"))
+                    try {
+                        std.sys.write_text(std.path.join(out_dir, "lineage.json"), lin)?
+                        std.sys.write_text(std.path.join(out_dir, "tree.nwk"), nwk)?
+                        std.sys.write_text(std.path.join(out_dir, "tree_of_life.svg"), svg)?
+                    } catch { std.sys.IoError { .. } => () }
+                }
+            }
+        }
+    } else {
+        out("\n3. Writer Boat (noEnv=false): writing 3 distinct solvers for x^2 - 61*y^2 = 1\n")
+        let ask = ask_fleet_writer(math_prompt(root), provider, model_name)
+        writer_id = ask.sandbox_id.clone()
+        writer_cleanup = ask.cleanup.clone()
+        if writer_id != "" { created.push(writer_id.clone()); if writer_cleanup == "stopped" { stopped.push(writer_id.clone()) } }
+        let secs = extract_sections(ask.reply, "===APPROACH")
+        if ask.error != "" || secs.len() == 0 {
+            summary = "writer failed: ${ask.error} (approaches=${secs.len()})"
+            out("  [FAIL] ${summary}\n")
+        } else {
+            out("  [PASS] writer ${writer_id} wrote ${secs.len()} approaches (${writer_cleanup})\n")
+            let hits = scan_text(ask.reply, "math_reply")
+            sec_ok = hits.len() == 0
+            if sec_ok {
+                let idx: u64 = 1
+                for sec in secs {
+                    let (pok, pms) = store_put(st, "math/approaches/a${idx}.py", sec.body)
+                    out("  [STORE] PUT math/approaches/a${idx}.py ok=${yes_no(pok)} (${pms}ms)\n")
+                    idx += 1
+                }
+                out("\n4. Compute Boat 1 (noEnv=true): running all 3 approaches from Store Boat\n")
+                let c1 = run_compute_script(MATH_RUN_PY, st.url, st.token, 45)
+                if c1.sandbox_id != "" {
+                    created.push(c1.sandbox_id.clone())
+                    compute_ids.push("${c1.sandbox_id} (${c1.cleanup})")
+                    if c1.cleanup == "stopped" { stopped.push(c1.sandbox_id.clone()) }
+                }
+                out("  [${mark(c1.exit_code == 0 && c1.no_credentials)}] compute1 ${c1.sandbox_id} ${c1.stdout}\n")
+                out("\n5. Compute Boat 2 (noEnv=true): independent arithmetic cross-check\n")
+                let c2 = run_compute_script(MATH_VERIFY_PY, st.url, st.token, 45)
+                if c2.sandbox_id != "" {
+                    created.push(c2.sandbox_id.clone())
+                    compute_ids.push("${c2.sandbox_id} (${c2.cleanup})")
+                    if c2.cleanup == "stopped" { stopped.push(c2.sandbox_id.clone()) }
+                }
+                let distinct = c1.sandbox_id != "" && c2.sandbox_id != "" && c1.sandbox_id != c2.sandbox_id && c1.sandbox_id != writer_id && c2.sandbox_id != writer_id
+                let (res_js, rok, _) = store_get(st, "math/results.json")
+                let (ver_js, vok, _) = store_get(st, "math/verify.json")
+                let ind_ok = false
+                try {
+                    let cur = std.json.Cursor.new(std.bytes.of_str(ver_js))
+                    ind_ok = cur.bool_or("independent_ok", false)?
+                } catch { std.json.Bad { .. } => () }
+                compute_ok = distinct && c1.no_credentials && c2.no_credentials && c1.exit_code == 0 && c2.exit_code == 0 && rok && vok && ind_ok
+                summary = "compute1=${c1.stdout} | verify=${c2.stdout}"
+                out("  [${mark(compute_ok)}] compute2 ${c2.sandbox_id} ${c2.stdout}\n")
+                if rok {
+                    ensure_parent(std.path.join(out_dir, "results.json"))
+                    try {
+                        std.sys.write_text(std.path.join(out_dir, "results.json"), res_js)?
+                        std.sys.write_text(std.path.join(out_dir, "verify.json"), ver_js)?
+                        let j: u64 = 1
+                        for sec in secs {
+                            std.sys.write_text(std.path.join(out_dir, "approach_${j}.py"), sec.body)?
+                            j += 1
+                        }
+                    } catch { std.sys.IoError { .. } => () }
+                }
+            }
+        }
+    }
+
+    let _ = store_stop(mut st)
+    if st.cleanup == "stopped" && !stopped.contains(st.sandbox_id) {
+        stopped.push(st.sandbox_id.clone())
+    }
+    let finished = now_utc()
+    let (gate, decision) = write_fleet_receipt(
+        out_dir, scenario, started, finished, model_name, st,
+        writer_id, writer_cleanup, compute_ids, summary,
+        compute_ok, sec_ok, human_ok, created, stopped,
+    )
+    out("\n6. Promotion gate & cleanup\n")
+    out("  Decision: ${decision} (allowed=${gate.allowed}, reasons=${reasons_text(gate)})\n")
+    out("  Artifacts & receipts saved in ${out_dir}/\n")
+    out("  Boats created ${created.len()}, stopped ${stopped.len()}\n")
+    if gate.allowed { 0 } else { 1 }
+}
+
+test "extract_sections parses candidate blocks" {
+    let f = fence()
+    let sample = "===CANDIDATE 1: Sail===\n<svg></svg>\n===END===\n===CANDIDATE 2: Fleet===\n${f}svg\n<svg id=\"2\"></svg>\n${f}\n===END==="
+    let secs = extract_sections(sample, "===CANDIDATE")
+    assert secs.len() == 2
+    assert secs[0].body == "<svg></svg>"
+    assert secs[1].body == "<svg id=\"2\"></svg>"
+}

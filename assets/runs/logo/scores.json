@@ -1,0 +1,49 @@
+{
+  "scenario": "logo",
+  "candidates": [
+    {
+      "key": "logo/candidates/c1.svg",
+      "score": 100,
+      "passed": true,
+      "checks": {
+        "xml_valid": true,
+        "svg_root": true,
+        "has_viewbox": true,
+        "safe_no_script": true,
+        "shapes": 16,
+        "warm_colors": 5,
+        "bytes": 1502
+      }
+    },
+    {
+      "key": "logo/candidates/c2.svg",
+      "score": 100,
+      "passed": true,
+      "checks": {
+        "xml_valid": true,
+        "svg_root": true,
+        "has_viewbox": true,
+        "safe_no_script": true,
+        "shapes": 22,
+        "warm_colors": 5,
+        "bytes": 1861
+      }
+    },
+    {
+      "key": "logo/candidates/c3.svg",
+      "score": 100,
+      "passed": true,
+      "checks": {
+        "xml_valid": true,
+        "svg_root": true,
+        "has_viewbox": true,
+        "safe_no_script": true,
+        "shapes": 16,
+        "warm_colors": 5,
+        "bytes": 1549
+      }
+    }
+  ],
+  "winner": "logo/candidates/c1.svg",
+  "passed_count": 3
+}

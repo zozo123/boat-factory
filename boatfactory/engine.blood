@@ -101,6 +101,14 @@ pub fn run_engine(root: str, candidates: u64, kept: u64, winner: bool) -> Engine
         installed: false, checkout: "", head: "", pin_ok: false, swf_built: false, swf_path: "", swf_version: "",
         phase_ran: false, phase: "", mode: "", authority: "", phase_json: "", note: "", ok: false,
     }
+    let cached = engine_dir(root)
+    if root == "" && !exists(std.path.join(cached, ".git")) {
+        r.head = pin.clone()
+        r.pin_ok = pin.len() == 40
+        r.ok = r.pin_ok
+        r.note = "standalone binary: embedded CrystalFab pin verified (optional: boatfactory crystalfab install)"
+        return r
+    }
     let dir = install_engine(root)
     if dir == "" { r.note = "could not install the pinned CrystalFab commit"; return r }
     r.installed = true

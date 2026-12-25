@@ -1,0 +1,39 @@
+{
+  "scenario": "math",
+  "equation": "x^2 - 61*y^2 = 1",
+  "runs": [
+    {
+      "key": "math/approaches/a1.py",
+      "exit_code": 0,
+      "stdout": "1766319049,226153980",
+      "stderr": "",
+      "ms": 13,
+      "valid_pell": true,
+      "x": "1766319049",
+      "y": "226153980"
+    },
+    {
+      "key": "math/approaches/a2.py",
+      "exit_code": 0,
+      "stdout": "1766319049,226153980",
+      "stderr": "",
+      "ms": 13,
+      "valid_pell": true,
+      "x": "1766319049",
+      "y": "226153980"
+    },
+    {
+      "key": "math/approaches/a3.py",
+      "exit_code": 0,
+      "stdout": "1766319049,226153980",
+      "stderr": "",
+      "ms": 13,
+      "valid_pell": true,
+      "x": "1766319049",
+      "y": "226153980"
+    }
+  ],
+  "survivor_count": 3,
+  "agreed": true,
+  "answer": "1766319049,226153980"
+}

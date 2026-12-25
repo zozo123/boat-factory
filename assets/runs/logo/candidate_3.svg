@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" role="img" aria-labelledby="lantern-title lantern-desc">
+  <title id="lantern-title">boatfactory — Lantern Mark</title>
+  <desc id="lantern-desc">A glowing harbor lantern nestled into a protective boat-shaped badge. Boat factory is your low-maintenance, affordable BFF.</desc>
+  <circle cx="160" cy="160" r="154" fill="#fbf5e8"/>
+  <g fill="none" stroke="#d48942" stroke-width="9" stroke-linecap="round">
+    <path d="M57 155H85"/>
+    <path d="M68 116L89 128"/>
+    <path d="M68 194L89 182"/>
+    <path d="M235 155H263"/>
+    <path d="M231 128L252 116"/>
+    <path d="M231 182L252 194"/>
+  </g>
+  <g stroke="#6b3f1d" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="160" cy="60" r="20" fill="none"/>
+    <path d="M114 110H206L198 200H122Z" fill="#e2caa2"/>
+    <path d="M103 110L135 80H185L217 110Z" fill="#3c8d9e"/>
+    <path d="M139 80H181" fill="none"/>
+    <path d="M160 186C144 186 134 174 139 160C141 153 148 149 148 141Q155 144 157 151Q164 141 161 126C173 134 184 150 183 164C183 176 174 186 160 186Z" fill="#d48942" stroke-width="6"/>
+    <path d="M122 200H198L217 220H103Z" fill="#d48942"/>
+    <path d="M63 220H257L231 249Q226 255 215 258L160 276L105 258Q94 255 89 249Z" fill="#3c8d9e"/>
+  </g>
+  <path d="M160 181C150 181 148 170 161 158C162 166 170 170 168 176Q166 181 160 181Z" fill="#fbf5e8"/>
+  <path d="M110 242Q120 252 130 242T150 242T170 242T190 242T210 242" fill="none" stroke="#fbf5e8" stroke-width="7" stroke-linecap="round"/>
+</svg>

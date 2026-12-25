@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" role="img" aria-labelledby="sail-title sail-desc">
+  <title id="sail-title">boatfactory — Warm Harbor Sail</title>
+  <desc id="sail-desc">A friendly sailboat beneath a golden sun, floating on gentle waves. Boat factory is your low-maintenance, affordable BFF.</desc>
+  <circle cx="160" cy="160" r="154" fill="#fbf5e8"/>
+  <circle cx="224" cy="96" r="27" fill="#d48942"/>
+  <g fill="none" stroke="#d48942" stroke-width="8" stroke-linecap="round">
+    <path d="M224 48V58"/>
+    <path d="M251 69L258 62"/>
+    <path d="M262 96H272"/>
+    <path d="M251 123L258 130"/>
+  </g>
+  <g stroke="#6b3f1d" stroke-width="8" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M153 49V191" fill="none"/>
+    <path d="M153 49L185 60L153 71Z" fill="#6b3f1d" stroke-width="5"/>
+    <path d="M153 65C112 90 83 129 68 172Q110 159 153 172Z" fill="#3c8d9e"/>
+    <path d="M173 96C190 130 214 155 246 172Q209 161 173 172Z" fill="#e2caa2"/>
+    <path d="M54 191H266L241 217Q234 224 222 224H98Q86 224 79 217Z" fill="#d48942"/>
+  </g>
+  <g fill="#6b3f1d">
+    <circle cx="132" cy="207" r="5"/>
+    <circle cx="160" cy="207" r="5"/>
+    <circle cx="188" cy="207" r="5"/>
+  </g>
+  <g fill="none" stroke="#3c8d9e" stroke-width="9" stroke-linecap="round">
+    <path d="M60 244C73 253 87 253 100 244S127 235 140 244S167 253 180 244S207 235 220 244S247 253 260 244"/>
+    <path d="M100 264C113 255 127 255 140 264S167 273 180 264S207 255 220 264"/>
+  </g>
+</svg>

@@ -1,0 +1,106 @@
+{
+  "scenario": "evolution",
+  "synthetic_demo": true,
+  "target": "ATGGCTAGCGATCGATTCGATAGC",
+  "gen0_best": 46,
+  "gen1_best": 58,
+  "gen2_best": 70,
+  "best_node": {
+    "id": "Clade_A_g1_1_g2_2",
+    "parent": "Clade_A_g1_1",
+    "gen": 2,
+    "seq": "ATGCCACGCGACCTCAACGATAGA",
+    "fitness": 70
+  },
+  "newick": "(((Clade_A_g1_1_g2_2:36,Clade_A_g1_1_g2_1:40)Clade_A_g1_1:48,(Clade_A_g1_2_g2_1:44,Clade_A_g1_2_g2_2:54)Clade_A_g1_2:60)Clade_A:60,(Clade_C_g1_1:64,Clade_C_g1_2:64)Clade_C:72,Clade_B:76,Clade_D:80)ROOT;",
+  "gen0": [
+    {
+      "id": "Clade_A",
+      "parent": "ROOT",
+      "gen": 0,
+      "seq": "ATGCCAGTTGACGTCAACCTTGGA",
+      "fitness": 46
+    },
+    {
+      "id": "Clade_C",
+      "parent": "ROOT",
+      "gen": 0,
+      "seq": "GACTTGACACTGCAGTTAGGCTTC",
+      "fitness": 34
+    },
+    {
+      "id": "Clade_B",
+      "parent": "ROOT",
+      "gen": 0,
+      "seq": "CGTAATCGCATGTCAGGTTCCAAG",
+      "fitness": 30
+    },
+    {
+      "id": "Clade_D",
+      "parent": "ROOT",
+      "gen": 0,
+      "seq": "TCAGGCATGTCAAGTCCGAAGTCT",
+      "fitness": 26
+    }
+  ],
+  "gen1": [
+    {
+      "id": "Clade_A_g1_1",
+      "parent": "Clade_A",
+      "gen": 1,
+      "seq": "ATGCCAGGTGACGTCAACCATAGA",
+      "fitness": 58
+    },
+    {
+      "id": "Clade_A_g1_2",
+      "parent": "Clade_A",
+      "gen": 1,
+      "seq": "ATGCCAGTTGACGGGAACCTTGTA",
+      "fitness": 46
+    },
+    {
+      "id": "Clade_C_g1_1",
+      "parent": "Clade_C",
+      "gen": 1,
+      "seq": "GACGTGATAGTGCAGTTAGGCTTC",
+      "fitness": 42
+    },
+    {
+      "id": "Clade_C_g1_2",
+      "parent": "Clade_C",
+      "gen": 1,
+      "seq": "GACTTGAGACTGCACTTCGGCTAC",
+      "fitness": 42
+    }
+  ],
+  "gen2": [
+    {
+      "id": "Clade_A_g1_1_g2_2",
+      "parent": "Clade_A_g1_1",
+      "gen": 2,
+      "seq": "ATGCCACGCGACCTCAACGATAGA",
+      "fitness": 70
+    },
+    {
+      "id": "Clade_A_g1_1_g2_1",
+      "parent": "Clade_A_g1_1",
+      "gen": 2,
+      "seq": "ATGTCAGGTGACCTCATCCATAGA",
+      "fitness": 66
+    },
+    {
+      "id": "Clade_A_g1_2_g2_1",
+      "parent": "Clade_A_g1_2",
+      "gen": 2,
+      "seq": "ATGCCAGTTGATCGGATCCTTGGA",
+      "fitness": 62
+    },
+    {
+      "id": "Clade_A_g1_2_g2_2",
+      "parent": "Clade_A_g1_2",
+      "gen": 2,
+      "seq": "ATGCCAGTCGACCGGAACGTTGGA",
+      "fitness": 52
+    }
+  ]
+}

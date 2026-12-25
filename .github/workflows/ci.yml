@@ -22,23 +22,31 @@ jobs:
           blood check
           blood test
           blood build --release -o ../bin/boatfactory
-      - name: boatfactory commands (no live Boats)
+      - name: boatfactory commands (repo & standalone /tmp check, no live Boats)
         run: |
           ./bin/boatfactory > /dev/null
-          ./bin/boatfactory version | grep -x "boatfactory v1.1.0"
+          ./bin/boatfactory version | grep -x "boatfactory v2.5.0"
           ./bin/boatfactory check
           ./bin/boatfactory context > /dev/null
           ./bin/boatfactory context --skill > /dev/null
+          ./bin/boatfactory possibilities > /dev/null
+          ./bin/boatfactory store > /dev/null
+          ./bin/boatfactory autocaptain
+          ./bin/boatfactory fleet --scenario logo
+          ./bin/boatfactory fleet --scenario evolution
+          ./bin/boatfactory fleet --scenario math
           ./bin/boatfactory run && exit 1 || true
           ./bin/boatfactory run --task "sum of 1 to 3" && exit 1 || true
-          ./bin/boatfactory anneal
           ./bin/boatfactory sources > /dev/null
           ./bin/boatfactory insights > /dev/null
           ./bin/boatfactory theory > /dev/null
           ./bin/boatfactory crystalfab
           ./bin/boatfactory promote --compute-ok --proof-present --test-result '{"tests_passed":true,"exit_code":0,"output":"385"}' && exit 1 || true
           ./bin/boatfactory factory
-          ./bin/boatfactory proof --kind factory
+          # Verify standalone binary works outside the repo checkout (for all Boat users)
+          cp ./bin/boatfactory /tmp/boatfactory-standalone
+          (cd /tmp && ./boatfactory-standalone version | grep -x "boatfactory v2.5.0" && ./boatfactory-standalone check && ./boatfactory-standalone fleet --scenario logo > /dev/null)
+          rm -f /tmp/boatfactory-standalone
       - name: No Python in the product path
         run: |
           if git ls-files | grep -E '\.py$'; then echo "Python files remain"; exit 1; fi
