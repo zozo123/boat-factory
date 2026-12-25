@@ -1,3 +1,21 @@
+```text
+                    \   |   /
+                     .-'-.
+                 ---(  *  )---        good morning from the
+                     '-.-'            boat factory
+                    /   |   \
+            |
+            |\
+            | \
+            |  \
+            |   \
+     _______|____\___
+     \   boat factory  /
+      \_______________/
+   ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
+  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~
+```
+
 # Boat factory
 
 This private repository is a software factory for Yossi Eliaz.
@@ -23,7 +41,45 @@ The local demo is a scripted CrystalFab replay. It uses fixtures, not a live mod
 
 ## Demo
 
-Run these from the repository root. Only the stress run needs `BOAT_API_KEY`.
+The main demo is one command, the closed loop:
+
+```bash
+python -m factory final
+```
+
+It needs `BOAT_API_KEY`. It prints the ASCII logo above, then does this:
+
+```text
+   +------------------+      +------------------+      +------------------+
+   | inference Boat   |      | compute Boat     |      | promotion gate   |
+   | writes a small   | ---> | noEnv: runs the  | ---> | held until a     |
+   | Python program   |      | program, checks  |      | person says OK   |
+   +------------------+      | the answer       |      +------------------+
+                             +------------------+
+```
+
+1. A **Boat with inference** (a cloud Linux machine that may run a model) is asked to write a small Python program for a task with a known answer. It is asked to reply with only the program in a marked block.
+2. The program is taken out of the reply. It is never run on your machine.
+3. A separate **compute Boat**, created with `noEnv` (no model credentials), runs the program and compares its output with the known answer.
+4. The result goes through the **promotion gate**, the rule that decides whether a change may move forward. No person has approved this change, so human OK is false and even a correct result is held, not promoted.
+
+The good path runs twice, with two different tasks. One more case checks the program against a wrong expected answer and must be rejected. Every Boat the run creates is stopped at the end. The record is in [`proof/FINAL.md`](proof/FINAL.md).
+
+### Results from the closed loop
+
+The run started from commit `9f35fcb` with a clean working tree.
+
+| Case | Inference Boat | Model wrote | Compute Boat | Output | Expected | Gate |
+| --- | --- | --- | --- | --- | --- | --- |
+| Good path, repeat 1: sum of squares from 1 to 10 | `bx_5vrawc48` | `print(sum(i * i for i in range(1, 11)))` | `bx_wpgzxhhn` | 385 | 385 | held: missing human OK |
+| Good path, repeat 2: primes below 100 | `bx_zt3nvp4h` | `print(sum(all(n % d for d in range(2, n)) for n in range(2, 100)))` | `bx_2nh4wym8` | 25 | 25 | held: missing human OK |
+| Rejection: wrong expected answer | reused the program from repeat 1 | same | `bx_t64ps6d6` | 385 | 999 | rejected: failed compute check, missing human OK, failed test result |
+
+Both compute Boats on the good path, and the rejection Boat, had no model credentials. The run created 5 Boats and stopped all 5. Nothing was left unexecuted.
+
+### Earlier demos
+
+Run these from the repository root. The stress run and the closed loop need `BOAT_API_KEY`.
 
 | Command | What it shows |
 | --- | --- |

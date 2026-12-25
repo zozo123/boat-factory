@@ -1,0 +1,156 @@
+{
+  "started_at": "2026-12-25T00:58:11Z",
+  "written_at": "2026-12-25T00:58:50Z",
+  "factory_commit": "9f35fcbfa6f4972ca511330a27318b7786db056c",
+  "working_tree_clean": true,
+  "uncommitted_paths": [],
+  "engine_commit": "ce48e61502e5e88cb57483df5eacae41c02d31fb",
+  "human_ok": false,
+  "proof_present": true,
+  "cases": [
+    {
+      "label": "good path, repeat 1",
+      "kind": "good",
+      "task": "sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10)",
+      "expected": "385",
+      "inference": {
+        "prompt": "Write a small Python 3 program that prints only this value: the sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10). Use only the Python standard library. Do not read or write files. Reply with only the program inside one fenced block that starts with ```python and ends with ```. Do not add any other text.",
+        "executed": true,
+        "sandbox_id": "bx_5vrawc48",
+        "prompt_id": "c64ae992-469d-42d8-87e6-29ac15a35767",
+        "status": "finished",
+        "model": "gpt-6.3-astra",
+        "reply": "```python\nprint(sum(i * i for i in range(1, 11)))\n```",
+        "cleanup": "stopped",
+        "program": "print(sum(i * i for i in range(1, 11)))"
+      },
+      "compute": {
+        "expected": "385",
+        "executed": true,
+        "compute_ok": true,
+        "sandbox_id": "bx_wpgzxhhn",
+        "noEnv": true,
+        "cmd": "echo cHJpbnQoc3VtKGkgKiBpIGZvciBpIGluIHJhbmdlKDEsIDExKSkp | base64 -d > /tmp/model_program.py && python3 /tmp/model_program.py",
+        "exit_code": 0,
+        "stdout": "385",
+        "stderr": "",
+        "no_credentials": true,
+        "output_matches_expected": true,
+        "test_result": {
+          "tests_passed": true,
+          "exit_code": 0,
+          "output": "385"
+        },
+        "cleanup": "stopped"
+      },
+      "gate": {
+        "allowed": false,
+        "reasons": [
+          "missing human OK"
+        ],
+        "test_result": "pass"
+      },
+      "decision": "held",
+      "ok": true
+    },
+    {
+      "label": "good path, repeat 2",
+      "kind": "good",
+      "task": "number of prime numbers below 100",
+      "expected": "25",
+      "inference": {
+        "prompt": "Write a small Python 3 program that prints only this value: the number of prime numbers below 100. Use only the Python standard library. Do not read or write files. Reply with only the program inside one fenced block that starts with ```python and ends with ```. Do not add any other text.",
+        "executed": true,
+        "sandbox_id": "bx_zt3nvp4h",
+        "prompt_id": "d7379e37-9417-4b30-bbe8-ad2068c83400",
+        "status": "finished",
+        "model": "gpt-6.3-astra",
+        "reply": "```python\nprint(sum(all(n % d for d in range(2, n)) for n in range(2, 100)))\n```",
+        "cleanup": "stopped",
+        "program": "print(sum(all(n % d for d in range(2, n)) for n in range(2, 100)))"
+      },
+      "compute": {
+        "expected": "25",
+        "executed": true,
+        "compute_ok": true,
+        "sandbox_id": "bx_2nh4wym8",
+        "noEnv": true,
+        "cmd": "echo cHJpbnQoc3VtKGFsbChuICUgZCBmb3IgZCBpbiByYW5nZSgyLCBuKSkgZm9yIG4gaW4gcmFuZ2UoMiwgMTAwKSkp | base64 -d > /tmp/model_program.py && python3 /tmp/model_program.py",
+        "exit_code": 0,
+        "stdout": "25",
+        "stderr": "",
+        "no_credentials": true,
+        "output_matches_expected": true,
+        "test_result": {
+          "tests_passed": true,
+          "exit_code": 0,
+          "output": "25"
+        },
+        "cleanup": "stopped"
+      },
+      "gate": {
+        "allowed": false,
+        "reasons": [
+          "missing human OK"
+        ],
+        "test_result": "pass"
+      },
+      "decision": "held",
+      "ok": true
+    },
+    {
+      "label": "rejection case, wrong expected output",
+      "kind": "reject",
+      "task": "sum of the squares of the integers from 1 to 10 (1*1 + 2*2 + ... + 10*10)",
+      "expected": "999",
+      "program_source": "the program from good path, repeat 1",
+      "program": "print(sum(i * i for i in range(1, 11)))",
+      "compute": {
+        "expected": "999",
+        "executed": true,
+        "compute_ok": false,
+        "sandbox_id": "bx_t64ps6d6",
+        "noEnv": true,
+        "cmd": "echo cHJpbnQoc3VtKGkgKiBpIGZvciBpIGluIHJhbmdlKDEsIDExKSkp | base64 -d > /tmp/model_program.py && python3 /tmp/model_program.py",
+        "exit_code": 0,
+        "stdout": "385",
+        "stderr": "",
+        "no_credentials": true,
+        "output_matches_expected": false,
+        "test_result": {
+          "tests_passed": false,
+          "exit_code": 0,
+          "output": "385"
+        },
+        "cleanup": "stopped"
+      },
+      "gate": {
+        "allowed": false,
+        "reasons": [
+          "failed compute check",
+          "missing human OK",
+          "failed test result"
+        ],
+        "test_result": "fail"
+      },
+      "decision": "held",
+      "ok": true
+    }
+  ],
+  "sandboxes_created": [
+    "bx_5vrawc48",
+    "bx_wpgzxhhn",
+    "bx_zt3nvp4h",
+    "bx_2nh4wym8",
+    "bx_t64ps6d6"
+  ],
+  "sandboxes_stopped": [
+    "bx_5vrawc48",
+    "bx_wpgzxhhn",
+    "bx_zt3nvp4h",
+    "bx_2nh4wym8",
+    "bx_t64ps6d6"
+  ],
+  "sandboxes_not_stopped": [],
+  "not_executed": []
+}
