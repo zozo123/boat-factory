@@ -438,24 +438,52 @@ test "detach helper rejects malformed requests" {
     }
 }
 
+/// Temp directory for tests and scratch files: TMPDIR, TEMP, TMP, else the platform default.
+pub fn scratch_temp_dir() -> str needs { std.sys.Env } {
+    for name in ["TMPDIR", "TEMP", "TMP"] {
+        let v = env_var(name).trim().clone()
+        if v != "" { return v }
+    }
+    if std.os.target() is .Windows { ".".clone() } else { "/tmp".clone() }
+}
+
+/// Polls until the file contains needle, up to about 10 seconds.
+pub fn wait_for_text(path: str, needle: str) -> str needs { std.sys.Fs, std.sys.Clock } {
+    let tries: i64 = 0
+    let text = read_or(path, "")
+    while !text.contains(needle) && tries < 40 {
+        std.sys.Clock.sleep(std.time.millis(250))
+        text = read_or(path, "")
+        tries += 1
+    }
+    text
+}
+
 test "detach helper starts a background child and redirects its log" {
     provide { std.sys.Host } {
-        if !(std.os.target() is .Windows) {
-            let dir = "/tmp/bf-detach-test-${std.sys.Process.pid()}"
-            ensure_dir(dir)
-            let log_p = std.path.join(dir, "child.log")
-            try { std.sys.write_text(log_p, "before\n")? } catch { std.sys.IoError { .. } => () }
-            assert cmd_detach_launch(["append", log_p.clone(), "--", "/bin/sh", "-c", "echo detached-line"]) == 0
-            sleep_s(1)
-            let text = read_or(log_p, "")
-            assert text.contains("before")
-            assert text.contains("detached-line")
-            assert cmd_detach_launch(["truncate", log_p.clone(), "--", "/bin/sh", "-c", "echo truncated-line"]) == 0
-            sleep_s(1)
-            let text2 = read_or(log_p, "")
-            assert !text2.contains("before")
-            assert text2.contains("truncated-line")
-            assert cmd_detach_launch(["append", log_p.clone(), "--", "/nonexistent-bf-binary"]) == 1
+        let dir = std.path.join(scratch_temp_dir(), "bf-detach-test-${std.sys.Process.pid()}")
+        ensure_dir(dir)
+        let log_p = std.path.join(dir, "child.log")
+        let win = std.os.target() is .Windows
+        try { std.sys.write_text(log_p, "before\n")? } catch { std.sys.IoError { .. } => () }
+        let a = if win {
+            cmd_detach_launch(["append", log_p.clone(), "--", "cmd.exe", "/C", "echo detached-line"])
+        } else {
+            cmd_detach_launch(["append", log_p.clone(), "--", "/bin/sh", "-c", "echo detached-line"])
         }
+        assert a == 0
+        let text = wait_for_text(log_p, "detached-line")
+        assert text.contains("before")
+        assert text.contains("detached-line")
+        let b = if win {
+            cmd_detach_launch(["truncate", log_p.clone(), "--", "cmd.exe", "/C", "echo truncated-line"])
+        } else {
+            cmd_detach_launch(["truncate", log_p.clone(), "--", "/bin/sh", "-c", "echo truncated-line"])
+        }
+        assert b == 0
+        let text2 = wait_for_text(log_p, "truncated-line")
+        assert !text2.contains("before")
+        assert text2.contains("truncated-line")
+        assert cmd_detach_launch(["append", log_p.clone(), "--", "bf-nonexistent-binary-xyz"]) == 1
     }
 }

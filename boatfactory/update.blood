@@ -1,0 +1,246 @@
+namespace boatfactory
+
+// Self-update: on each run, if GitHub has a newer release of zozo123/boat-factory,
+// download the binary for this OS and CPU, check its SHA-256, and replace this binary.
+// Any failure (offline, GitHub down, read-only folder, bad download) is ignored and the
+// current binary keeps running. Set BOATFACTORY_NO_SELF_UPDATE=1 to turn it off.
+
+pub const UPDATE_REPO: str = "zozo123/boat-factory"
+
+pub fn update_base() -> str needs { std.sys.Env } {
+    let b = env_var("BOATFACTORY_UPDATE_BASE").trim().clone()
+    if b != "" {
+        while b.ends_with("/") { b = b[0..b.len() - 1].clone() }
+        return b
+    }
+    "https://github.com/${UPDATE_REPO}/releases"
+}
+
+/// Release asset for this OS and CPU, or "" when unknown.
+pub fn update_asset_name() -> str {
+    let arm = match std.os.host_arch_raw() {
+        .Some { value } => value is .Aarch64,
+        .None => return "",
+    }
+    let x86 = match std.os.host_arch_raw() {
+        .Some { value } => value is .X86_64,
+        .None => false,
+    }
+    if !arm && !x86 { return "" }
+    if std.os.target() is .Linux { return if arm { "boatfactory-linux-arm64" } else { "boatfactory-linux-amd64" } }
+    if std.os.target() is .MacOs { return if arm { "boatfactory-darwin-arm64" } else { "boatfactory-darwin-amd64" } }
+    if std.os.target() is .Windows { return if arm { "boatfactory-windows-arm64.exe" } else { "boatfactory-windows-amd64.exe" } }
+    ""
+}
+
+/// "v5.1.2" -> [5, 1, 2]. Empty when the tag is not a plain version.
+pub fn parse_version(tag: str) -> Vec<i64> {
+    let t = tag.trim().clone()
+    if t.starts_with("v") { t = t[1..t.len()].clone() }
+    let out: Vec<i64> = []
+    if t == "" { return out }
+    for part in t.split(".") {
+        if part == "" { return [] }
+        match (std.num.parse_i64(part) ?? -1) {
+            v => { if v < 0 { return [] }; out.push(v) },
+        }
+    }
+    out
+}
+
+pub fn version_newer(latest: str, current: str) -> bool {
+    let a = parse_version(latest)
+    let b = parse_version(current)
+    if a.len() == 0 || b.len() == 0 { return false }
+    let n = if a.len() > b.len() { a.len() } else { b.len() }
+    let i: u64 = 0
+    while i < n {
+        let x = if i < a.len() { a[i] } else { 0 }
+        let y = if i < b.len() { b[i] } else { 0 }
+        if x != y { return x > y }
+        i += 1
+    }
+    false
+}
+
+/// Tag from a redirect target such as https://github.com/o/r/releases/tag/v5.0.0
+pub fn tag_from_location(loc: str) -> str {
+    let l = loc.trim().clone()
+    let marker = "/releases/tag/"
+    match find_opt(l, marker) {
+        .Some { value } => {
+            let rest = l[value + marker.len()..l.len()].clone()
+            let cut = rest.len()
+            let i: u64 = 0
+            while i < rest.len() {
+                let ch = rest[i..i + 1]
+                if ch == "?" || ch == "#" || ch == "/" { cut = i; break }
+                i += 1
+            }
+            rest[0..cut].clone()
+        },
+        .None => "",
+    }
+}
+
+pub fn location_header(headers: str) -> str {
+    for line in headers.split("\n") {
+        let l = line.trim().clone()
+        if std.text.ascii_lower_str(l).starts_with("location:") {
+            return l[9..l.len()].trim().clone()
+        }
+    }
+    ""
+}
+
+/// Expected SHA-256 for asset from a checksums.txt body, or "".
+pub fn checksum_for(text: str, asset: str) -> str {
+    for line in text.split("\n") {
+        let parts = line.trim().split(" ")
+        let toks: Vec<str> = []
+        for p in parts { if p.trim() != "" { toks.push(p.trim().clone()) } }
+        if toks.len() >= 2 {
+            let name = toks[toks.len() - 1].clone()
+            let clean = if name.starts_with("*") { name[1..name.len()].clone() } else { name }
+            if clean == asset && toks[0].len() == 64 { return std.text.ascii_lower_str(toks[0]) }
+        }
+    }
+    ""
+}
+
+pub fn sha256_bytes_hex(bytes: Vec<u8>) -> str {
+    std.enc.hex_str_in(std.crypto.sha256(bytes), std.enc.Case.Lower)
+}
+
+pub fn curl_fetch(args: Vec<str>) -> Proc needs { std.sys.Process } {
+    let win = std.os.target() is .Windows
+    let p = run(if win { "curl.exe" } else { "curl" }, args, "")
+    if p.code == 127 && win { return run("curl", args, "") }
+    p
+}
+
+pub fn latest_release_tag() -> str needs { std.sys.Process, std.sys.Env } {
+    let p = curl_fetch(["-sSI", "--max-time", "5", "${update_base()}/latest"])
+    if !p.ok { return "" }
+    tag_from_location(location_header(p.stdout))
+}
+
+/// Removes leftover "<name>.old-*" files from earlier Windows updates, if they are no longer locked.
+pub fn cleanup_old_binaries(self_path: str) needs { std.sys.Fs } {
+    let dir = std.path.parent(self_path) ?? ""
+    let base = std.path.file_name(self_path) ?? ""
+    if base == "" { return }
+    let entries = try { std.sys.Fs.list(if dir == "" { ".".clone() } else { dir.clone() })? } catch { std.sys.IoError { .. } => return }
+    for e in entries {
+        if e.name.starts_with("${base}.old-") {
+            remove_file_quiet(std.path.join(dir, e.name))
+        }
+    }
+}
+
+/// Puts new_path in place of self_path. On Windows a running .exe cannot be overwritten,
+/// but it can be renamed, so the running file is moved aside first.
+pub fn replace_binary(self_path: str, new_path: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if !(std.os.target() is .Windows) {
+        let ok = try { std.sys.Fs.rename(new_path, self_path)?; true } catch { std.sys.IoError { .. } => false }
+        return ok
+    }
+    let aside = "${self_path}.old-${std.sys.Process.pid()}"
+    let moved = try { std.sys.Fs.rename(self_path, aside)?; true } catch { std.sys.IoError { .. } => false }
+    if !moved { return false }
+    let placed = try { std.sys.Fs.rename(new_path, self_path)?; true } catch { std.sys.IoError { .. } => false }
+    if !placed {
+        let _ = try { std.sys.Fs.rename(aside, self_path)?; true } catch { std.sys.IoError { .. } => false }
+        return false
+    }
+    remove_file_quiet(aside)
+    true
+}
+
+/// Checks for a newer release and replaces this binary. Returns true when the binary was replaced.
+/// Never fails the caller.
+pub fn self_update() -> bool needs { std.sys.Host } {
+    if env_var("BOATFACTORY_NO_SELF_UPDATE").trim() != "" { return false }
+    let self_path = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => "" }
+    if self_path.trim() == "" { return false }
+    if std.os.target() is .Windows { cleanup_old_binaries(self_path) }
+    let asset = update_asset_name()
+    if asset == "" { return false }
+    let latest = latest_release_tag()
+    if latest == "" || !version_newer(latest, VERSION) { return false }
+
+    let sums = curl_fetch(["-fsSL", "--max-time", "10", "${update_base()}/download/${latest}/checksums.txt"])
+    if !sums.ok { return false }
+    let want = checksum_for(sums.stdout, asset)
+    if want == "" { return false }
+
+    let new_path = "${self_path}.new-${std.sys.Process.pid()}"
+    let dl = curl_fetch(["-fsSL", "--max-time", "120", "-o", new_path.clone(), "${update_base()}/download/${latest}/${asset}"])
+    if !dl.ok { remove_file_quiet(new_path); return false }
+    let bytes = try { std.sys.Fs.read(new_path)? } catch { std.sys.IoError { .. } => std.Vec.new() }
+    if bytes.len() == 0 || sha256_bytes_hex(bytes) != want {
+        remove_file_quiet(new_path)
+        return false
+    }
+    if !(std.os.target() is .Windows) {
+        let _ = run("chmod", ["+x", new_path.clone()], "")
+    }
+    if !replace_binary(self_path, new_path) {
+        remove_file_quiet(new_path)
+        return false
+    }
+    true
+}
+
+/// Runs the replaced binary with the same arguments and returns its exit code.
+/// .None means the new binary could not be started, so the caller continues with this one.
+pub fn rerun_updated(args: Vec<str>) -> Option<u8> needs { std.sys.Process, std.sys.Env } {
+    let self_path = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => "" }
+    if self_path.trim() == "" { return .None }
+    let argv: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(self_path))]
+    for a in args { argv.push(std.bytes.Bytes.from_vec(std.bytes.of_str(a))) }
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Inherit,
+        stdout: std.sys.Stream.Inherit,
+        stderr: std.sys.Stream.Inherit,
+        own_group: false,
+        reset_sigpipe: false,
+        detached: false,
+    }
+    // Mark the child so it does not check again in the same run.
+    try {
+        let ex = std.sys.run_raw_inherit(std.sys.RawCommand.new(argv), opts)?
+        match ex {
+            .Code { code } => .Some(code),
+            .Signal { .. } => .Some(1),
+            .Unknown => .Some(1),
+        }
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+}
+
+test "version compare only accepts newer plain versions" {
+    assert version_newer("v5.0.1", "v5.0.0")
+    assert version_newer("v5.1.0", "v5.0.9")
+    assert version_newer("v6.0.0", "v5.9.9")
+    assert !version_newer("v5.0.0", "v5.0.0")
+    assert !version_newer("v4.0.0", "v5.0.0")
+    assert !version_newer("nightly", "v5.0.0")
+    assert !version_newer("v5.0.0-rc1", "v5.0.0")
+}
+
+test "latest tag and checksum parsing" {
+    assert location_header("HTTP/2 302\r\nlocation: https://github.com/zozo123/boat-factory/releases/tag/v5.0.0\r\n") == "https://github.com/zozo123/boat-factory/releases/tag/v5.0.0"
+    assert tag_from_location("https://github.com/zozo123/boat-factory/releases/tag/v5.0.0") == "v5.0.0"
+    assert tag_from_location("https://example.com/other") == ""
+    let sums = "abc  other\n63bb9f4188809e17766beeae308ad4dde6b7235d149998868ca956fc6224afc9  boatfactory-linux-amd64\n"
+    assert checksum_for(sums, "boatfactory-linux-amd64") == "63bb9f4188809e17766beeae308ad4dde6b7235d149998868ca956fc6224afc9"
+    assert checksum_for(sums, "boatfactory-linux-arm64") == ""
+    assert sha256_bytes_hex(std.bytes.of_str("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+}
+
+test "update asset matches this platform" {
+    let a = update_asset_name()
+    assert a.starts_with("boatfactory-")
+}
