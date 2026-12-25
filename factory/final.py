@@ -32,6 +32,7 @@ from factory.boat_modes import (
     wait_ready,
 )
 from factory.engine import load_engine
+from factory.banner import banner
 from factory.paths import ROOT
 from factory.promotion import decide_promotion
 from factory.proof import git_state, now
@@ -256,6 +257,7 @@ def run_final() -> int:
         "not_executed": f.not_executed,
     }
     write_final(record)
+    print(banner())
     print(FINAL_MD.read_text())
     ok = bool(f.cases) and all(c["ok"] for c in f.cases) and not leftover and not f.not_executed
     return 0 if ok else 1
