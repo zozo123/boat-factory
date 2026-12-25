@@ -188,6 +188,90 @@ func (c *BoatClient) WaitPrompt(id, promptID string, timeout time.Duration) (map
 	return last, fmt.Errorf("prompt %s did not finish in time", promptID)
 }
 
+// Events returns the sandbox's agent chat events (prompts and responses).
+// This is the same record that `boat events <id>` streams from the Boat CLI.
+func (c *BoatClient) Events(id string) ([]map[string]any, error) {
+	out := make([]map[string]any, 0)
+	cursor := ""
+	for page := 0; page < 20; page++ {
+		path := "/sandboxes/" + id + "/events"
+		if cursor != "" {
+			path += "?cursor=" + cursor
+		}
+		p, err := c.doJSON("GET", path, nil)
+		if err != nil {
+			return nil, err
+		}
+		if evs, ok := p["events"].([]any); ok {
+			for _, e := range evs {
+				if m, ok := e.(map[string]any); ok {
+					out = append(out, m)
+				}
+			}
+		}
+		info, _ := p["pageInfo"].(map[string]any)
+		more, _ := info["hasMore"].(bool)
+		next, _ := info["nextCursor"].(string)
+		if !more || next == "" {
+			break
+		}
+		cursor = next
+	}
+	return out, nil
+}
+
+func eventText(v any) string {
+	switch t := v.(type) {
+	case string:
+		return t
+	case []any:
+		parts := make([]string, 0, len(t))
+		for _, item := range t {
+			if m, ok := item.(map[string]any); ok {
+				if s, ok := m["text"].(string); ok && s != "" {
+					parts = append(parts, s)
+				}
+			} else if s, ok := item.(string); ok {
+				parts = append(parts, s)
+			}
+		}
+		return strings.Join(parts, " ")
+	}
+	return ""
+}
+
+// LatestReply returns the text of the newest agent response event that was not reverted.
+func (c *BoatClient) LatestReply(id string) (string, error) {
+	evs, err := c.Events(id)
+	if err != nil {
+		return "", err
+	}
+	best := ""
+	var bestTS float64 = -1
+	for i, e := range evs {
+		if t, _ := e["type"].(string); t != "response" {
+			continue
+		}
+		data, _ := e["data"].(map[string]any)
+		if rev, _ := data["is_reverted"].(bool); rev {
+			continue
+		}
+		text := strings.TrimSpace(eventText(data["content"]))
+		if text == "" {
+			continue
+		}
+		ts, ok := e["timestamp"].(float64)
+		if !ok {
+			ts = float64(i)
+		}
+		if ts >= bestTS {
+			bestTS = ts
+			best = text
+		}
+	}
+	return best, nil
+}
+
 func (c *BoatClient) Stop(id string) error {
 	_, err := c.doJSON("POST", "/sandboxes/"+id+"/stop", nil)
 	return err

@@ -1,243 +1,189 @@
 <p align="center">
-  <img src="assets/logo.jpg" alt="Warm sailboat logo for the Boat factory" width="280">
+  <img src="assets/logo.jpg" alt="Warm sailboat logo for the Boat factory" width="200">
+</p>
+
+<h1 align="center">Boat factory</h1>
+
+<p align="center"><b>Boat factory is your low-maintenance, affordable BFF</b></p>
+
+<p align="center">
+  <a href="https://github.com/zozo123/boat-factory/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/zozo123/boat-factory/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/zozo123/boat-factory/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/zozo123/boat-factory?color=d6a45c"></a>
+  <img alt="Go 1.22+, no Python" src="https://img.shields.io/badge/Go-1.22%2B%20%C2%B7%20no%20Python-6fb3ad">
+  <img alt="Engine: CrystalFab, pinned" src="https://img.shields.io/badge/engine-CrystalFab%20ce48e61-c98a4b">
 </p>
 
 <p align="center">
   <img src="assets/banner.jpg" alt="A warm sunrise boat workshop, with one boat on the dock and another checking it" width="900">
 </p>
 
-```text
-                    \   |   /
-                     .-'-.
-                 ---(  *  )---        good morning from the
-                     '-.-'            boat factory
-                    /   |   \
-            |
-            |\
-            | \
-            |  \
-            |   \
-     _______|____\___
-     \   boat factory  /
-      \_______________/
-   ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
-  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~
-```
+<p align="center">
+  <a href="#blood-command-center">Blood command center</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#commands">Commands</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#recorded-runs">Recorded runs</a> ·
+  <a href="#engine-and-sources">Engine and sources</a> ·
+  <a href="#proof-files">Proof files</a>
+</p>
 
-# Boat factory
+One Boat writes a small program. Separate compute Boats check it. A person decides whether the result moves forward.
 
-Boat factory is your low-maintenance, affordable BFF
+A **Boat** is a cloud Linux machine from [boat.dev](https://boat.dev). A **software factory** is a fixed path from a task to a reviewed change: agents may write and test, and a person still decides.
 
-This repository is a software factory for Yossi Eliaz.
-It takes in 20 public GitHub repositories from [this X post](https://x.com/0xMovez/status/2136121766472827077) and runs work through [CrystalFab](https://github.com/zozo123/crystalfab), Yossi's evidence-gated factory.
+The whole factory is one command, `blood`. It is a single Go program. It needs no Python on your machine.
 
-A **software factory** here means a fixed path from a work order to a reviewed change: agents may propose and test, and a person still decides whether to merge.
+## Blood command center
 
-**CrystalFab** turns a GitHub issue into a reviewed pull request. Agents work in sandboxes. A human approves the plan, inspects the tests, and decides whether to merge. This repository pins CrystalFab at commit `ce48e61502e5e88cb57483df5eacae41c02d31fb` and uses that lifecycle as the default engine. It does not add a second scheduler.
+<p align="center">
+  <img src="assets/blood-center.png" alt="The Blood command center: ASCII boat art, the tagline, the two Boat kinds, the pinned CrystalFab engine, the five stages, and the list of commands" width="760">
+</p>
 
-A **Boat** is a cloud Linux virtual machine from [boat.dev](https://boat.dev). CrystalFab already has a Boat adapter (`src/swfactory/boat.py` on the pinned commit). That adapter creates a credential-free VM: compute and tests, no model login inside the VM.
+Run `blood` with no arguments to open this screen.
 
-## How the pieces fit
+## Install
 
-1. **Rules.** Every agent reads setup, test, and pull-request rules first. The 20 source repos are pinned in `sources.lock.json` with commit and license.
-2. **Split.** CrystalFab turns one issue into intent, spec, and plan, then one workspace for the build.
-3. **Build and isolated test.** CrystalFab runs the build. Tests run in a sandbox. Two Boat modes exist:
-   - **Boat-only:** compute with no model inference. This is CrystalFab's Boat adapter (`--sandbox boat`).
-   - **Boat with inference:** a separate Boat that can run a model through Boat's prompt API. CrystalFab's pinned adapter still refuses to put a Claude login inside a Boat cell, so inference stays on its own VM. The compute Boat still checks the result.
-4. **Review.** CrystalFab reviews the diff against the plan and tests.
-5. **Ship gate.** CrystalFab writes a pull request and evidence. GitHub is where the work lands. Yossi remains the person who promotes or merges.
-
-The local demo is a scripted CrystalFab replay. It uses fixtures, not a live model. Demo approvals are replay approvals, not Yossi's.
-
-The short theory is in [THEORY.md](THEORY.md): what we offer, the simplest unit, and how it scales to many grids.
-
-## Standalone CLI (`blood`)
-
-`blood` is one standalone Go binary (also built as `boat-factory`) that packs the Boat factory command center, warm ASCII art, theory, OpenAI repo insights ([INSIGHTS.md](INSIGHTS.md)), CrystalFab pin, pre-run rules/security check, genomics/Liquid/protein-folding/annealing search demo, promotion gate, grid planner, and live Boat runner behind one command line.
-
-Build it from the repository root (requires Go 1.22+):
+**Download a release.** Pick your system: `linux-amd64`, `linux-arm64`, `darwin-amd64`, or `darwin-arm64`.
 
 ```bash
+curl -fsSL -o blood https://github.com/zozo123/boat-factory/releases/latest/download/blood-linux-amd64
+chmod +x blood
+./blood
+```
+
+Each release also has `checksums.txt`, so you can check the download with `sha256sum -c checksums.txt --ignore-missing`.
+
+**Or build from source.** You need Go 1.22 or newer.
+
+```bash
+git clone https://github.com/zozo123/boat-factory.git
+cd boat-factory
 CGO_ENABLED=0 go build -o bin/blood ./cmd/blood
 ./bin/blood
 ```
 
-Running `blood` with no arguments (or `blood center`) opens the Blood Command Center: ASCII Boat art, tagline, both Boat node kinds, pinned CrystalFab engine, the 5 OpenAI-derived stages, the search demo, and all commands.
+Live Boat runs need a Boat API key in `BOAT_API_KEY`. `blood` talks to the Boat API directly, the same API the Boat CLI uses, and reads model replies from the Boat events API (what `boat events` shows). Everything else runs without a key.
 
-### Commands
+## Commands
 
-Built into the binary (pure Go, no Python needed):
+| Command | What it does | Needs a key |
+| --- | --- | :---: |
+| `blood` / `blood center` | Open the command center. | |
+| `blood demo` | Short tour: the pre-run check, the pinned engine, the search demo, and the promotion gate. | |
+| `blood check` | Check the CrystalFab pin, the 20 pinned sources, and scan for leaked keys. | |
+| `blood anneal` | Search demo. `--live` runs the checks on one compute-only Boat. | only with `--live` |
+| `blood final` | Closed loop on live Boats: write, check, gate. | yes |
+| `blood grid` | 2 by 3 grid of Boat ensembles on live Boats. | yes |
+| `blood stress` | Compute checks and gate rejection cases. `--live` uses compute-only Boats. | only with `--live` |
+| `blood run` | Run one live Boat: `--mode compute` or `--mode inference --model codex\|opus`. | yes |
+| `blood promote` | Run the promotion gate. Exit 0 means allowed, 1 means held or rejected. | |
+| `blood plan` | Plan a grid layout, for example `blood plan --grids 10000`. Starts no Boats. | |
+| `blood models` | Show the writer models. `--live` checks Boat's model list. | |
+| `blood crystalfab` | Show the pinned CrystalFab engine. `blood crystalfab install` clones that commit. | |
+| `blood sources` | List the 20 pinned repos (`--stage`, `--json`). | |
+| `blood insights` | Print the takeaways from the 10 pinned OpenAI repos. | |
+| `blood theory` | Print the short theory. | |
+| `blood proof` | Print a recorded run: `--kind demo\|final\|grid\|stress\|anneal`. | |
+| `blood version` | Print the version. | |
 
-| Command | What it does |
-| --- | --- |
-| `blood` / `blood center` | Print the Blood Command Center (ASCII art, tagline, nodes, CrystalFab, stages, commands). |
-| `blood anneal` | Run the genomics + Liquid + protein-folding + annealing search demo. Checks candidates locally by default, or on a live `noEnv=true` Boat compute VM with `--live`. Always holds passing winners until human OK. |
-| `blood check` | Run the pre-run OpenAI-derived rules and security review check (pinned engine, 20 pinned sources, secret/term scan). |
-| `blood insights` | Print the embedded [INSIGHTS.md](INSIGHTS.md) with one-line takeaways from all 10 pinned OpenAI repos. |
-| `blood theory` | Print the embedded [THEORY.md](THEORY.md) (simplest unit, search model, ensembles, grids, 10k scale plan). |
-| `blood sources` | List the 20 pinned repos from the embedded `sources.lock.json` (`--stage`, `--json`). |
-| `blood crystalfab` | Show the pinned CrystalFab repo (`zozo123/crystalfab` @ `ce48e61502e5`, Apache-2.0). Run `blood crystalfab install` to clone that exact commit into `.cache/crystalfab`. |
-| `blood models` | Show default inference models: latest Codex (`codex` / `gpt-6.3-astra`) and Opus 5.6 (`claude-code` / `opus-5-6`). Pass `--live` to check Boat's live catalog. |
-| `blood plan` | Plan an ensemble grid layout without starting live Boats (for example `blood plan --grids 10000`). |
-| `blood promote` | Run the promotion gate (`--compute-ok`, `--proof-present`, `--human-ok`, `--test-result`, `--test-result-file`). Exits 0 if allowed, 1 if held/rejected. |
-| `blood proof` | Print recorded proof (`--kind demo|final|grid|stress|anneal`, falls back to embedded demo proof). |
-| `blood run` | Run one live Boat node (`--mode compute` for `noEnv=true` compute-only, or `--mode inference --model codex|opus` for compute+inference; needs `BOAT_API_KEY`). Always stops the Boat it creates. |
+`final`, `grid`, `stress`, and `anneal` write their record to `proof/` only when you pass `--write-proof`.
 
-Optional Python-wrapped legacy replays (requires `python3` and this repository's `factory/` package):
-
-`blood demo`, `blood final`, `blood grid`, `blood stress`.
-
-CrystalFab is packed as a pinned reference (`engine.lock.json` embedded in the binary) plus `blood crystalfab install` rather than vendoring the full upstream tree.
-
-## Demo
-
-The main demo is one command, the closed loop:
-
-```bash
-python -m factory final
-```
-
-It needs `BOAT_API_KEY`. It prints the ASCII logo above, then does this:
+## How it works
 
 <p align="center">
   <img src="assets/loop.png" alt="Closed loop: an inference Boat writes a program, a compute Boat checks it, and the promotion gate holds it until a person says OK" width="900">
 </p>
 
+1. A **compute+inference Boat** may run a model, so it can write a program. The writer models are Codex `gpt-6.3-astra` and Opus 5.6 `opus-5-6`.
+2. The program is taken out of the reply. It is never run on your machine.
+3. A **compute-only Boat** is created with `noEnv` true, which means it gets no model credentials. It runs the program and compares the output with the known answer.
+4. The **promotion gate** decides whether a result may move forward. It needs a passed compute check, a proof, a real passing test result, and a human OK. A correct result is held until a person says OK. A wrong result is rejected.
 
-```text
-   +------------------+      +------------------+      +------------------+
-   | inference Boat   |      | compute Boat     |      | promotion gate   |
-   | writes a small   | ---> | noEnv: runs the  | ---> | held until a     |
-   | Python program   |      | program, checks  |      | person says OK   |
-   +------------------+      | the answer       |      +------------------+
-                             +------------------+
+```bash
+blood final              # writer: Codex gpt-6.3-astra
+blood final --model opus # writer: Opus 5.6
 ```
 
-1. A **Boat with inference** (a cloud Linux machine that may run a model) is asked to write a small Python program for a task with a known answer. It is asked to reply with only the program in a marked block.
-2. The program is taken out of the reply. It is never run on your machine.
-3. A separate **compute Boat**, created with `noEnv` (no model credentials), runs the program and compares its output with the known answer.
-4. The result goes through the **promotion gate**, the rule that decides whether a change may move forward. No person has approved this change, so human OK is false and even a correct result is held, not promoted.
+## Recorded runs
 
-The good path runs twice, with two different tasks. One more case checks the program against a wrong expected answer and must be rejected. Every Boat the run creates is stopped at the end. The record is in [`proof/FINAL.md`](proof/FINAL.md).
+These tables are from runs that happened. Nothing here is estimated.
 
-### Results from the closed loop
+### Closed loop
 
-The run started from commit `9f35fcb` with a clean working tree.
+Record: [`proof/FINAL.md`](proof/FINAL.md)
 
-| Case | Inference Boat | Model wrote | Compute Boat | Output | Expected | Gate |
-| --- | --- | --- | --- | --- | --- | --- |
-| Good path, repeat 1: sum of squares from 1 to 10 | `bx_5vrawc48` | `print(sum(i * i for i in range(1, 11)))` | `bx_wpgzxhhn` | 385 | 385 | held: missing human OK |
-| Good path, repeat 2: primes below 100 | `bx_zt3nvp4h` | `print(sum(all(n % d for d in range(2, n)) for n in range(2, 100)))` | `bx_2nh4wym8` | 25 | 25 | held: missing human OK |
-| Rejection: wrong expected answer | reused the program from repeat 1 | same | `bx_t64ps6d6` | 385 | 999 | rejected: failed compute check, missing human OK, failed test result |
+| Case | Output | Expected | Gate |
+| --- | --- | --- | --- |
+| Good path, repeat 1: sum of squares from 1 to 10 | 385 | 385 | held: missing human OK |
+| Good path, repeat 2: primes below 100 | 25 | 25 | held: missing human OK |
+| Rejection: wrong expected answer | 385 | 999 | rejected: failed compute check |
 
-Both compute Boats on the good path, and the rejection Boat, had no model credentials. The run created 5 Boats and stopped all 5. Nothing was left unexecuted.
+The run created 5 Boats and stopped all 5.
 
 ### Grid of Boat ensembles
 
 <p align="center">
-  <img src="assets/grid.png" alt="Grid of Boat ensembles: 2 rows by 3 columns. Column 1 is compute plus inference and writes the program. Columns 2 and 3 are compute and check it. B3 checks a wrong answer and is not allowed." width="900">
+  <img src="assets/grid.png" alt="Grid of Boat ensembles: 2 rows by 3 columns. Column 1 writes the program. Columns 2 and 3 check it. B3 checks a wrong answer and is not allowed." width="900">
 </p>
 
-An **ensemble** is a small group of Boats working on one task. A **grid** is several ensembles laid out in rows and columns.
+An **ensemble** is a small group of Boats on one task. A **grid** is several ensembles in rows and columns. Record: [`proof/GRID.md`](proof/GRID.md)
 
-```bash
-python -m factory grid
-```
+| Node | Kind | Output | Expected | Gate |
+| --- | --- | --- | --- | --- |
+| A1 | compute + inference | wrote the program | writes the program | wrote the program |
+| A2 | compute | 385 | 385 | held: missing human OK |
+| A3 | compute | 385 | 385 | held: missing human OK |
+| B1 | compute + inference | wrote the program | writes the program | wrote the program |
+| B2 | compute | 25 | 25 | held: missing human OK |
+| B3 | compute | 25 | 999, wrong on purpose | rejected: failed compute check |
 
-The grid is 2 rows by 3 columns, 6 nodes. Each row is one ensemble.
+The run created 6 Boats and stopped all 6.
 
-- **Compute + inference node** (column 1): a Boat created with `noEnv` false. It asks a model to write a small Python program, and it can also run commands.
-- **Compute node** (columns 2 and 3): a credential-free Boat created with `noEnv` true. It runs the program and checks the output. No model.
+### Search demo
 
-The program is never run on your machine. Each compute result goes through the promotion gate. No person has approved these results, so a correct result is held for missing human OK.
+`blood anneal` tries several candidate answers in rounds, keeps the ones whose output is exactly right, and narrows to the simplest one. Record: [`proof/ANNEAL.md`](proof/ANNEAL.md)
 
-The run started from commit `7bf0f2f` with a clean working tree. Full record: [`proof/GRID.md`](proof/GRID.md).
+| Candidate | Output | Kept |
+| --- | --- | :---: |
+| `formula_exact` | 385 | yes |
+| `loop_exact` | 385 | yes |
+| `off_by_one` | 285 | no |
+| `linear_sum_bug` | 55 | no |
 
-| Node | Kind | Sandbox | Output | Expected | Gate |
-| --- | --- | --- | --- | --- | --- |
-| A1, ensemble A | compute + inference | `bx_3bp5fr9c` | wrote `print(sum(i * i for i in range(1, 11)))` | writes the program | wrote the program |
-| A2, ensemble A | compute | `bx_4cr9sb2g` | 385 | 385 | held: missing human OK |
-| A3, ensemble A | compute | `bx_nemnubru` | 385 | 385 | held: missing human OK |
-| B1, ensemble B | compute + inference | `bx_72e2jhp5` | wrote a program that counts primes below 100 | writes the program | wrote the program |
-| B2, ensemble B | compute | `bx_37xfyvxd` | 25 | 25 | held: missing human OK |
-| B3, ensemble B | compute | `bx_p9g8dqjc` | 25 | 999, wrong on purpose | rejected: failed compute check, missing human OK, failed test result |
+The winner `formula_exact` was held: missing human OK. The live run used one compute-only Boat and stopped it.
 
-All four compute nodes had no model credentials. The run created 6 Boats and stopped all 6. Nothing was left unexecuted.
+### Stress run
 
-### Earlier demos
+The earlier stress run repeated each mode, ran 5 compute Boats, and fed bad evidence to the gate. Every bad case was rejected. Record: [`proof/STRESS.md`](proof/STRESS.md)
 
-Run these from the repository root. The stress run and the closed loop need `BOAT_API_KEY`.
+## Engine and sources
 
-| Command | What it shows |
-| --- | --- |
-| `python -m unittest discover -s tests -v` | Unit and property checks. The property checks send generated inputs through the factory's own promotion gate and Boat mode code. |
-| `python -m factory promote --compute-ok --proof-present --human-ok --test-result '{"tests_passed": true, "exit_code": 0, "output": "ok"}'` | The promotion gate allows a change only when the compute check passed, a proof is present, a human said OK, and the test result is a real pass. Exit code 0 means allowed, 1 means rejected. |
-| `python -m factory promote --compute-ok --human-ok --test-result '{"tests_passed": true, "exit_code": 0, "output": "ok"}'` | Same, but with no proof. It is rejected with exit code 1. |
-| `python -m factory stress` | Repeats each mode, runs several compute Boats, and checks the rejection cases. Writes `proof/STRESS.md`. |
-| `python -m factory proof` | Prints `proof/PROOF.md`, the record of the last `demo` run. |
+**CrystalFab** is the default engine. It turns a GitHub issue into a reviewed pull request, and a person decides whether to merge. It is pinned at commit `ce48e61502e5e88cb57483df5eacae41c02d31fb` in [`engine.lock.json`](engine.lock.json). The pin is built into `blood`. The CrystalFab code is not copied into this repo, and `blood` does not add a second scheduler.
 
-A **promotion gate** is the rule that decides whether a change may move forward. A **property check** generates many inputs and checks that a rule holds for all of them, instead of testing one fixed example.
+The factory follows 20 public repos from [this X post](https://x.com/0xMovez/status/2136121766472827077), pinned by commit and license in [`sources.lock.json`](sources.lock.json). Ten of them are OpenAI repos. Their ideas are kept as short notes and checks inside `blood`, in five stages:
 
-### Results from the stress run
-
-The stress run started from commit `2eab610` with a clean working tree. Full record: [`proof/STRESS.md`](proof/STRESS.md).
-
-| Step | Runs | Result |
+| Stage | OpenAI repos | Used by |
 | --- | --- | --- |
-| Unit and property checks | 1 | 13 tests passed |
-| Local CrystalFab demo | 2 | both passed (runs `1125a686`, `91c0e8c7`) |
-| Boat-only CrystalFab demo | 2 | both passed (runs `1aeeb8df`, `d48a65a2`) |
-| Boat with inference, prompt "reply pong" | 2 | both replied `pong` |
-| Compute Boats | 5 | all 5 printed the expected answer: 42, 285, a SHA-256 hash, 1024, 21. None had model credentials. |
-| Compute Boat with a command that exits 3 | 1 | failed as expected, exit code 3 |
+| Rules | `openai-cookbook`, `plugins` | `blood check` |
+| Split | `symphony`, `openai-agents-python`, `openai-agents-js` | `blood center` |
+| Build | `codex`, `codex-universal` | `blood final`, `blood grid` |
+| Review | `codex-security`, `openai-cua-sample-app` | `blood check` |
+| Ship | `codex-action` | `blood promote` |
 
-Promotion gate cases in the same run:
+Read the notes in [INSIGHTS.md](INSIGHTS.md). The short theory is in [THEORY.md](THEORY.md).
 
-| Case | Decision |
+## Proof files
+
+| File | What it records |
 | --- | --- |
-| All gates satisfied | allowed |
-| Missing proof | rejected |
-| Failed compute check (the Boat that exited 3) | rejected |
-| Missing human OK | rejected |
-| Empty test result (`{}` and blank text) | rejected |
-| Forged test result (claims passed with exit code 1, or with no output) | rejected |
+| [`proof/FINAL.md`](proof/FINAL.md) | Closed loop |
+| [`proof/GRID.md`](proof/GRID.md) | Grid of ensembles |
+| [`proof/ANNEAL.md`](proof/ANNEAL.md) | Search demo |
+| [`proof/STRESS.md`](proof/STRESS.md) | Stress run |
+| [`proof/PROOF.md`](proof/PROOF.md) | Earlier CrystalFab demo |
 
-The run created 8 Boats directly and stopped all 8. Nothing was left unexecuted.
-
-## How to run it
-
-You need Git, Python 3.12, and [uv](https://docs.astral.sh/uv/).
-
-```bash
-python -m unittest discover -s tests -v
-python -m factory demo
-python -m factory proof
-```
-
-`python -m factory demo` clones the pinned CrystalFab commit, runs `crystalfab demo`, and writes `proof/PROOF.md`.
-
-The pinned CrystalFab demo blueprint still names `zozo123/ariflow-swfactory`, and that repository no longer contains `demo/target`. For the Boat-only demo, this factory points that blueprint at `zozo123/crystalfab` for the duration of the run, then restores it.
-
-If `BOAT_API_KEY` is set, the same command also tries:
-
-```bash
-# inside the pinned CrystalFab checkout
-uv run crystalfab demo --sandbox boat
-```
-
-and a Boat prompt for the inference mode. If the key is missing, those steps are listed under **Not executed** in the proof. This repository does not invent Boat results.
-
-Optional: `python -m factory sources` prints the 20 pins. `python -m factory engine` only installs CrystalFab.
-
-## What we can do with this
-
-- Run CrystalFab on one of Yossi's own repositories: write a `factory.toml` test contract, open an issue, let CrystalFab propose a pull request, then review and merge by hand.
-- Prepare an upstream pull request: pin the upstream commit, let a Boat build and test the patch, and keep the human merge.
-- Re-run a failing change in a fresh Boat so the test log is independent of the machine that wrote the patch.
-- Use Boat-only when the job is compile and test. Use Boat with inference when a model needs to edit code, then send the result back through the compute check.
-- Watch usage before a long run. CodexBar is pinned for that; this factory does not scrape live quota numbers.
-- Keep a proof with each run: pins, commands, exit codes, and the CrystalFab report path.
+The runs recorded before this rewrite were made by the earlier Python version. Their files are kept as they were written.
 
 ## What this is not
 
-This is not a claim that the 20 upstream tools are installed or that Boat ran in this environment unless `proof/PROOF.md` says so. CrystalFab is alpha software. A green demo replay is evidence that the pinned engine ran, not that a live model wrote production code.
+This is not a claim that the 20 source repos are installed. A plan for 10,000 grids is a plan, not a live run. CrystalFab is alpha software. A passed check is evidence about that run, not a promise about production code.

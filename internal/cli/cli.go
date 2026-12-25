@@ -88,8 +88,17 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return cmdProof(rest, stdout, stderr)
 	case "run":
 		return cmdRun(rest, stdout, stderr)
-	case "demo", "stress", "final", "grid":
-		return cmdPythonFactory(cmd, rest, stdout, stderr)
+	case "demo":
+		return cmdDemo(rest, stdout, stderr)
+	case "final":
+		return cmdFinal(rest, stdout, stderr)
+	case "grid":
+		return cmdGrid(rest, stdout, stderr)
+	case "stress":
+		return cmdStress(rest, stdout, stderr)
+	case "version", "--version", "-v":
+		fmt.Fprintln(stdout, "blood "+Version)
+		return 0
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n\n", cmd)
 		PrintCommandCenter(stderr)
@@ -382,7 +391,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	mode := fs.String("mode", "compute", "Boat node mode: compute or inference")
 	modelPreset := fs.String("model", "codex", "for inference mode: codex, opus, or provider/model")
-	cmdStr := fs.String("cmd", "python3 -c 'print(sum(i*i for i in range(1,11)))'", "for compute mode: shell command to run")
+	cmdStr := fs.String("cmd", "awk 'BEGIN{s=0; for(i=1;i<=10;i++) s+=i*i; print s}'", "for compute mode: shell command to run")
 	promptText := fs.String("prompt", "Reply with just the number 385.", "for inference mode: prompt to send")
 	ttl := fs.Int("ttl", 600, "sandbox TTL in seconds")
 	if err := fs.Parse(args); err != nil {
@@ -518,34 +527,6 @@ func findRepoRoot() (string, error) {
 		}
 	}
 	return "", errors.New("could not find the boat-factory repository root; run from the repo or set BOAT_FACTORY_HOME")
-}
-
-func cmdPythonFactory(cmd string, args []string, stdout, stderr io.Writer) int {
-	py, err := exec.LookPath("python3")
-	if err != nil {
-		fmt.Fprintf(stderr, "command %q requires python3 on PATH\n", cmd)
-		return 1
-	}
-	root, err := findRepoRoot()
-	if err != nil {
-		fmt.Fprintf(stderr, "command %q requires the Python factory: %v\n", cmd, err)
-		return 1
-	}
-	fullArgs := append([]string{"-m", "factory", cmd}, args...)
-	c := exec.Command(py, fullArgs...)
-	c.Dir = root
-	c.Stdout = stdout
-	c.Stderr = stderr
-	c.Stdin = os.Stdin
-	if err := c.Run(); err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			return ee.ExitCode()
-		}
-		fmt.Fprintf(stderr, "failed to run python3 -m factory %s: %v\n", cmd, err)
-		return 1
-	}
-	return 0
 }
 
 func runCmd(stdout, stderr io.Writer, dir, name string, args ...string) error {

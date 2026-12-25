@@ -12,29 +12,33 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
-      - name: Go tests and standalone blood CLI build
+      - name: Go tests and blood build
         run: |
-          go test -v ./...
+          go vet ./...
+          go test ./...
           CGO_ENABLED=0 go build -o bin/blood ./cmd/blood
           CGO_ENABLED=0 go build -o bin/boat-factory ./cmd/boat-factory
+      - name: Blood commands (no Python, no live Boats)
+        run: |
           ./bin/blood > /dev/null
           ./bin/blood center > /dev/null
+          ./bin/blood demo > /dev/null
           ./bin/blood insights > /dev/null
           ./bin/blood theory > /dev/null
           ./bin/blood sources > /dev/null
           ./bin/blood crystalfab > /dev/null
           ./bin/blood check > /dev/null
           ./bin/blood anneal > /dev/null
+          ./bin/blood stress > /dev/null
           ./bin/blood proof > /dev/null
           ./bin/blood plan --grids 10000 > /dev/null
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install uv
-        run: curl -LsSf https://astral.sh/uv/install.sh | sh
-      - name: Unit and property checks
-        run: PYTHONPATH=. python -m unittest discover -s tests -v
-      - name: CrystalFab local demo
+          ./bin/blood version
+      - name: Cross-compile release targets
         run: |
-          export PATH="$HOME/.local/bin:$PATH"
-          python -m factory demo --mode local
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -o /tmp/blood-${t%/*}-${t#*/} ./cmd/blood
+          done
+      - name: No Python in the product path
+        run: |
+          if git ls-files | grep -E '\.py$'; then echo "Python files remain"; exit 1; fi
+          if grep -nE 'python3? -m|LookPath\("python' $(git ls-files '*.go' '.github/*'); then exit 1; fi

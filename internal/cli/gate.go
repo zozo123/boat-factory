@@ -11,7 +11,7 @@ type GateDecision struct {
 	TestResult string   `json:"test_result"`
 }
 
-// ClassifyTestResult mirrors factory/promotion.py: pass, fail, empty, or forged.
+// ClassifyTestResult uses the same rules as the original promotion gate: pass, fail, empty, or forged.
 func ClassifyTestResult(raw any) string {
 	if raw == nil {
 		return "empty"

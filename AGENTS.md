@@ -10,17 +10,16 @@ Read this file before changing the repository.
 
 ## Setup
 
-- Python 3.12 and `uv` are required.
-- `python -m factory engine` clones the pinned CrystalFab commit into `.cache/crystalfab`.
+- Go 1.22 or newer is the only requirement. The product path has no Python.
+- `blood crystalfab install` clones the pinned CrystalFab commit into `.cache/crystalfab`.
 
 ## Tests
 
-- `python -m unittest discover -s tests -v`
-- `python -m factory demo`
+- `go test ./...`
+- `CGO_ENABLED=0 go build -o bin/blood ./cmd/blood && ./bin/blood demo && ./bin/blood stress`
 
 ## Pull requests
 
-- Keep this repository private.
 - Do not change the 20 upstream repositories or CrystalFab.
 - Record licenses and commit pins when a source changes.
-- Do not commit API keys.
+- Do not commit API keys or built binaries (`bin/` is ignored; releases hold the binaries).

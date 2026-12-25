@@ -19,5 +19,5 @@ The 20 repos map onto CrystalFab stages as follows.
 `openai/plugins` has no repository-level license on the pinned commit.
 `openai/codex-universal` is MIT according to `LICENSES/LICENSE`, even though GitHub's license detector did not label it.
 
-Fetch a pin with `python -m factory sources` after cloning is not required to run the demo.
-To materialize one checkout: see `factory.sources.fetch_one`.
+List the pins with `blood sources`. Cloning them is not required to run the demo.
+To get the engine checkout: `blood crystalfab install`.
