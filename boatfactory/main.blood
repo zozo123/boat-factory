@@ -3,7 +3,7 @@ namespace boatfactory
 pub const ART: str = r#"                      \   |   /
                        .-'-.
                    ---(  *  )---        BOATFACTORY // FLEET FACTORY
-                       '-.-'            v4.0 COMMAND CENTER
+                       '-.-'            v5.0 COMMAND CENTER
                       /   |   \
               |
               |\
@@ -29,17 +29,22 @@ pub fn center() needs { std.sys.Stdio } {
     out("| ENGINE      CrystalFab         zozo123/crystalfab @ ${short(engine_commit(), 12)} (Apache-2.0)   |\n")
     out("| GATE        Human approval     held until a person passes --human-ok          |\n")
     out("${bar}\n\n")
-    out("Workspace dev loop & control plane (v4):\n")
+    out("Workspace dev loop & control plane (${VERSION}):\n")
     out("  boatfactory loop         Send local repo/worktree (with uncommitted changes) to writer Boat,\n")
     out("                           verify git patch on fresh noEnv=true checker Boat:\n")
     out("                           --workspace <dir> --prompt <file> --verify-cmd \"<cmd>\"\n")
-    out("                           [--harnesses codex,claude,kimi] [--max-iters N] [--size S] [--ttl N] [--from SNAP] [--json]\n")
-    out("  boatfactory spawn        Launch loop in background (--detach) tracked in ~/.boatfactory [--json]\n")
-    out("  boatfactory ps           Show local fleet ledger status (--active, --json)\n")
+    out("                           [--harnesses codex,claude,kimi] [--review <h>] [--max-iters N] [--idempotency-key <k|auto>]\n")
+    out("                           [--stagger S] [--size S] [--ttl N] [--from SNAP] [--json]\n")
+    out("  boatfactory fanout       Multi-track wave fan-out & fan-in (--spec <json> | --workspaces d1,d2 --prompt <f> --verify-cmd \"<c>\") [--max-parallel N] [--json]\n")
+    out("  boatfactory spawn        Launch loop in background (--detach) with idempotent dedupe [--json]\n")
+    out("  boatfactory status       Compact fleet overview: runs, pending approvals, waves, live limits [--json]\n")
+    out("  boatfactory ps           Show local fleet ledger runs (--active, --json)\n")
+    out("  boatfactory attach       Connect to an active managed Boat (REPL, --cmd \"<c>\", --follow) [--json]\n")
     out("  boatfactory logs         Read or tail (-f) a run's log (--lines N, --json)\n")
+    out("  boatfactory diff         Preview verified patch, hashes, and git apply --check before approval [--json]\n")
     out("  boatfactory stop         Stop a background run and clean only its managed Boats [--json]\n")
     out("  boatfactory apply        Apply a verified patch locally (requires --human-ok; never git push) [--json]\n")
-    out("  boatfactory gc           Delete only Boats labeled managed-by=boatfactory (--dry-run, --include-running, --json)\n")
+    out("  boatfactory gc           Delete only Boats labeled managed-by=boatfactory (--run <id>, --include-running, --dry-run, --json; active Boats skipped by default)\n")
     out("  boatfactory base build   Build a noEnv=true warm-start snapshot with dependencies installed [--json]\n\n")
     out("Fleet & utility commands:\n")
     out("  boatfactory autocaptain  Grid fleet manager (1 shared Store Boat across lanes):\n")
@@ -115,6 +120,10 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
         "fleet" => cmd_fleet(rest),
         "store" => cmd_store(rest),
         "limits" => cmd_limits(rest),
+        "fanout" | "wave" => cmd_fanout(rest),
+        "status" => cmd_status(rest),
+        "attach" => cmd_attach(rest),
+        "diff" => cmd_diff(rest),
         "gc" => cmd_gc(rest),
         "ps" => cmd_ps(rest),
         "logs" => cmd_logs(rest),
@@ -139,8 +148,8 @@ pub fn main() -> u8 needs { std.sys.Host } {
     dispatch(std.os.args())
 }
 
-test "version is v4.0.0" {
-    assert VERSION == "v4.0.0"
+test "version is v5.0.0" {
+    assert VERSION == "v5.0.0"
 }
 
 test "parse_fleet_mode and resolve_fleet_args enforce valid non-conflicting targets" {

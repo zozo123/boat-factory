@@ -28,6 +28,11 @@ pub struct RunMeta {
     failure_kind: str,
     error: str,
     infra_error: bool,
+    idempotency_key: str,
+    wave_id: str,
+    review_harness: str,
+    review_verdict: str,
+    teardown_confirmed: bool,
 }
 
 pub fn empty_run_meta(run_id: str) -> RunMeta {
@@ -59,6 +64,11 @@ pub fn empty_run_meta(run_id: str) -> RunMeta {
         failure_kind: "none",
         error: "",
         infra_error: false,
+        idempotency_key: "",
+        wave_id: "",
+        review_harness: "",
+        review_verdict: "",
+        teardown_confirmed: false,
     }
 }
 
@@ -118,7 +128,12 @@ pub fn run_meta_to_json(m: RunMeta) -> str {
     s.push("  \"decision\": ${json_quote(m.decision)},\n")
     s.push("  \"failure_kind\": ${json_quote(m.failure_kind)},\n")
     s.push("  \"error\": ${json_quote(m.error)},\n")
-    s.push("  \"infra_error\": ${m.infra_error}\n")
+    s.push("  \"infra_error\": ${m.infra_error},\n")
+    s.push("  \"idempotency_key\": ${json_quote(m.idempotency_key)},\n")
+    s.push("  \"wave_id\": ${json_quote(m.wave_id)},\n")
+    s.push("  \"review_harness\": ${json_quote(m.review_harness)},\n")
+    s.push("  \"review_verdict\": ${json_quote(m.review_verdict)},\n")
+    s.push("  \"teardown_confirmed\": ${m.teardown_confirmed}\n")
     s.push("}\n")
     s
 }
@@ -150,7 +165,7 @@ pub fn parse_run_meta(text: str) -> (RunMeta, bool) {
         m.base_sha = c.str_or("base_sha", "")?
         m.prompt_file = c.str_or("prompt_file", "")?
         m.verify_cmd = c.str_or("verify_cmd", "")?
-        m.harnesses = c.str_or("harnesses", "")?
+        m.harnesses = c.str_or("harnesses", "codex")?
         m.size = c.str_or("size", "small")?
         m.ttl = c.i64_or("ttl", 600)?
         m.from_snapshot = c.str_or("from_snapshot", "")?
@@ -170,6 +185,11 @@ pub fn parse_run_meta(text: str) -> (RunMeta, bool) {
         m.failure_kind = c.str_or("failure_kind", "none")?
         m.error = c.str_or("error", "")?
         m.infra_error = c.bool_or("infra_error", false)?
+        m.idempotency_key = c.str_or("idempotency_key", "")?
+        m.wave_id = c.str_or("wave_id", "")?
+        m.review_harness = c.str_or("review_harness", "")?
+        m.review_verdict = c.str_or("review_verdict", "")?
+        m.teardown_confirmed = c.bool_or("teardown_confirmed", false)?
         if m.run_id == "" { return (m, false) }
         (m, true)
     } catch {
@@ -327,6 +347,69 @@ pub fn cmd_logs(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
     0
 }
 
+pub fn boat_belongs_to_run(boat_id: str, boat_run_id: str, run_id: str, recorded_boats: Vec<str>) -> bool {
+    if run_id == "" { return false }
+    if boat_run_id != "" && boat_run_id == run_id { return true }
+    if boat_run_id != "" && boat_run_id.starts_with("${run_id}-") && recorded_boats.contains(boat_id) { return true }
+    if boat_run_id == "" && recorded_boats.contains(boat_id) { return true }
+    false
+}
+
+pub fn all_boats_cleaned(created: Vec<str>, stopped: Vec<str>) -> bool {
+    for id in created {
+        if !stopped.contains(id) { return false }
+    }
+    true
+}
+
+pub fn stop_and_clean_run(run_id: str, pid: i64, reason: str) -> (bool, Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if pid > 0 && is_pid_alive(pid) {
+        let _ = kill_pid(pid)
+        let waited: i64 = 0
+        while waited < 4 && is_pid_alive(pid) {
+            sleep_s(1)
+            waited += 1
+        }
+        if is_pid_alive(pid) {
+            let _ = force_kill_pid(pid)
+            sleep_s(1)
+        }
+    }
+    let (m0, has_m) = load_run_meta(run_id)
+    let m = if has_m { m0.clone() } else { empty_run_meta(run_id) }
+    let cleaned: Vec<str> = []
+    let failed: Vec<str> = []
+    if boat_key() != "" {
+        let (managed, lerr) = boat_list_managed()
+        if lerr == "" {
+            for b in managed {
+                if !boat_belongs_to_run(b.id, b.run_id, run_id, m.boats_created) { continue }
+                let st = boat_stop_and_delete(b.id)
+                if st == "deleted" {
+                    cleaned.push(b.id.clone())
+                    if !m.boats_created.contains(b.id) { m.boats_created.push(b.id.clone()) }
+                    if !m.boats_stopped.contains(b.id) { m.boats_stopped.push(b.id.clone()) }
+                } else {
+                    failed.push(b.id.clone())
+                }
+            }
+        } else {
+            failed.push(lerr)
+        }
+    }
+    if has_m {
+        m.status = "stopped"
+        m.decision = "rejected"
+        if m.error == "" { m.error = reason.clone() }
+        m.teardown_confirmed = failed.len() == 0 && all_boats_cleaned(m.boats_created, m.boats_stopped)
+        m.updated_at = now_utc()
+        if m.finished_at == "" { m.finished_at = m.updated_at.clone() }
+        let _ = save_run_meta(m)
+        ledger_append_log(run_id, "deadline/cancel cleanup (${reason}, cleaned=${cleaned.len()}, failed=${failed.len()})")
+    }
+    (failed.len() == 0, cleaned)
+}
+
 pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
     let as_json = args.contains("--json")
     let run_id = ""
@@ -351,36 +434,59 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
     if m.pid > 0 && is_pid_alive(m.pid) {
         killed_pid = kill_pid(m.pid)
     }
-    // Safety invariant: only stop/delete Boats that belong to this run AND are labeled managed-by=boatfactory.
+    // Safety invariant: only stop/delete Boats that belong to this run (or its recorded race children) AND are labeled managed-by=boatfactory.
     let cleaned_now: Vec<str> = []
+    let outstanding: Vec<str> = []
     let clean_err = ""
     if boat_key() != "" {
         let (managed, lerr) = boat_list_managed()
         if lerr != "" {
             clean_err = lerr.clone()
+            for id in m.boats_created {
+                if !m.boats_stopped.contains(id) && !outstanding.contains(id) { outstanding.push(id.clone()) }
+            }
         } else {
+            let live_ids: Vec<str> = []
             for b in managed {
-                let belongs = m.boats_created.contains(b.id) || (b.run_id != "" && b.run_id == m.run_id)
-                if !belongs { continue }
+                live_ids.push(b.id.clone())
+                if !boat_belongs_to_run(b.id, b.run_id, m.run_id, m.boats_created) { continue }
                 let st = boat_stop_and_delete(b.id)
-                if st == "deleted" || st == "stopped" {
+                if st == "deleted" {
                     cleaned_now.push(b.id.clone())
                     if !m.boats_stopped.contains(b.id) { m.boats_stopped.push(b.id.clone()) }
+                } else {
+                    if !outstanding.contains(b.id) { outstanding.push(b.id.clone()) }
+                    if clean_err != "" { clean_err.push("; ") }
+                    clean_err.push("failed to confirm deletion of Boat ${b.id} (status=${st})")
+                }
+            }
+            for id in m.boats_created {
+                if !live_ids.contains(id) && !m.boats_stopped.contains(id) {
+                    m.boats_stopped.push(id.clone())
                 }
             }
         }
+    } else {
+        for id in m.boats_created {
+            if !m.boats_stopped.contains(id) && !outstanding.contains(id) { outstanding.push(id.clone()) }
+        }
+        if outstanding.len() > 0 {
+            clean_err = "BOAT_API_KEY is not set; cannot confirm deletion of ${outstanding.len()} Boat(s)"
+        }
     }
     m.status = "stopped"
+    m.teardown_confirmed = clean_err == "" && outstanding.len() == 0 && all_boats_cleaned(m.boats_created, m.boats_stopped)
     m.updated_at = now_utc()
     if m.finished_at == "" { m.finished_at = m.updated_at.clone() }
     let _ = save_run_meta(m)
-    ledger_append_log(m.run_id, "stopped by user (killed_pid=${killed_pid}, boats_cleaned=${cleaned_now.len()})")
+    ledger_append_log(m.run_id, "stopped by user (killed_pid=${killed_pid}, boats_cleaned=${cleaned_now.len()}, outstanding=${outstanding.len()})")
     if as_json {
-        out("{\"ok\": ${clean_err == ""}, \"run_id\": ${json_quote(m.run_id)}, \"status\": \"stopped\", \"killed_pid\": ${killed_pid}, \"boats_cleaned\": [${str_list_json(cleaned_now)}], \"error\": ${json_quote(clean_err)}}\n")
-        return if clean_err == "" { 0 } else { 1 }
+        out("{\"ok\": ${clean_err == "" && outstanding.len() == 0}, \"run_id\": ${json_quote(m.run_id)}, \"status\": \"stopped\", \"killed_pid\": ${killed_pid}, \"teardown_confirmed\": ${m.teardown_confirmed}, \"boats_cleaned\": [${str_list_json(cleaned_now)}], \"outstanding_boats\": [${str_list_json(outstanding)}], \"error\": ${json_quote(clean_err)}}\n")
+        return if clean_err == "" && outstanding.len() == 0 { 0 } else { 1 }
     }
-    out("Stopped run ${m.run_id} (killed_pid=${yes_no(killed_pid)}, boats_cleaned=${cleaned_now.len()})\n")
+    out("Stopped run ${m.run_id} (killed_pid=${yes_no(killed_pid)}, boats_cleaned=${cleaned_now.len()}, outstanding=${outstanding.len()})\n")
     if clean_err != "" { err("stop warning: ${clean_err}\n"); return 1 }
+    if outstanding.len() > 0 { return 1 }
     0
 }
 
@@ -412,4 +518,324 @@ test "RunMeta serializes and parses cleanly with boat lists and hashes" {
 test "tail_lines returns last N lines" {
     assert tail_lines("a\nb\nc\nd", 2) == "c\nd"
     assert tail_lines("a\nb", 5) == "a\nb"
+}
+
+pub fn ledger_review_json_path(run_id: str) -> str needs { std.sys.Env } {
+    std.path.join(ledger_run_dir(run_id), "review.json")
+}
+
+pub fn ledger_review_md_path(run_id: str) -> str needs { std.sys.Env } {
+    std.path.join(ledger_run_dir(run_id), "review.md")
+}
+
+pub fn ledger_iter_dir(run_id: str) -> str needs { std.sys.Env } {
+    std.path.join(ledger_run_dir(run_id), "iterations")
+}
+
+pub fn save_iteration_record(
+    run_id: str,
+    iter: i64,
+    harness: str,
+    patch_sha256: str,
+    patch_bytes: i64,
+    checker_id: str,
+    exit_code: i64,
+    compute_ok: bool,
+    sec_ok: bool,
+    infra_error: bool,
+    failure_kind: str,
+    error: str,
+    stdout_excerpt: str,
+    stderr_excerpt: str,
+) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let dir = ledger_iter_dir(run_id)
+    ensure_dir(dir)
+    let p = std.path.join(dir, "iter-${iter}.json")
+    let s = "{\n"
+    s.push("  \"run_id\": ${json_quote(run_id)},\n")
+    s.push("  \"iteration\": ${iter},\n")
+    s.push("  \"harness\": ${json_quote(harness)},\n")
+    s.push("  \"recorded_at\": ${json_quote(now_utc())},\n")
+    s.push("  \"patch_sha256\": ${json_quote(patch_sha256)},\n")
+    s.push("  \"patch_bytes\": ${patch_bytes},\n")
+    s.push("  \"checker_sandbox_id\": ${json_quote(checker_id)},\n")
+    s.push("  \"checker_exit_code\": ${exit_code},\n")
+    s.push("  \"compute_ok\": ${compute_ok},\n")
+    s.push("  \"sec_ok\": ${sec_ok},\n")
+    s.push("  \"infra_error\": ${infra_error},\n")
+    s.push("  \"failure_kind\": ${json_quote(failure_kind)},\n")
+    s.push("  \"error\": ${json_quote(error)},\n")
+    s.push("  \"stdout_excerpt\": ${json_quote(short(stdout_excerpt, 2000))},\n")
+    s.push("  \"stderr_excerpt\": ${json_quote(short(stderr_excerpt, 2000))}\n")
+    s.push("}\n")
+    write_text_file(p, s)
+}
+
+pub fn compute_auto_idempotency_key(
+    ws_path: str,
+    base_sha: str,
+    prompt_text: str,
+    verify_cmd: str,
+    harnesses: str,
+) -> str needs { std.sys.Process } {
+    let payload = "[\"bf-v5\",${json_quote(ws_path.trim())},${json_quote(base_sha.trim())},${json_quote(harnesses.trim())},${json_quote(verify_cmd.trim())},${json_quote(prompt_text)}]"
+    let h = sha256_text(payload)
+    if h != "" { return "auto-${short(h, 24)}" }
+    "auto-${sanitize_id(short(base_sha, 12))}-${sanitize_id(harnesses)}"
+}
+
+pub fn find_run_by_idempotency_key(key: str) -> (RunMeta, bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let k = key.trim().clone()
+    if k == "" { return (empty_run_meta(""), false) }
+    let runs = list_runs()
+    for r in runs {
+        if r.idempotency_key != k { continue }
+        if r.status == "held" || r.status == "verified" || r.status == "applied" {
+            return (r.clone(), true)
+        }
+        if r.status == "starting" || r.status == "running" {
+            if r.pid <= 0 || is_pid_alive(r.pid) {
+                return (r.clone(), true)
+            }
+        }
+    }
+    (empty_run_meta(""), false)
+}
+
+pub struct WaveMeta {
+    wave_id: str,
+    status: str,
+    started_at: str,
+    finished_at: str,
+    max_parallel: i64,
+    stagger_s: i64,
+    total_tracks: i64,
+    verified_tracks: i64,
+    failed_tracks: i64,
+    run_ids: Vec<str>,
+    receipt_path: str,
+}
+
+pub fn empty_wave_meta(wave_id: str) -> WaveMeta {
+    WaveMeta {
+        wave_id: wave_id.clone(),
+        status: "running",
+        started_at: "",
+        finished_at: "",
+        max_parallel: 4,
+        stagger_s: 1,
+        total_tracks: 0,
+        verified_tracks: 0,
+        failed_tracks: 0,
+        run_ids: [],
+        receipt_path: "",
+    }
+}
+
+pub fn ledger_waves_dir() -> str needs { std.sys.Env } {
+    std.path.join(ledger_root(), "waves")
+}
+
+pub fn ledger_wave_dir(wave_id: str) -> str needs { std.sys.Env } {
+    std.path.join(ledger_waves_dir(), sanitize_id(wave_id))
+}
+
+pub fn wave_meta_to_json(w: WaveMeta) -> str {
+    let s = "{\n"
+    s.push("  \"wave_id\": ${json_quote(w.wave_id)},\n")
+    s.push("  \"status\": ${json_quote(w.status)},\n")
+    s.push("  \"started_at\": ${json_quote(w.started_at)},\n")
+    s.push("  \"finished_at\": ${json_quote(w.finished_at)},\n")
+    s.push("  \"max_parallel\": ${w.max_parallel},\n")
+    s.push("  \"stagger_s\": ${w.stagger_s},\n")
+    s.push("  \"total_tracks\": ${w.total_tracks},\n")
+    s.push("  \"verified_tracks\": ${w.verified_tracks},\n")
+    s.push("  \"failed_tracks\": ${w.failed_tracks},\n")
+    s.push("  \"run_ids\": [${str_list_json(w.run_ids)}],\n")
+    s.push("  \"receipt_path\": ${json_quote(w.receipt_path)}\n")
+    s.push("}\n")
+    s
+}
+
+pub fn parse_wave_meta(text: str) -> (WaveMeta, bool) {
+    let w = empty_wave_meta("")
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(text))
+        if !(c.kind()? is std.json.Kind.Object) { return (w, false) }
+        w.wave_id = c.str_or("wave_id", "")?
+        w.status = c.str_or("status", "")?
+        w.started_at = c.str_or("started_at", "")?
+        w.finished_at = c.str_or("finished_at", "")?
+        w.max_parallel = c.i64_or("max_parallel", 4)?
+        w.stagger_s = c.i64_or("stagger_s", 1)?
+        w.total_tracks = c.i64_or("total_tracks", 0)?
+        w.verified_tracks = c.i64_or("verified_tracks", 0)?
+        w.failed_tracks = c.i64_or("failed_tracks", 0)?
+        w.run_ids = parse_str_array(c, "run_ids")?
+        w.receipt_path = c.str_or("receipt_path", "")?
+        let ok_id = w.wave_id != ""
+        return (w, ok_id)
+    } catch { std.json.Bad { .. } => (w, false) }
+}
+
+pub fn save_wave_meta(w: WaveMeta) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let dir = ledger_wave_dir(w.wave_id)
+    ensure_dir(dir)
+    write_text_file(std.path.join(dir, "wave.json"), wave_meta_to_json(w))
+}
+
+pub fn list_waves() -> Vec<WaveMeta> needs { std.sys.Env, std.sys.Fs } {
+    let out_v: Vec<WaveMeta> = []
+    let dir = ledger_waves_dir()
+    if !exists(dir) { return out_v }
+    try {
+        let entries = std.sys.Fs.list(dir)?
+        for e in entries {
+            let mp = std.path.join(std.path.join(dir, e.name), "wave.json")
+            if !exists(mp) { continue }
+            let (w, ok) = parse_wave_meta(read_or(mp, ""))
+            if ok { out_v.push(w) }
+        }
+    } catch { std.sys.IoError { .. } => () }
+    out_v
+}
+
+pub fn cmd_status(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let as_json = args.contains("--json")
+    let offline = args.contains("--offline")
+    let runs = list_runs()
+    let waves = list_waves()
+    let active_runs: i64 = 0
+    let stale_runs: i64 = 0
+    let pending_apply: i64 = 0
+    let applied_runs: i64 = 0
+    let failed_runs: i64 = 0
+    let outstanding_boats: i64 = 0
+    let pending_ids: Vec<str> = []
+    for r in runs {
+        let st = r.status.clone()
+        if st == "starting" || st == "running" {
+            if r.pid > 0 && is_pid_alive(r.pid) {
+                active_runs += 1
+            } else {
+                stale_runs += 1
+            }
+        } else if st == "exited" {
+            stale_runs += 1
+        } else if st == "applied" {
+            applied_runs += 1
+        } else if st == "failed" || st == "stopped" {
+            failed_runs += 1
+        }
+        if r.decision == "held" && (st == "held" || st == "verified") {
+            pending_apply += 1
+            pending_ids.push(r.run_id.clone())
+        }
+        let diff = r.boats_created.len().to_i64() - r.boats_stopped.len().to_i64()
+        if diff > 0 { outstanding_boats += diff }
+    }
+    let live_managed: i64 = -1
+    let live_active_boats: i64 = -1
+    let live_max_conc: i64 = -1
+    let live_min_rem: i64 = -1
+    if !offline && boat_key() != "" {
+        let (mg, merr) = boat_list_managed()
+        if merr == "" { live_managed = mg.len().to_i64() }
+        let lr = boat_call("GET", "/limits?include=features", "")
+        if lr.error == "" {
+            let lim = parse_limits_json(lr.body)
+            live_active_boats = lim.active
+            live_max_conc = lim.max_conc
+            live_min_rem = lim.min_rem
+        }
+    }
+    if as_json {
+        let s = "{\n"
+        s.push("  \"ok\": true,\n")
+        s.push("  \"version\": ${json_quote(VERSION)},\n")
+        s.push("  \"ledger\": ${json_quote(ledger_root())},\n")
+        s.push("  \"runs_total\": ${runs.len()},\n")
+        s.push("  \"runs_active\": ${active_runs},\n")
+        s.push("  \"runs_stale\": ${stale_runs},\n")
+        s.push("  \"runs_pending_apply\": ${pending_apply},\n")
+        s.push("  \"pending_apply_ids\": [${str_list_json(pending_ids)}],\n")
+        s.push("  \"runs_applied\": ${applied_runs},\n")
+        s.push("  \"runs_failed_or_stopped\": ${failed_runs},\n")
+        s.push("  \"waves_total\": ${waves.len()},\n")
+        s.push("  \"ledger_boats_outstanding\": ${outstanding_boats},\n")
+        s.push("  \"live_managed_boats\": ${live_managed},\n")
+        s.push("  \"live_active_sandboxes\": ${live_active_boats},\n")
+        s.push("  \"live_max_sandboxes\": ${live_max_conc},\n")
+        s.push("  \"live_starts_min_remaining\": ${live_min_rem}\n")
+        s.push("}\n")
+        out(s)
+        return 0
+    }
+    out("Boatfactory ${VERSION} — Fleet Status (${ledger_root()})\n\n")
+    out("  runs:            ${runs.len()} total | ${active_runs} active | ${stale_runs} stale | ${pending_apply} pending human apply | ${applied_runs} applied | ${failed_runs} failed/stopped\n")
+    out("  waves:           ${waves.len()} total\n")
+    out("  ledger boats:    ${outstanding_boats} outstanding\n")
+    if live_managed >= 0 {
+        out("  live managed:    ${live_managed} Boat(s) with managed-by=boatfactory\n")
+    }
+    if live_max_conc > 0 {
+        out("  account limits:  ${live_active_boats}/${live_max_conc} active | ${live_min_rem} starts/min remaining\n")
+    }
+    if pending_ids.len() > 0 {
+        out("\n  Ready for human review & apply:\n")
+        for pid in pending_ids {
+            out("    boatfactory diff ${pid} && boatfactory apply ${pid} --human-ok\n")
+        }
+    }
+    0
+}
+
+test "RunMeta v5 fields and WaveMeta round-trip cleanly" {
+    let m = empty_run_meta("loop-v5")
+    m.idempotency_key = "auto-1234"
+    m.wave_id = "wave-01"
+    m.review_harness = "claude"
+    m.review_verdict = "approve"
+    m.teardown_confirmed = true
+    let (p, ok) = parse_run_meta(run_meta_to_json(m))
+    assert ok
+    assert p.idempotency_key == "auto-1234"
+    assert p.wave_id == "wave-01"
+    assert p.review_harness == "claude"
+    assert p.review_verdict == "approve"
+    assert p.teardown_confirmed
+
+    let w = empty_wave_meta("wave-01")
+    w.status = "completed"
+    w.total_tracks = 3
+    w.verified_tracks = 2
+    w.failed_tracks = 1
+    w.run_ids = ["r1", "r2", "r3"]
+    let (wp, wok) = parse_wave_meta(wave_meta_to_json(w))
+    assert wok
+    assert wp.wave_id == "wave-01"
+    assert wp.verified_tracks == 2
+    assert wp.run_ids.len() == 3
+}
+
+test "compute_auto_idempotency_key avoids separator collisions" {
+    provide { std.sys.Host } {
+        let k1 = compute_auto_idempotency_key("/repo", "abc", "c", "a|b", "codex")
+        let k2 = compute_auto_idempotency_key("/repo", "abc", "b|c", "a", "codex")
+        assert k1 != k2
+    }
+}
+
+test "boat_belongs_to_run includes recorded race children and rejects unrelated runs" {
+    assert boat_belongs_to_run("sb-1", "run-a", "run-a", [])
+    assert boat_belongs_to_run("sb-2", "run-a-codex", "run-a", ["sb-2"])
+    assert !boat_belongs_to_run("sb-3", "run-a-codex", "run-a", ["sb-2"])
+    assert !boat_belongs_to_run("sb-4", "run-b", "run-a", ["sb-4"])
+    assert boat_belongs_to_run("sb-5", "", "run-a", ["sb-5"])
+}
+
+test "all_boats_cleaned requires every created ID to be confirmed" {
+    assert all_boats_cleaned(["sb-1", "sb-2"], ["sb-2", "sb-1"])
+    assert !all_boats_cleaned(["sb-1"], ["sb-other"])
+    assert all_boats_cleaned([], [])
 }

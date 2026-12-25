@@ -1,6 +1,6 @@
 namespace boatfactory
 
-pub const VERSION: str = "v4.0.0"
+pub const VERSION: str = "v5.0.0"
 pub const TAGLINE: str = "Boat factory is your low-maintenance, affordable BFF"
 
 pub fn out(s: str) needs { std.sys.Stdio } {
@@ -283,6 +283,11 @@ pub fn is_pid_alive(pid: i64) -> bool needs { std.sys.Process } {
 pub fn kill_pid(pid: i64) -> bool needs { std.sys.Process } {
     if pid <= 0 { return false }
     run("sh", ["-c", "kill -TERM ${pid} 2>/dev/null || true"], "").ok
+}
+
+pub fn force_kill_pid(pid: i64) -> bool needs { std.sys.Process } {
+    if pid <= 0 { return false }
+    run("sh", ["-c", "kill -KILL ${pid} 2>/dev/null || true"], "").ok
 }
 
 test "sha256_text matches NIST vectors" {

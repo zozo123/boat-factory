@@ -356,69 +356,73 @@ Read this file before changing the repository.
 
 pub const SKILL_BOATFACTORY: str = r#"---
 name: boatfactory
-description: Run verified local repo/worktree dev loops, parallel harness races (codex, claude, kimi), background fleets, and safe managed cleanup on boat.dev with a local ledger (~/.boatfactory) and a human approval gate.
+description: Run verified local repo/worktree dev loops, multi-track fan-out waves, parallel harness races (codex, claude, kimi), cross-family reviews, interactive attach, and safe managed cleanup on boat.dev with a local ledger (~/.boatfactory) and a human approval gate.
 ---
 
-# Boat factory skill (v4.0.0)
+# Boat factory skill (v5.0.0)
 
 **Boat factory is your low-maintenance, affordable BFF**
 
-Use `boatfactory` from Codex, Antigravity, or your terminal to run real repo/worktree dev loops and multi-Boat ensembles on [boat.dev](https://boat.dev) without installing Python or the Boat CLI.
+Use `boatfactory` from Codex, Antigravity, or your terminal to run real repo/worktree dev loops, multi-track waves, and multi-Boat ensembles on [boat.dev](https://boat.dev) without installing Python or the Boat CLI.
 
 ## 1. Local repo / worktree dev loop (primary workflow)
 
-Sends your local tree (including uncommitted changes) to a writer Boat, strips agent scratch files from the returned git patch, and verifies it on a fresh `noEnv=true` checker Boat (zero model credentials). Receipts and patches are saved to `~/.boatfactory/runs/<run-id>/` as they are produced.
+Sends your local tree (including uncommitted changes) to a writer Boat, strips agent scratch files and unsafe paths from the returned git patch, and verifies it on a fresh `noEnv=true` checker Boat (zero model credentials). Every iteration, receipt, review, and patch is saved to `~/.boatfactory/runs/<run-id>/` as it is produced.
 
 ```bash
-# Foreground loop with feedback iterations
+# Foreground loop with feedback iterations, auto idempotency, and cross-family review
 boatfactory loop --workspace . --prompt task.md --verify-cmd "npm test" \
-  --max-iters 3 --size default --ttl 900 --json
+  --max-iters 3 --idempotency-key auto --review claude --size default --ttl 900 --json
 
-# Parallel harness race (records unavailable harnesses honestly, picks best verified patch)
+# Parallel harness race with limits-aware staggered starts
 boatfactory loop --workspace . --prompt task.md --verify-cmd "pytest" \
-  --harnesses codex,claude,kimi --max-iters 2 --json
+  --harnesses codex,claude,kimi --max-iters 2 --stagger 2 --json
 
 # Warm-start snapshot (dependencies pre-installed, noEnv=true so checkers stay credential-free)
 boatfactory base build --workspace . --setup-cmd "npm ci" --name myrepo-base --json
 boatfactory loop --workspace . --prompt task.md --verify-cmd "npm test" --from myrepo-base --json
 ```
 
-## 2. Background control plane (for Codex & Antigravity hub sessions)
+## 2. Multi-track fan-out and fan-in (`fanout`)
 
 ```bash
-boatfactory spawn --detach --workspace . --prompt task.md --verify-cmd "pytest" --json
-boatfactory ps --json                  # one compact view of all runs in ~/.boatfactory
+# Fan out across multiple worktrees with bounded concurrency and limits-aware pacing
+boatfactory fanout --workspaces ../wt-a,../wt-b --prompt task.md --verify-cmd "pytest" \
+  --max-parallel 4 --harnesses codex,claude --json
+
+# Or drive from a JSON spec file: {"tracks": [{"name": "a", "workspace": ".", "prompt": "p.md", "verify_cmd": "npm test"}]}
+boatfactory fanout --spec tracks.json --max-parallel 4 --detach --json
+```
+
+## 3. Background control plane & attach (for Codex & Antigravity hub sessions)
+
+```bash
+boatfactory spawn --detach --workspace . --prompt task.md --verify-cmd "pytest" --idempotency-key auto --json
+boatfactory status --json              # one compact fleet overview (runs, pending approvals, waves, limits)
+boatfactory ps --json                  # list all runs in ~/.boatfactory
+boatfactory attach <run-id>            # interactive REPL (:status, :diff, :events, :logs, :quit)
+boatfactory attach <run-id> --cmd "git -C /home/user/bf-repo status -s" --json
 boatfactory logs <run-id> -f           # tail live run logs
 boatfactory stop <run-id> --json       # stop run & clean only its managed-by=boatfactory Boats
 boatfactory gc --dry-run --json        # preview managed Boats to delete (never touches others)
-boatfactory gc --json                  # delete stopped managed-by=boatfactory Boats
+boatfactory gc --run <run-id> --json   # delete managed Boats for one run with confirmed teardown
 ```
 
-## 3. Human-gated local apply (never pushes to git)
+## 4. Human-gated local inspection & apply (never pushes to git)
 
 ```bash
-boatfactory apply <run-id> --json             # verifies receipt, base SHA, patch SHA-256 -> held
-boatfactory apply <run-id> --human-ok --json  # applies patch to local worktree only (no commit/push)
+boatfactory diff <run-id>              # preview patch, SHA-256 hash, path safety, and git apply --check
+boatfactory apply <run-id>             # held (no --human-ok): never mutates workspace
+boatfactory apply <run-id> --human-ok  # verifies base_sha + patch_sha256, applies locally, never pushes
+boatfactory promote --receipt ~/.boatfactory/runs/<run-id>/receipt.json --human-ok
 ```
 
-## 4. Fleet, single-task, and offline commands
+## 5. Safety invariants
 
-```bash
-boatfactory fleet --mode compute --live --out out/compute
-boatfactory autocaptain --mode hybrid --live --lanes logo,math
-boatfactory run --task "sum of cubes 1..5" --expect "225"
-boatfactory promote --receipt <receipt.json> --human-ok
-boatfactory limits --json
-boatfactory check --json
-```
-
-## Enforced rules
-
-1. **Managed labels & safe GC.** Every Boat carries `managed-by=boatfactory`. `gc` and `stop` never touch any Boat without that label.
-2. **Honest receipts.** Every workspace loop receipt binds `base_sha` and `patch_sha256`, strips agent scratch files (`.Codex/`, `.claude/`, `.kimi/`, etc.), and separates `infra_error` from `test_failure`.
-3. **Separate `noEnv=true` checker.** Writers never verify their own work; checkers prove zero credentials before running `--verify-cmd`.
-4. **CrystalFab stays the default engine.** Do not add a second scheduler.
-5. **A person decides.** Never pass `--human-ok` on a person's behalf. `apply` never runs `git push`.
+- **Managed labels only**: every Boat created by `boatfactory` carries `managed-by=boatfactory`. `gc`, `stop`, and `attach` never touch Boats without that label.
+- **Idempotent launches**: `--idempotency-key <key|auto>` deduplicates active/verified runs in the ledger and sends deterministic `Idempotency-Key` headers on `POST /sandboxes` retries.
+- **Credential-free verification**: checker Boats and `base build` snapshots always run with `noEnv=true`.
+- **Human gate**: `apply` and `promote` never run without `--human-ok`, and `apply` never runs `git push`.
 "#
 
 pub const CRYSTALFAB_CONTRACT: str = r#"CrystalFab contract (pinned ce48e61502e5e88cb57483df5eacae41c02d31fb):
