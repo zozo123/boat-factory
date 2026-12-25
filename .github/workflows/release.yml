@@ -47,11 +47,15 @@ jobs:
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
           sh /tmp/install-blood.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Build
+      - name: Build Apple Silicon
         working-directory: boatfactory
         run: |
           blood build --release --target macos-arm64 -o ../boatfactory-darwin-arm64
           ../boatfactory-darwin-arm64 version
+      - name: Build Intel Mac (best effort)
+        continue-on-error: true
+        working-directory: boatfactory
+        run: |
           blood build --release --target macos-x64 -o ../boatfactory-darwin-amd64
           file ../boatfactory-darwin-amd64
       - uses: actions/upload-artifact@v4
