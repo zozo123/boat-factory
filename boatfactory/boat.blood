@@ -6,6 +6,13 @@ pub const CODEX_MODEL: str = "gpt-6.3-astra"
 pub const OPUS_PROVIDER: str = "claude-code"
 pub const OPUS_MODEL: str = "opus-5-6"
 pub const KIMI_PROVIDER: str = "kimi"
+pub const PI_PROVIDER: str = "pi"
+pub const OPENCODE_PROVIDER: str = "opencode"
+pub const PRIME_PROVIDER: str = "prime"
+pub const MISTRAL_PROVIDER: str = "mistral"
+pub const ANTIGRAVITY_PROVIDER: str = "antigravity"
+pub const SUPPORTED_HARNESSES: str = "auto, claude, codex, pi, opencode, prime, kimi, mistral, antigravity"
+pub const BOAT_KEY_MISSING_ERR: str = "BOAT_API_KEY is not set. Create an API key on https://boat.dev and export BOAT_API_KEY before running live commands."
 pub const MANAGED_LABEL_KEY: str = "managed-by"
 pub const MANAGED_LABEL_VAL: str = "boatfactory"
 
@@ -73,7 +80,7 @@ pub fn curl_with_stdin(c: std.sys.Command, input: str) -> Reply needs { std.sys.
 
 pub fn boat_call_headers(method: str, path: str, body: str, extra_headers: Vec<str>) -> Reply needs { std.sys.Process, std.sys.Env } {
     let key = boat_key()
-    if key == "" { return Reply { status: 0, body: "", error: "BOAT_API_KEY is not set" } }
+    if key == "" { return Reply { status: 0, body: "", error: BOAT_KEY_MISSING_ERR.clone() } }
     let base = boat_base(); let url = "${base}${path}"
     let cfg = "header = \"Authorization: Bearer ${key}\"\nheader = \"Accept: application/json\"\n"
     if body != "" { cfg.push("header = \"Content-Type: application/json\"\n") }
@@ -92,9 +99,10 @@ pub fn boat_call_headers(method: str, path: str, body: str, extra_headers: Vec<s
     let args: Vec<str> = ["-sS", "--max-time", "180", "-X", method.clone(), "-K", "-", "-w", "\n%{http_code}"]
     if body != "" { args.push("--data-binary"); args.push(body.clone()) }
     args.push(url.clone())
+    let win = std.os.target() is .Windows
     let c = std.sys.Command {
-        program: "curl",
-        args: args,
+        program: if win { "curl.exe" } else { "curl" },
+        args: args.clone(),
         cwd: "",
         env: .None,
         stdout: std.sys.Stream.Capture,
@@ -102,6 +110,18 @@ pub fn boat_call_headers(method: str, path: str, body: str, extra_headers: Vec<s
         timeout_ns: 0,
     }
     let res = curl_with_stdin(c, cfg)
+    if win && res.status == 0 && res.error == "could not run curl" {
+        let c2 = std.sys.Command {
+            program: "curl",
+            args: args,
+            cwd: "",
+            env: .None,
+            stdout: std.sys.Stream.Capture,
+            stderr: std.sys.Stream.Capture,
+            timeout_ns: 0,
+        }
+        res = curl_with_stdin(c2, cfg)
+    }
     if res.error != "" { return res }
     if res.body.contains(key) { return Reply { status: res.status, body: "", error: "boat response contained the API key; refused" } }
     if res.status >= 400 {
@@ -161,7 +181,7 @@ pub fn derived_idempotency_key(opts: BoatOpts) -> str {
     ""
 }
 
-pub fn boat_create_opts(opts: BoatOpts) -> Reply needs { std.sys.Process, std.sys.Env } {
+pub fn boat_create_opts(opts: BoatOpts) -> Reply needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
     let body = build_create_body(opts)
     let idem = derived_idempotency_key(opts)
     let hdrs: Vec<str> = []
@@ -184,13 +204,13 @@ pub fn boat_create_opts(opts: BoatOpts) -> Reply needs { std.sys.Process, std.sy
             return r
         }
         let wait_s = if r.status == 429 { 4 + attempt * 3 } else { 2 + attempt * 2 }
-        let _ = sh("sleep ${wait_s}")
+        sleep_s(wait_s)
         attempt += 1
     }
     last
 }
 
-pub fn boat_create(no_env: bool) -> Reply needs { std.sys.Process, std.sys.Env } {
+pub fn boat_create(no_env: bool) -> Reply needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
     let role = if no_env { "compute" } else { "writer" }
     boat_create_opts(default_boat_opts(no_env, role))
 }
@@ -222,7 +242,7 @@ pub fn boat_confirm_deleted(id: str) -> bool needs { std.sys.Process, std.sys.En
     st == "deleted" || st == "archived"
 }
 
-pub fn boat_stop_and_delete(id: str) -> str needs { std.sys.Process, std.sys.Env } {
+pub fn boat_stop_and_delete(id: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
     if id == "" { return "none" }
     let stopped = boat_stop(id)
     let attempt: i64 = 0
@@ -238,7 +258,7 @@ pub fn boat_stop_and_delete(id: str) -> str needs { std.sys.Process, std.sys.Env
         }
         if r.status == 409 && attempt < 3 {
             let _ = boat_stop(id)
-            let _ = sh("sleep 2")
+            sleep_s(2)
             attempt += 1
             continue
         }
@@ -517,13 +537,16 @@ pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_con
     // Returns (reply, resolved_model, error, is_infra)
     let ready = boat_wait_ready(id)
     if ready != "" { return ("", "", ready, true) }
-    let body = "{\"prompt\": ${json_quote(prompt)}, \"provider\": ${json_quote(provider)}, \"new\": ${new_conv}"
+    let body = "{\"prompt\": ${json_quote(prompt)}, \"new\": ${new_conv}"
+    if provider.trim() != "" {
+        body.push(", \"provider\": ${json_quote(provider.trim())}")
+    }
     if model.trim() != "" {
         body.push(", \"model\": ${json_quote(model.trim())}")
     }
     body.push("}")
     let q = boat_call("POST", "/sandboxes/${id}/prompt", body)
-    if q.error != "" { return ("", "", q.error.clone(), is_infra_error(q.status, q.error)) }
+    if q.error != "" { return ("", "", add_provider_setup_hint(q.error), is_infra_error(q.status, q.error)) }
     let pid = json_str(q.body, "promptId")
     if pid == "" {
         try {
@@ -561,7 +584,7 @@ pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_con
     }
     if status == "failed" || status == "error" || status == "cancelled" {
         let detail = if run_err != "" { "prompt ended with status ${status}: ${run_err}" } else { "prompt ended with status ${status}" }
-        return ("", resolved_model, detail, true)
+        return ("", resolved_model, add_provider_setup_hint(detail), true)
     }
     let reply = boat_latest_reply(id)
     (reply, resolved_model, "", false)
@@ -626,22 +649,69 @@ pub fn check_on_compute(program: str, expected: str) -> Check needs { std.sys.Pr
     r
 }
 
-pub fn resolve_model(preset: str) -> (str, str) {
-    let p = preset.trim().clone()
-    if p == "" || p == "codex" { return (CODEX_PROVIDER.clone(), CODEX_MODEL.clone()) }
-    if p == "opus" || p == "opus-5.6" || p == "opus-5-6" || p == "claude" || p == "claude-code" { return (OPUS_PROVIDER.clone(), OPUS_MODEL.clone()) }
-    if p == "kimi" || p == "kimi-code" { return (KIMI_PROVIDER.clone(), "") }
-    (CODEX_PROVIDER.clone(), preset.clone())
+pub fn add_provider_setup_hint(err_msg: str) -> str {
+    let lo = ascii_lower(err_msg)
+    let is_cred = lo.contains("provider_not_configured")
+        || lo.contains("not configured")
+        || lo.contains("missing credentials")
+        || lo.contains("no api key")
+        || lo.contains("unsupported provider")
+        || lo.contains("unknown provider")
+        || lo.contains("no credential")
+        || lo.contains("not signed in")
+    if !is_cred { return err_msg.clone() }
+    "${err_msg} (Connect your AI subscription or API key on https://boat.dev -> Agents & Proxying, or pass --harness <${SUPPORTED_HARNESSES}>)"
+}
+
+pub fn writer_display(provider: str, model: str) -> str {
+    let p = provider.trim().clone()
+    let m = model.trim().clone()
+    if p == "" && m == "" { return "boat default".clone() }
+    if p == "" { return m }
+    if m == "" { return p }
+    "${p}/${m}"
 }
 
 pub fn resolve_harness(name: str) -> (str, str, str) {
-    let p = name.trim().clone()
-    if p == "" || p == "codex" { return (CODEX_PROVIDER.clone(), CODEX_MODEL.clone(), "") }
+    let p = ascii_lower(name.trim())
+    if p == "" || p == "auto" || p == "default" { return ("", "", "") }
+    if p == "codex" { return (CODEX_PROVIDER.clone(), CODEX_MODEL.clone(), "") }
     if p == "claude" || p == "opus" || p == "claude-code" || p == "opus-5.6" || p == "opus-5-6" {
         return (OPUS_PROVIDER.clone(), OPUS_MODEL.clone(), "")
     }
     if p == "kimi" || p == "kimi-code" { return (KIMI_PROVIDER.clone(), "", "") }
-    ("", "", "unknown harness '${p}' (supported: codex, claude, kimi)")
+    if p == "pi" { return (PI_PROVIDER.clone(), "", "") }
+    if p == "opencode" { return (OPENCODE_PROVIDER.clone(), "", "") }
+    if p == "prime" || p == "prime-agent" { return (PRIME_PROVIDER.clone(), "", "") }
+    if p == "mistral" || p == "mistral-vibe" { return (MISTRAL_PROVIDER.clone(), "", "") }
+    if p == "antigravity" || p == "agy" || p == "gemini" { return (ANTIGRAVITY_PROVIDER.clone(), "", "") }
+    ("", "", "unknown harness '${name.trim()}' (supported: ${SUPPORTED_HARNESSES})")
+}
+
+pub fn resolve_harness_with_model(name: str, model_override: str) -> (str, str, str) {
+    let (prov, default_model, herr) = resolve_harness(name)
+    if herr != "" { return ("", "", herr) }
+    let ov = model_override.trim().clone()
+    if ov == "" { return (prov, default_model, "") }
+    let lo = ascii_lower(ov)
+    if lo == "default" || lo == "auto" { return (prov, "", "") }
+    (prov, ov, "")
+}
+
+pub fn resolve_model(preset: str) -> (str, str) {
+    let p = preset.trim().clone()
+    if p == "" || ascii_lower(p) == "auto" || ascii_lower(p) == "default" { return ("", "") }
+    let (hp, hm, herr) = resolve_harness(p)
+    if herr == "" { return (hp, hm) }
+    if find_opt(p, ":") is .Some(colon) {
+        let prefix = p[0..colon].trim().clone()
+        let rest = p[colon + 1..p.len()].trim().clone()
+        if prefix != "" && rest != "" {
+            let (pp, _, perr) = resolve_harness(prefix)
+            if perr == "" && pp != "" { return (pp, rest) }
+        }
+    }
+    ("", p)
 }
 
 pub struct LimitsInfo { can_start: bool, active: i64, max_conc: i64, min_rem: i64, hr_rem: i64, day_rem: i64 }
@@ -756,7 +826,7 @@ pub fn cmd_limits(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, st
     0
 }
 
-pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio } {
+pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
     let dry_run = args.contains("--dry-run")
     let include_running = args.contains("--include-running")
     let run_filter = flag_value(args, "--run").trim().clone()
@@ -866,15 +936,36 @@ test "parse_managed_sandboxes strictly excludes Boats without managed-by=boatfac
     assert res[0].run_id == "r1"
 }
 
-test "resolve_harness supports codex, claude, kimi and rejects unknown" {
+test "resolve_harness supports all 8 Boat harnesses plus auto and rejects unknown" {
+    let (p0, m0, e0) = resolve_harness("auto")
+    assert e0 == "" && p0 == "" && m0 == ""
     let (p1, m1, e1) = resolve_harness("codex")
     assert e1 == "" && p1 == "codex" && m1 == "gpt-6.3-astra"
     let (p2, m2, e2) = resolve_harness("claude")
     assert e2 == "" && p2 == "claude-code" && m2 == "opus-5-6"
     let (p3, m3, e3) = resolve_harness("kimi")
     assert e3 == "" && p3 == "kimi" && m3 == ""
-    let (_, _, e4) = resolve_harness("unknown-bot")
-    assert e4 != ""
+    let (p4, m4, e4) = resolve_harness("pi")
+    assert e4 == "" && p4 == "pi" && m4 == ""
+    let (p5, m5, e5) = resolve_harness("opencode")
+    assert e5 == "" && p5 == "opencode" && m5 == ""
+    let (p6, m6, e6) = resolve_harness("prime")
+    assert e6 == "" && p6 == "prime" && m6 == ""
+    let (p7, m7, e7) = resolve_harness("mistral")
+    assert e7 == "" && p7 == "mistral" && m7 == ""
+    let (p8, m8, e8) = resolve_harness("antigravity")
+    assert e8 == "" && p8 == "antigravity" && m8 == ""
+    let (p9, m9, e9) = resolve_harness_with_model("claude", "claude-sonnet-5")
+    assert e9 == "" && p9 == "claude-code" && m9 == "claude-sonnet-5"
+    let (p10, m10, e10) = resolve_harness_with_model("codex", "default")
+    assert e10 == "" && p10 == "codex" && m10 == ""
+    let (rp, rm) = resolve_model("pi:google:gemini-4-neon")
+    assert rp == "pi" && rm == "google:gemini-4-neon"
+    let (dp, dm) = resolve_model("")
+    assert dp == "" && dm == ""
+    assert add_provider_setup_hint("provider_not_configured").contains("Agents & Proxying")
+    let (_, _, ex) = resolve_harness("unknown-bot")
+    assert ex != ""
 }
 
 test "compute_stagger_seconds adapts to per-minute quota" {

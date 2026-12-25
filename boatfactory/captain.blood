@@ -257,7 +257,7 @@ pub fn cmd_autocaptain(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let provider = resolved.0
     let model_name = resolved.1
 
-    let writer_label = if mode == "compute" { "none (compute-only)".clone() } else { model_name.clone() }
+    let writer_label = if mode == "compute" { "none (compute-only)".clone() } else { writer_display(provider, model_name) }
     out("Boatfactory ${VERSION} — AutoCaptain Live Grid (${std.text.join(lanes, ", ")}, mode: ${mode}, writer: ${writer_label})\n\n")
     let pre = run_checks(root)
     let eng = run_engine(root, 4, 2, true)

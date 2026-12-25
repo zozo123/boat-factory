@@ -221,3 +221,18 @@ test "update asset matches this platform" {
     let a = update_asset_name()
     assert a.starts_with("boatfactory-")
 }
+
+test "replace_binary swaps target file on every platform" {
+    provide { std.sys.Host } {
+        let dir = std.path.join(scratch_temp_dir(), "bf-test-upd-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
+        ensure_dir(dir)
+        let target = std.path.join(dir, if std.os.target() is .Windows { "boatfactory.exe" } else { "boatfactory" })
+        let staged = "${target}.new"
+        assert write_text_file(target, "old-version")
+        assert write_text_file(staged, "new-version")
+        assert replace_binary(target, staged)
+        assert read_or(target, "") == "new-version"
+        cleanup_old_binaries(target)
+        remove_tree_quiet(dir)
+    }
+}

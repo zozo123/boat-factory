@@ -6,6 +6,7 @@ pub fn resolve_self_bin() -> str needs { std.sys.Env, std.sys.Process } {
     // The platform's own path of the running binary works on Linux, macOS, and Windows.
     let native = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => "" }
     if native.trim() != "" { return native.trim().clone() }
+    if std.os.target() is .Windows { return "boatfactory.exe" }
     let p = sh("if [ -e /proc/$$PPID/exe ]; then readlink -f /proc/$$PPID/exe; elif command -v boatfactory >/dev/null 2>&1; then command -v boatfactory; else echo boatfactory; fi")
     if p.ok && p.stdout.trim() != "" { return p.stdout.trim().clone() }
     "boatfactory"
@@ -22,6 +23,7 @@ pub fn cmd_spawn(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let verify_cmd = flag_value(args, "--verify-cmd").trim().clone()
     let harness_one = flag_value(args, "--harness").trim().clone()
     let harnesses_csv = flag_value(args, "--harnesses").trim().clone()
+    let model_override = flag_value(args, "--model").trim().clone()
     let size_raw = flag_value(args, "--size").trim().clone()
     let ttl_raw = flag_value(args, "--ttl").trim().clone()
     let from_snap = flag_value(args, "--from").trim().clone()
@@ -79,7 +81,7 @@ pub fn cmd_spawn(args: Vec<str>) -> u8 needs { std.sys.Host } {
         return 2
     }
 
-    let harnesses_label = if harnesses_csv != "" { harnesses_csv.clone() } else if harness_one != "" { harness_one.clone() } else { "codex".clone() }
+    let harnesses_label = if harnesses_csv != "" { harnesses_csv.clone() } else if harness_one != "" { harness_one.clone() } else { "auto".clone() }
     let prompt_text = read_or(prompt_file, "")
     let idem_key = if idem_key_raw == "auto" {
         compute_auto_idempotency_key(ws.path, ws.base_sha, prompt_text, verify_cmd, "${harnesses_label}|rev=${review_h}|from=${from_snap}")
@@ -121,6 +123,7 @@ pub fn cmd_spawn(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let largs: Vec<str> = ["loop", "--run-id", run_id.clone(), "--workspace", ws.path.clone(), "--prompt", prompt_file.clone(), "--verify-cmd", verify_cmd.clone(), "--size", size.clone(), "--ttl", "${ttl}", "--max-iters", "${max_iters}"]
     if harness_one != "" { largs.push("--harness"); largs.push(harness_one.clone()) }
     if harnesses_csv != "" { largs.push("--harnesses"); largs.push(harnesses_csv.clone()) }
+    if model_override != "" { largs.push("--model"); largs.push(model_override.clone()) }
     if from_snap != "" { largs.push("--from"); largs.push(from_snap.clone()) }
     if idem_key != "" { largs.push("--idempotency-key"); largs.push(idem_key.clone()) }
     if review_h != "" { largs.push("--review"); largs.push(review_h.clone()) }
@@ -255,9 +258,15 @@ pub fn cmd_apply(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.
 
 test "apply_patch_verified holds without human_ok, rejects tampered hash and moved HEAD, and applies cleanly with human_ok" {
     provide { std.sys.Host } {
-        let p = sh("TMP=$$(mktemp -d) && cd $$TMP && git init -q && git config user.email t@t && git config user.name t && printf 'hello\n' > a.txt && git add a.txt && git commit -q -m init && echo $$TMP")
-        assert p.ok
-        let dir = p.stdout.trim().clone()
+        let dir = std.path.join(scratch_temp_dir(), "bf-test-apply-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
+        ensure_dir(dir)
+        assert run("git", ["-C", dir.clone(), "init", "-q"], "").ok
+        assert run("git", ["-C", dir.clone(), "config", "user.email", "t@t"], "").ok
+        assert run("git", ["-C", dir.clone(), "config", "user.name", "t"], "").ok
+        assert run("git", ["-C", dir.clone(), "config", "core.autocrlf", "false"], "").ok
+        assert write_text_file(std.path.join(dir, "a.txt"), "hello\n")
+        assert run("git", ["-C", dir.clone(), "add", "a.txt"], "").ok
+        assert run("git", ["-C", dir.clone(), "commit", "-q", "-m", "init"], "").ok
         let ws = inspect_workspace(dir)
         assert ws.ok
         let patch = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-hello\n+world\n"
@@ -287,12 +296,12 @@ test "apply_patch_verified holds without human_ok, rejects tampered hash and mov
         assert inspect_workspace(dir).base_sha == ws.base_sha
 
         // 4. After a new commit moves HEAD -> rejected as stale base_sha
-        let mv = sh("cd ${shell_quote(dir)} && git add a.txt && git commit -q -m moved")
-        assert mv.ok
+        assert run("git", ["-C", dir.clone(), "add", "a.txt"], "").ok
+        assert run("git", ["-C", dir.clone(), "commit", "-q", "-m", "moved"], "").ok
         let (ok4, dec4, _, _, _) = apply_patch_verified(rec_p, "", true)
         assert !ok4 && dec4 == "rejected"
 
-        let _ = sh("rm -rf ${shell_quote(dir)}")
+        remove_tree_quiet(dir)
     }
 }
 

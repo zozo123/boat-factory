@@ -681,7 +681,7 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let started = now_utc()
     let resolved = resolve_model(model_preset)
     let provider = resolved.0
-    let model_name = if mode == "compute" { "none (compute-only)".clone() } else { resolved.1 }
+    let model_name = if mode == "compute" { "none (compute-only)".clone() } else { writer_display(provider, resolved.1) }
     out("Boatfactory ${VERSION} — Fleet Run (${scenario}, mode: ${mode}, writer: ${model_name})\n\n")
 
     out("1. Pre-run audit & CrystalFab engine\n")

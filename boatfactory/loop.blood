@@ -294,6 +294,7 @@ pub fn loop_receipt_md(a: LoopAttempt) -> str {
 pub fn run_single_harness_loop(
     run_id: str,
     harness: str,
+    model_override: str,
     ws: WorkspaceInfo,
     ws_b64: str,
     prompt_text: str,
@@ -307,7 +308,7 @@ pub fn run_single_harness_loop(
     out_dir: str,
     write_ledger_meta: bool,
 ) -> LoopAttempt needs { std.sys.Host } {
-    let (provider, model_init, herr) = resolve_harness(harness)
+    let (provider, model_init, herr) = resolve_harness_with_model(harness, model_override)
     let started = now_utc()
     let a = LoopAttempt {
         run_id: run_id.clone(),
@@ -704,7 +705,8 @@ pub fn run_cross_family_review(
 
 pub fn loop_usage() needs { std.sys.Stdio } {
     err("usage: boatfactory loop --workspace <repo-or-worktree> --prompt <file> --verify-cmd \"<cmd>\"\n")
-    err("       [--harness codex|claude|kimi] [--harnesses codex,claude,kimi]\n")
+    err("       [--harness auto|claude|codex|pi|opencode|prime|kimi|mistral|antigravity] [--model <model>]\n")
+    err("       [--harnesses claude,codex,kimi,...] [--review <harness>]\n")
     err("       [--size small|default|large|xlarge] [--ttl 600] [--from <snapshot>]\n")
     err("       [--max-iters 1] [--run-id <id>] [--idempotency-key <key>] [--out <dir>] [--json]\n")
 }
@@ -716,6 +718,7 @@ pub fn cmd_loop(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let verify_cmd = flag_value(args, "--verify-cmd").trim().clone()
     let harness_one = flag_value(args, "--harness").trim().clone()
     let harnesses_csv = flag_value(args, "--harnesses").trim().clone()
+    let model_override = flag_value(args, "--model").trim().clone()
     let size_raw = flag_value(args, "--size").trim().clone()
     let ttl_raw = flag_value(args, "--ttl").trim().clone()
     let from_snap = flag_value(args, "--from").trim().clone()
@@ -806,7 +809,7 @@ pub fn cmd_loop(args: Vec<str>) -> u8 needs { std.sys.Host } {
         return 1
     }
     if boat_key() == "" {
-        let msg = "BOAT_API_KEY is not set"
+        let msg = BOAT_KEY_MISSING_ERR.clone()
         if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("loop: ${msg}\n") }
         return 1
     }
@@ -826,15 +829,15 @@ pub fn cmd_loop(args: Vec<str>) -> u8 needs { std.sys.Host } {
         }
         return run_harness_race(run_id, hlist, ws, prompt_file, verify_cmd, size, ttl, from_snap, max_iters, idem_key, out_dir, stagger_override, review_h, as_json)
     }
-    let harness = if harness_one != "" { harness_one.clone() } else if harnesses_csv != "" { harnesses_csv.clone() } else { "codex".clone() }
-    let (_, _, vh_err) = resolve_harness(harness)
+    let harness = if harness_one != "" { harness_one.clone() } else if harnesses_csv != "" { harnesses_csv.clone() } else { "auto".clone() }
+    let (_, _, vh_err) = resolve_harness_with_model(harness, model_override)
     if vh_err != "" {
         if as_json { out("{\"ok\": false, \"error\": ${json_quote(vh_err)}}\n") } else { err("loop: ${vh_err}\n") }
         return 2
     }
 
     let attempt = run_single_harness_loop(
-        run_id, harness, ws, ws_b64, prompt_text, prompt_file, verify_cmd,
+        run_id, harness, model_override, ws, ws_b64, prompt_text, prompt_file, verify_cmd,
         size, ttl, from_snap, max_iters, idem_key, out_dir, true
     )
     if review_h != "" && attempt.decision == "held" && attempt.patch_text.trim() != "" {
@@ -881,7 +884,7 @@ pub fn cmd_loop(args: Vec<str>) -> u8 needs { std.sys.Host } {
     } else {
         out("Boatfactory ${VERSION} — Workspace Loop (${attempt.run_id})\n\n")
         out("  workspace:    ${attempt.workspace} (base ${short(attempt.base_sha, 12)}, dirty=${yes_no(attempt.dirty)})\n")
-        out("  harness:      ${attempt.harness} (${attempt.provider} / ${attempt.model})\n")
+        out("  harness:      ${attempt.harness} (${writer_display(attempt.provider, attempt.model)})\n")
         out("  iterations:   ${attempt.iterations_used}/${attempt.max_iters}\n")
         out("  compute_ok:   ${mark(attempt.compute_ok)} (exit=${attempt.checker_exit_code}, no_credentials=${yes_no(attempt.no_credentials)})\n")
         out("  sec_ok:       ${mark(attempt.sec_ok)}\n")

@@ -238,9 +238,16 @@ test "strip_scratch_from_patch removes scratch hunks and preserves real code hun
 
 test "inspect_workspace and pack_workspace_b64 include uncommitted changes" {
     provide { std.sys.Host } {
-        let p = sh("TMP=$$(mktemp -d) && cd $$TMP && git init -q && git config user.email t@t && git config user.name t && echo base > a.txt && git add a.txt && git commit -q -m init && echo dirty >> a.txt && echo untracked > b.txt && echo $$TMP")
-        assert p.ok
-        let dir = p.stdout.trim().clone()
+        let dir = std.path.join(scratch_temp_dir(), "bf-test-pack-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
+        ensure_dir(dir)
+        assert run("git", ["-C", dir.clone(), "init", "-q"], "").ok
+        assert run("git", ["-C", dir.clone(), "config", "user.email", "t@t"], "").ok
+        assert run("git", ["-C", dir.clone(), "config", "user.name", "t"], "").ok
+        assert write_text_file(std.path.join(dir, "a.txt"), "base\n")
+        assert run("git", ["-C", dir.clone(), "add", "a.txt"], "").ok
+        assert run("git", ["-C", dir.clone(), "commit", "-q", "-m", "init"], "").ok
+        assert write_text_file(std.path.join(dir, "a.txt"), "base\ndirty\n")
+        assert write_text_file(std.path.join(dir, "b.txt"), "untracked\n")
         let info = inspect_workspace(dir)
         assert info.ok
         assert info.base_sha.len() == 40
@@ -248,7 +255,7 @@ test "inspect_workspace and pack_workspace_b64 include uncommitted changes" {
         let (b64, perr) = pack_workspace_b64(dir)
         assert perr == ""
         assert b64.len() > 20
-        let _ = sh("rm -rf ${shell_quote(dir)}")
+        remove_tree_quiet(dir)
     }
 }
 

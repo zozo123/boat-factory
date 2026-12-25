@@ -222,7 +222,7 @@ pub fn cmd_context(args: Vec<str>) -> u8 needs { std.sys.Host } {
 }
 
 pub fn run_usage() needs { std.sys.Stdio } {
-    err("usage: boatfactory run --task \"<task>\" --expect \"<expected stdout>\" [--out out/program.py] [--model codex|opus] [--human-ok]
+    err("usage: boatfactory run --task \"<task>\" --expect \"<expected stdout>\" [--out out/program.py] [--harness auto|claude|codex|pi|opencode|prime|kimi|mistral|antigravity] [--model <model>] [--human-ok]
 ")
 }
 
@@ -231,7 +231,8 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let expect = flag_value(args, "--expect").trim().clone()
     let out_path = flag_value(args, "--out").trim().clone()
     if out_path == "" { out_path = "out/program.py".clone() }
-    let model_preset = flag_value(args, "--model")
+    let harness_arg = flag_value(args, "--harness").trim().clone()
+    let model_preset = flag_value(args, "--model").trim().clone()
     let human_ok = args.contains("--human-ok")
 
     if task == "" {
@@ -247,9 +248,18 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
     let started = now_utc()
     let root = find_root()
-    let resolved = resolve_model(model_preset)
-    let provider = resolved.0
-    let model = resolved.1
+    let provider = ""
+    let model = ""
+    if harness_arg != "" {
+        let (hp, hm, herr) = resolve_harness_with_model(harness_arg, model_preset)
+        if herr != "" { err("run: ${herr}\n"); return 2 }
+        provider = hp
+        model = hm
+    } else {
+        let resolved = resolve_model(model_preset)
+        provider = resolved.0
+        model = resolved.1
+    }
     let created: Vec<str> = []
     let stopped: Vec<str> = []
     let empty_engine = EngineResult {
@@ -268,7 +278,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
 ")
     out("  expect:   ${expect}
 ")
-    out("  writer:   ${model} (${provider})
+    out("  writer:   ${writer_display(provider, model)}
 ")
     out("  output:   ${out_path}
 ")

@@ -89,6 +89,17 @@ Each time you run `boatfactory`, it asks GitHub for the latest release. If there
 
 If you are offline, the checksum does not match, or the folder is not writable, nothing changes and your command runs as usual. Set `BOATFACTORY_NO_SELF_UPDATE=1` to turn this off.
 
+### Use your own AI subscriptions
+
+You do not need OpenAI, Anthropic, or other AI keys on your computer.
+
+Sign in to your existing AI subscriptions (Claude Pro/Max, ChatGPT Plus/Pro, Kimi, Mistral, Google) or add API keys once on boat.dev under **Agents & Proxying**. Locally, `boatfactory` only needs `BOAT_API_KEY`.
+
+- By default (`--harness auto`), writer Boats use whatever default harness and subscription you chose on boat.dev.
+- You can pick any of Boat's 8 harnesses: `claude`, `codex`, `pi`, `opencode`, `prime`, `kimi`, `mistral`, or `antigravity`.
+- Pass `--model <model>` to pick a specific model (or `--model default` to let Boat choose the harness default).
+- Checker Boats still run with `noEnv=true`, so they never see your subscriptions or keys.
+
 ## Change a local repo
 
 <p align="center">
@@ -112,7 +123,7 @@ boatfactory base build --workspace . --setup-cmd "npm ci" --name myrepo-base
 boatfactory loop --workspace . --prompt task.md --verify-cmd "npm test" --from myrepo-base
 ```
 
-Other options: `--harness codex|claude|kimi` picks one writer, `--size small|default|large|xlarge` sets the Boat size, `--ttl <seconds>` sets how long a Boat may live, and `--idempotency-key <key|auto>` stops a retry from starting the same run twice.
+Other options: `--harness auto|claude|codex|pi|opencode|prime|kimi|mistral|antigravity` picks one writer (default `auto`, your boat.dev default), `--model <model>` picks a specific model, `--size small|default|large|xlarge` sets the Boat size, `--ttl <seconds>` sets how long a Boat may live, and `--idempotency-key <key|auto>` stops a retry from starting the same run twice.
 
 ### Background runs
 

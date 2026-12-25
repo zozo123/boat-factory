@@ -27,7 +27,7 @@ pub fn parse_harnesses(csv: str) -> (Vec<str>, str) {
         if !out_h.contains(h) { out_h.push(h) }
     }
     if out_h.len() == 0 {
-        return ([], "no harnesses specified (supported: codex, claude, kimi)")
+        return ([], "no harnesses specified (supported: ${SUPPORTED_HARNESSES})")
     }
     (out_h, "")
 }

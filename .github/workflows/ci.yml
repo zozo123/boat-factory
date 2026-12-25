@@ -230,10 +230,15 @@ jobs:
         working-directory: boatfactory
         run: |
           blood --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood build --release --target windows-x64 -o ..\boatfactory-windows-amd64.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood build --release --target windows-arm64 -o ..\boatfactory-windows-arm64.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Smoke-test standalone Windows x64 binary (no Boat CLI, no Blood, no Python)
         run: |
           $pkg = Get-Content boatfactory/package.blood -Raw

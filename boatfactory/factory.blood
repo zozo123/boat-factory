@@ -85,7 +85,8 @@ pub fn cmd_factory(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
     let loop_cases: Vec<LoopCase> = []
     if live_loop {
-        out("\n4. Closed loop on live Boats (writer: ${resolve_model(model).1})\n")
+        let rm = resolve_model(model)
+        out("\n4. Closed loop on live Boats (writer: ${writer_display(rm.0, rm.1)})\n")
         if boat_key() == "" {
             out("  BOAT_API_KEY is not set\n")
         } else {

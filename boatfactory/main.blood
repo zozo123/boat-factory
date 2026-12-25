@@ -33,7 +33,8 @@ pub fn center() needs { std.sys.Stdio } {
     out("  boatfactory loop         Send local repo/worktree (with uncommitted changes) to writer Boat,\n")
     out("                           verify git patch on fresh noEnv=true checker Boat:\n")
     out("                           --workspace <dir> --prompt <file> --verify-cmd \"<cmd>\"\n")
-    out("                           [--harnesses codex,claude,kimi] [--review <h>] [--max-iters N] [--idempotency-key <k|auto>]\n")
+    out("                           [--harness auto|claude|codex|pi|opencode|prime|kimi|mistral|antigravity] [--model <m>]\n")
+    out("                           [--harnesses claude,codex,kimi,...] [--review <h>] [--max-iters N] [--idempotency-key <k|auto>]\n")
     out("                           [--stagger S] [--size S] [--ttl N] [--from SNAP] [--json]\n")
     out("  boatfactory fanout       Multi-track wave fan-out & fan-in (--spec <json> | --workspaces d1,d2 --prompt <f> --verify-cmd \"<c>\") [--max-parallel N] [--json]\n")
     out("  boatfactory spawn        Launch loop in background (--detach) with idempotent dedupe [--json]\n")
@@ -155,8 +156,8 @@ pub fn main() -> u8 needs { std.sys.Host } {
     dispatch(args)
 }
 
-test "version is v5.0.0" {
-    assert VERSION == "v5.0.0"
+test "version is v5.0.1" {
+    assert VERSION == "v5.0.1"
 }
 
 test "parse_fleet_mode and resolve_fleet_args enforce valid non-conflicting targets" {
@@ -193,9 +194,9 @@ test "built-in copies match the repo files" {
     provide { std.sys.Host } {
         let root = find_root()
         assert root != ""
-        assert read_or(std.path.join(root, "sources.lock.json"), "") == SOURCES_LOCK
-        assert read_or(std.path.join(root, "engine.lock.json"), "") == ENGINE_LOCK
-        assert read_or(std.path.join(root, "AGENTS.md"), "") == AGENTS_RULES
-        assert read_or(std.path.join(root, "skills/boatfactory/SKILL.md"), "") == SKILL_BOATFACTORY
+        assert normalize_lf(read_or(std.path.join(root, "sources.lock.json"), "")) == normalize_lf(SOURCES_LOCK)
+        assert normalize_lf(read_or(std.path.join(root, "engine.lock.json"), "")) == normalize_lf(ENGINE_LOCK)
+        assert normalize_lf(read_or(std.path.join(root, "AGENTS.md"), "")) == normalize_lf(AGENTS_RULES)
+        assert normalize_lf(read_or(std.path.join(root, "skills/boatfactory/SKILL.md"), "")) == normalize_lf(SKILL_BOATFACTORY)
     }
 }

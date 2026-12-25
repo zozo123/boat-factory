@@ -1,6 +1,6 @@
 namespace boatfactory
 
-pub const VERSION: str = "v5.0.0"
+pub const VERSION: str = "v5.0.1"
 pub const TAGLINE: str = "Boat factory is your low-maintenance, affordable BFF"
 
 pub fn out(s: str) needs { std.sys.Stdio } {
@@ -63,17 +63,49 @@ pub fn sh(script: str) -> Proc needs { std.sys.Process } {
 }
 
 pub fn has_program(name: str) -> bool needs { std.sys.Process } {
+    if std.os.target() is .Windows {
+        if run("where.exe", [name.clone()], "").ok { return true }
+        return run(name, ["--version"], "").ok
+    }
     if run("sh", ["-c", "command -v ${name} >/dev/null 2>&1"], "").ok { return true }
-    if run("where.exe", [name.clone()], "").ok { return true }
     run(name, ["--version"], "").ok
 }
 
 pub fn current_dir() -> str needs { std.sys.Process } {
+    if std.os.target() is .Windows {
+        let w = run("cmd.exe", ["/C", "cd"], "")
+        if w.ok && w.stdout.trim() != "" { return w.stdout.trim().clone() }
+        return ""
+    }
     let p = run("sh", ["-c", "pwd"], "")
     if p.ok && p.stdout.trim() != "" { return p.stdout.trim().clone() }
-    let w = run("cmd.exe", ["/C", "cd"], "")
-    if w.ok && w.stdout.trim() != "" { return w.stdout.trim().clone() }
     ""
+}
+
+pub fn normalize_lf(s: str) -> str {
+    let out_s = ""
+    for line in s.split("\n") {
+        if out_s != "" { out_s.push("\n") }
+        let l = if line.ends_with("\r") { line[0..line.len() - 1].clone() } else { line.clone() }
+        out_s.push(l)
+    }
+    out_s
+}
+
+pub fn remove_tree_quiet(path: str) needs { std.sys.Fs } {
+    let entries = try { std.sys.Fs.list(path)? } catch { std.sys.IoError { .. } => {
+        try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => () }
+        return
+    } }
+    for e in entries {
+        let child = std.path.join(path, e.name)
+        if e.kind is .Dir {
+            remove_tree_quiet(child)
+        } else {
+            try { std.sys.Fs.remove(child)? } catch { std.sys.IoError { .. } => () }
+        }
+    }
+    try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => () }
 }
 
 pub fn env_var(name: str) -> str needs { std.sys.Env } {
@@ -236,43 +268,13 @@ pub fn first_hex_token(s: str) -> str {
     ""
 }
 
-pub fn sha256_text(text: str) -> str needs { std.sys.Process } {
-    let p1 = run_stdin("sha256sum", [], "", text)
-    if p1.ok {
-        let h = first_hex_token(p1.stdout)
-        if h != "" { return h }
-    }
-    let p2 = run_stdin("shasum", ["-a", "256"], "", text)
-    if p2.ok {
-        let h = first_hex_token(p2.stdout)
-        if h != "" { return h }
-    }
-    let p3 = run_stdin("openssl", ["dgst", "-sha256"], "", text)
-    if p3.ok {
-        let h = first_hex_token(p3.stdout)
-        if h != "" { return h }
-    }
-    ""
+pub fn sha256_text(text: str) -> str {
+    std.enc.hex_str_in(std.crypto.sha256(std.bytes.of_str(text)), std.enc.Case.Lower)
 }
 
-pub fn sha256_file(path: str) -> str needs { std.sys.Process, std.sys.Fs } {
-    let p1 = run("sha256sum", [path.clone()], "")
-    if p1.ok {
-        let h = first_hex_token(p1.stdout)
-        if h != "" { return h }
-    }
-    let p2 = run("shasum", ["-a", "256", path.clone()], "")
-    if p2.ok {
-        let h = first_hex_token(p2.stdout)
-        if h != "" { return h }
-    }
-    let p3 = run("openssl", ["dgst", "-sha256", path.clone()], "")
-    if p3.ok {
-        let h = first_hex_token(p3.stdout)
-        if h != "" { return h }
-    }
-    let content = read_or(path, "")
-    sha256_text(content)
+pub fn sha256_file(path: str) -> str needs { std.sys.Fs } {
+    let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return "" }
+    std.enc.hex_str_in(std.crypto.sha256(bytes), std.enc.Case.Lower)
 }
 
 /// Cross-platform signal to a pid through Blood's own process API (POSIX kill / Windows OpenProcess).
