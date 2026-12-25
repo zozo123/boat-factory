@@ -263,7 +263,7 @@ jobs:
           }
       - name: Detached start smoke on Windows x64 (helper and spawn --detach, no Boat created)
         run: |
-          $bin = .\boatfactory-windows-amd64.exe
+          $bin = (Resolve-Path .\boatfactory-windows-amd64.exe).Path
           $work = Join-Path $env:RUNNER_TEMP ("bf-detach-" + [guid]::NewGuid().ToString("N"))
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           $env:BOATFACTORY_HOME = Join-Path $work "home"
