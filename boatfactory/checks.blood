@@ -43,7 +43,7 @@ pub fn source_rows() -> Vec<SourceRow> {
 pub fn find_root() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let home = env_var("BOAT_FACTORY_HOME").trim().clone()
     if home != "" && exists(std.path.join(home, "sources.lock.json")) { return home }
-    let start = sh("pwd").stdout.trim().clone()
+    let start = current_dir()
     if start == "" { return "" }
     let d = start.clone()
     loop {

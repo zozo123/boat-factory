@@ -5,48 +5,191 @@ on:
   pull_request:
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  static:
+    name: Static & policy checks
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install the Blood language and Clang
+      - name: No Python in the product path
+        run: |
+          if git ls-files | grep -E '\.py$'; then echo "Python files remain"; exit 1; fi
+      - name: Version consistency
+        run: |
+          pkg_ver=$(grep 'version:' boatfactory/package.blood | sed 's/.*"(.*)".*/\1/')
+          util_ver=$(grep 'pub const VERSION' boatfactory/util.blood | sed 's/.*"v\(.*)".*/\1/')
+          echo "package.blood=$pkg_ver util.blood=$util_ver"
+          test "$pkg_ver" = "$util_ver"
+
+  linux:
+    name: Linux (${{ matrix.asset }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x64
+            asset: boatfactory-linux-amd64
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+            asset: boatfactory-linux-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.23 and Clang
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q clang lld
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
           sh /tmp/install-blood.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Build and test boatfactory (Blood)
+      - name: Check, test, and build
         working-directory: boatfactory
         run: |
-          blood --version || true
+          blood --version
           blood check
           blood test
-          blood build --release -o ../bin/boatfactory
-      - name: boatfactory commands (repo & standalone /tmp check, no live Boats)
+          blood build --release --target ${{ matrix.target }} -o ../${{ matrix.asset }}
+      - name: Enforce portable glibc (highest GLIBC symbol <= 2.34)
         run: |
-          ./bin/boatfactory > /dev/null
-          ./bin/boatfactory version | grep -x "boatfactory v2.5.2"
-          ./bin/boatfactory check
-          ./bin/boatfactory context > /dev/null
-          ./bin/boatfactory context --skill > /dev/null
-          ./bin/boatfactory possibilities > /dev/null
-          ./bin/boatfactory store > /dev/null
-          ./bin/boatfactory autocaptain
-          ./bin/boatfactory fleet --scenario logo
-          ./bin/boatfactory fleet --scenario evolution
-          ./bin/boatfactory fleet --scenario math
-          ./bin/boatfactory run && exit 1 || true
-          ./bin/boatfactory run --task "sum of 1 to 3" && exit 1 || true
-          ./bin/boatfactory sources > /dev/null
-          ./bin/boatfactory insights > /dev/null
-          ./bin/boatfactory theory > /dev/null
-          ./bin/boatfactory crystalfab
-          ./bin/boatfactory promote --compute-ok --proof-present --test-result '{"tests_passed":true,"exit_code":0,"output":"385"}' && exit 1 || true
-          ./bin/boatfactory factory
-          # Verify standalone binary works outside the repo checkout (for all Boat users)
-          cp ./bin/boatfactory /tmp/boatfactory-standalone
-          (cd /tmp && ./boatfactory-standalone version | grep -x "boatfactory v2.5.2" && ./boatfactory-standalone check && ./boatfactory-standalone fleet --scenario logo > /dev/null)
+          top=$(objdump -T ${{ matrix.asset }} | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -1)
+          echo "highest GLIBC symbol: $top"
+          if [ "$(printf '%s\n%s\n' "$top" 2.34 | sort -V | tail -1)" != "2.34" ]; then
+            echo "${{ matrix.asset }} needs GLIBC_$top, above 2.34"; exit 1
+          fi
+      - name: Smoke-test repo and standalone CLI (no Boat CLI, no Blood, no Python)
+        run: |
+          ver="boatfactory v$(grep 'version:' boatfactory/package.blood | sed 's/.*"\(.*\)".*/\1/')"
+          ./${{ matrix.asset }} > /dev/null
+          ./${{ matrix.asset }} version | grep -x "$ver"
+          ./${{ matrix.asset }} check
+          ./${{ matrix.asset }} context > /dev/null
+          ./${{ matrix.asset }} context --skill > /dev/null
+          ./${{ matrix.asset }} possibilities > /dev/null
+          ./${{ matrix.asset }} store > /dev/null
+          ./${{ matrix.asset }} autocaptain
+          ./${{ matrix.asset }} fleet --scenario logo
+          ./${{ matrix.asset }} fleet --scenario evolution
+          ./${{ matrix.asset }} fleet --scenario math
+          ./${{ matrix.asset }} run && exit 1 || true
+          ./${{ matrix.asset }} run --task "sum of 1 to 3" && exit 1 || true
+          ./${{ matrix.asset }} sources > /dev/null
+          ./${{ matrix.asset }} insights > /dev/null
+          ./${{ matrix.asset }} theory > /dev/null
+          ./${{ matrix.asset }} crystalfab
+          ./${{ matrix.asset }} promote --compute-ok --proof-present --test-result '{"tests_passed":true,"exit_code":0,"output":"385"}' && exit 1 || true
+          ./${{ matrix.asset }} factory
+          cp ./${{ matrix.asset }} /tmp/boatfactory-standalone
+          chmod +x /tmp/boatfactory-standalone
+          (cd /tmp && ./boatfactory-standalone version | grep -x "$ver" && ./boatfactory-standalone check && ./boatfactory-standalone autocaptain > /dev/null && ./boatfactory-standalone fleet --scenario logo > /dev/null && ./boatfactory-standalone factory > /dev/null)
           rm -f /tmp/boatfactory-standalone
-      - name: No Python in the product path
+
+  macos:
+    name: macOS (arm64 + x64 cross-compile)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.23
         run: |
-          if git ls-files | grep -E '\.py$'; then echo "Python files remain"; exit 1; fi
+          curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
+          sh /tmp/install-blood.sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Check, test, and build arm64 + x64
+        working-directory: boatfactory
+        run: |
+          blood --version
+          blood check
+          blood test
+          blood build --release --target macos-arm64 -o ../boatfactory-darwin-arm64
+          blood build --release --target macos-x64 -o ../boatfactory-darwin-amd64
+      - name: Verify Mach-O architectures and smoke-test arm64
+        run: |
+          file boatfactory-darwin-arm64 boatfactory-darwin-amd64
+          file boatfactory-darwin-arm64 | grep -q "arm64"
+          file boatfactory-darwin-amd64 | grep -q "x86_64"
+          ver="boatfactory v$(grep 'version:' boatfactory/package.blood | sed 's/.*"\(.*\)".*/\1/')"
+          cp ./boatfactory-darwin-arm64 /tmp/boatfactory-standalone
+          chmod +x /tmp/boatfactory-standalone
+          (cd /tmp && ./boatfactory-standalone > /dev/null && ./boatfactory-standalone version | grep -x "$ver" && ./boatfactory-standalone check && ./boatfactory-standalone autocaptain > /dev/null && ./boatfactory-standalone fleet --scenario logo > /dev/null && ./boatfactory-standalone factory > /dev/null)
+          rm -f /tmp/boatfactory-standalone
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boatfactory-darwin-amd64-ci
+          path: boatfactory-darwin-amd64
+
+  macos-intel-smoke:
+    name: macOS Intel smoke test (macos-15-intel)
+    needs: [macos]
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: boatfactory-darwin-amd64-ci
+          path: /tmp/bf-intel
+      - name: Run standalone Intel Mac binary
+        run: |
+          ver="boatfactory v$(grep 'version:' boatfactory/package.blood | sed 's/.*"\(.*\)".*/\1/')"
+          uname -m
+          chmod +x /tmp/bf-intel/boatfactory-darwin-amd64
+          (cd /tmp && /tmp/bf-intel/boatfactory-darwin-amd64 > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 version | grep -x "$ver" && /tmp/bf-intel/boatfactory-darwin-amd64 check && /tmp/bf-intel/boatfactory-darwin-amd64 autocaptain > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 fleet --scenario logo > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 factory > /dev/null)
+
+  windows:
+    name: Windows (x64 + arm64 probe)
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.23 and verify LLVM/curl
+        run: |
+          $llvmBin = Join-Path $env:ProgramFiles "LLVM\bin"
+          if (Test-Path "$llvmBin\clang.exe") {
+            $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            $env:PATH = "$llvmBin;$env:PATH"
+          }
+          curl.exe --version | Select-Object -First 1
+          curl.exe -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.ps1 -o "$env:RUNNER_TEMP\install-blood.ps1"
+          pwsh -File "$env:RUNNER_TEMP\install-blood.ps1" -Version 0.0.23 -InstallRoot "$env:RUNNER_TEMP\blood" -NoPathUpdate
+          "$env:RUNNER_TEMP\blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Check, test, and build Windows x64
+        working-directory: boatfactory
+        run: |
+          blood --version
+          blood check
+          blood test
+          blood build --release --target windows-x64 -o ..\boatfactory-windows-amd64.exe
+      - name: Smoke-test standalone Windows x64 binary (no Boat CLI, no Blood, no Python)
+        run: |
+          $pkg = Get-Content boatfactory/package.blood -Raw
+          $pkgVer = ([regex]::Match($pkg, 'version:\s*"([^"]+)"')).Groups[1].Value
+          $want = "boatfactory v$pkgVer"
+          $tmp = Join-Path $env:TEMP "bf-win-smoke"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          $exe = Join-Path $tmp "boatfactory.exe"
+          Copy-Item .\boatfactory-windows-amd64.exe $exe -Force
+          Push-Location $tmp
+          try {
+            & $exe | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "help failed" }
+            $got = (& $exe version).Trim()
+            if ($got -ne $want) { throw "version mismatch: got '$got', want '$want'" }
+            & $exe check
+            if ($LASTEXITCODE -ne 0) { throw "check failed" }
+            & $exe autocaptain
+            if ($LASTEXITCODE -ne 0) { throw "autocaptain failed" }
+            & $exe fleet --scenario logo | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "fleet logo failed" }
+            & $exe factory
+            if ($LASTEXITCODE -ne 0) { throw "factory failed" }
+          } finally {
+            Pop-Location
+            Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+          }
+      - name: Probe Windows ARM64 cross-compile (non-blocking)
+        working-directory: boatfactory
+        continue-on-error: true
+        run: |
+          blood build --release --target windows-arm64 -o ..\boatfactory-windows-arm64.exe
+          if (Test-Path ..\boatfactory-windows-arm64.exe) {
+            Get-Item ..\boatfactory-windows-arm64.exe | Select-Object Name, Length
+          }

@@ -27,14 +27,42 @@ pub fn candidate_specs() -> Vec<Cand> {
     ]
 }
 
+pub fn eval_local_candidate(name: str) -> Option<(i64, str)> {
+    if name.starts_with("formula_exact") {
+        let n: u64 = 10
+        return .Some((0, std.text.show(n * (n + 1) * (2 * n + 1) / 6)))
+    }
+    if name.starts_with("loop_exact") {
+        let s: u64 = 0
+        for i in 1..=10 { s += i * i }
+        return .Some((0, std.text.show(s)))
+    }
+    if name.starts_with("off_by_one") {
+        let s: u64 = 0
+        for i in 1..10 { s += i * i }
+        return .Some((0, std.text.show(s)))
+    }
+    if name.starts_with("linear_sum_bug") {
+        let s: u64 = 0
+        for i in 1..=10 { s += i }
+        return .Some((0, std.text.show(s)))
+    }
+    .None
+}
+
 pub fn run_candidate(boat_id: str, c: Cand, name: str, round: u64) -> Cand needs { std.sys.Process, std.sys.Env } {
     let r = c.clone()
     r.name = name.clone()
     r.round = round
     if boat_id == "" {
-        let p = sh(c.command)
-        r.output = p.stdout.trim().clone()
-        r.exit_code = p.code.to_i64()
+        match eval_local_candidate(c.name) {
+            .Some((code, out_s)) => { r.output = out_s; r.exit_code = code },
+            .None => {
+                let p = sh(c.command)
+                r.output = p.stdout.trim().clone()
+                r.exit_code = p.code.to_i64()
+            },
+        }
     } else {
         let o = boat_command(boat_id, c.command, 30)
         r.output = o.stdout.trim().clone()

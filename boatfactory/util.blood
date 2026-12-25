@@ -1,6 +1,6 @@
 namespace boatfactory
 
-pub const VERSION: str = "v2.5.2"
+pub const VERSION: str = "v2.5.3"
 pub const TAGLINE: str = "Boat factory is your low-maintenance, affordable BFF"
 
 pub fn out(s: str) needs { std.sys.Stdio } {
@@ -41,7 +41,17 @@ pub fn sh(script: str) -> Proc needs { std.sys.Process } {
 }
 
 pub fn has_program(name: str) -> bool needs { std.sys.Process } {
-    sh("command -v ${name} >/dev/null 2>&1").ok
+    if run("sh", ["-c", "command -v ${name} >/dev/null 2>&1"], "").ok { return true }
+    if run("where.exe", [name.clone()], "").ok { return true }
+    run(name, ["--version"], "").ok
+}
+
+pub fn current_dir() -> str needs { std.sys.Process } {
+    let p = run("sh", ["-c", "pwd"], "")
+    if p.ok && p.stdout.trim() != "" { return p.stdout.trim().clone() }
+    let w = run("cmd.exe", ["/C", "cd"], "")
+    if w.ok && w.stdout.trim() != "" { return w.stdout.trim().clone() }
+    ""
 }
 
 pub fn env_var(name: str) -> str needs { std.sys.Env } {

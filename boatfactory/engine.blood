@@ -78,13 +78,18 @@ pub fn cmd_crystalfab(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
 pub fn build_swf(dir: str) -> str needs { std.sys.Process, std.sys.Fs } {
     let bin = std.path.join(dir, "target/release/swf")
+    let bin_exe = std.path.join(dir, "target/release/swf.exe")
     let stamp = std.path.join(dir, "target/release/.boatfactory-pin")
-    if exists(bin) && read_or(stamp, "").trim() == engine_commit() { return bin }
+    if read_or(stamp, "").trim() == engine_commit() {
+        if exists(bin) { return bin }
+        if exists(bin_exe) { return bin_exe }
+    }
     if !has_program("cargo") { return "" }
     let b = run("cargo", ["build", "--release", "--locked", "-p", "swf-cli"], dir)
-    if !b.ok || !exists(bin) { return "" }
+    let found = if exists(bin) { bin } else if exists(bin_exe) { bin_exe } else { "" }
+    if !b.ok || found == "" { return "" }
     try { std.sys.write_text(stamp, engine_commit())? } catch { std.sys.IoError { .. } => () }
-    bin
+    found
 }
 
 pub fn phase_observation(candidates: u64, kept: u64, winner: bool) -> str {
