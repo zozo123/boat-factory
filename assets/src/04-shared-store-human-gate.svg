@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1220" viewBox="0 0 1600 1220" role="img" aria-label="Where files go, and who approves them. Writer text reaches the Store Boat by way of your computer, which scans it for secrets. A failed check is rejected even with --human-ok. A passed check is held until a person promotes it.">
+<defs>
+<marker id="m-ink" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#1C1814"/></marker>
+<marker id="m-writer" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#9A4326"/></marker>
+<marker id="m-teal" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#1C5560"/></marker>
+<marker id="m-gate" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#855A0C"/></marker>
+<marker id="m-ok" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#25603A"/></marker>
+<marker id="m-bad" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#8E2F27"/></marker>
+<marker id="m-plan" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#8C7D6C"/></marker>
+<marker id="m-ink2" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#55493E"/></marker>
+<marker id="m-hair" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#C9BCA9"/></marker>
+</defs>
+<rect width="1600" height="1220" fill="#F6F1E7"/>
+<line x1="72.0" y1="46.0" x2="1528.0" y2="46.0" stroke="#1C1814" stroke-width="3.4"/>
+<line x1="72.0" y1="54.0" x2="1528.0" y2="54.0" stroke="#1C1814" stroke-width="1"/>
+<text x="72.0" y="86.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="18" font-weight="600" fill="#1C1814" text-anchor="start" letter-spacing="2.8">BOATFACTORY  ·  SHARED STORE AND HUMAN GATE</text>
+<text x="1528.0" y="86.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="18" font-weight="600" fill="#55493E" text-anchor="end" letter-spacing="2.8">FIG. 4</text>
+<text x="72.0" y="150.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="60" font-weight="500" fill="#1C1814" text-anchor="start">Where files go, and who approves them</text>
+<text x="72.0" y="194.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="28" font-weight="400" fill="#55493E" text-anchor="start" font-style="italic">One shared Store Boat keeps files in memory instead of Amazon S3. A person has the final say.</text>
+<line x1="72.0" y1="220.0" x2="1528.0" y2="220.0" stroke="#1C1814" stroke-width="1"/>
+<line x1="72.0" y1="1048.0" x2="1528.0" y2="1048.0" stroke="#1C1814" stroke-width="1"/>
+<text x="72.0" y="1086.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="21" font-weight="700" fill="#1C1814" text-anchor="start">Fig. 4</text>
+<text x="148.0" y="1086.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="24" font-weight="400" fill="#55493E" text-anchor="start">Writer text reaches the Store Boat by way of your computer, which scans it for secrets.</text>
+<text x="72.0" y="1118.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="24" font-weight="400" fill="#55493E" text-anchor="start">A failed check is rejected even with --human-ok. A passed check is held until a person promotes it.</text>
+<line x1="72.0" y1="1158.0" x2="1528.0" y2="1158.0" stroke="#C9BCA9" stroke-width="1"/>
+<text x="72.0" y="1190.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="21" font-weight="400" fill="#55493E" text-anchor="start" font-style="italic">Boat factory is your low-maintenance, affordable BFF</text>
+<text x="1528.0" y="1190.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="16" font-weight="600" fill="#55493E" text-anchor="end" letter-spacing="2">BOATFACTORY V3.0.0</text>
+<text x="72.0" y="262.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#55493E" text-anchor="start" letter-spacing="2.2">THE SHARED STORE</text>
+<line x1="72.0" y1="412.0" x2="352.0" y2="412.0" stroke="#9A4326" stroke-width="4"/>
+<text x="72.0" y="442.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#9A4326" text-anchor="start" letter-spacing="2.2">USES A MODEL</text>
+<text x="72.0" y="484.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Writer Boat</text>
+<text x="72.0" y="519.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Proposes candidates.</text>
+<text x="72.0" y="549.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Never gets the store token.</text>
+<text x="72.0" y="579.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Sends text to your computer.</text>
+<line x1="470.0" y1="302.0" x2="300.0" y2="302.0" stroke="#1C1814" stroke-width="4"/>
+<text x="470.0" y="332.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#55493E" text-anchor="start" letter-spacing="2.2">SCANS, THEN SAVES</text>
+<text x="470.0" y="374.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Your computer</text>
+<text x="470.0" y="410.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">boatfactory runs here.</text>
+<text x="470.0" y="440.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">It scans writer text for</text>
+<text x="470.0" y="470.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">secrets before saving it.</text>
+<line x1="890.0" y1="302.0" x2="1190.0" y2="302.0" stroke="#1C5560" stroke-width="4"/>
+<text x="890.0" y="332.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#1C5560" text-anchor="start" letter-spacing="2.2">SHARED BY EVERY LANE</text>
+<text x="890.0" y="374.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="34" font-weight="500" fill="#1C1814" text-anchor="start">Store Boat</text>
+<text x="890.0" y="409.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">No model, no AI keys.</text>
+<text x="890.0" y="439.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Kept in memory.</text>
+<text x="890.0" y="469.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Every request needs</text>
+<text x="890.0" y="499.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">the run's token.</text>
+<line x1="1290.0" y1="302.0" x2="1528.0" y2="302.0" stroke="#1C5560" stroke-width="4"/>
+<text x="1290.0" y="332.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#1C5560" text-anchor="start" letter-spacing="2.2">NO MODEL</text>
+<text x="1290.0" y="374.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Compute Boats</text>
+<text x="1290.0" y="409.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Pull candidates</text>
+<text x="1290.0" y="439.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">over HTTPS. Run or</text>
+<text x="1290.0" y="469.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">score them. Push results</text>
+<text x="1290.0" y="499.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">and scores back.</text>
+<path d="M356,472 L410,472 L410,366 L460,366" fill="none" stroke="#1C1814" stroke-width="1.8" stroke-linejoin="miter" marker-end="url(#m-ink)"/>
+<rect x="262.4" y="437.0" width="145.6" height="29.0" fill="#F6F1E7"/>
+<text x="408.0" y="456.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="20" font-weight="400" fill="#55493E" text-anchor="end" font-style="italic">candidate text</text>
+<line x1="776.0" y1="284.0" x2="880.0" y2="284.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<rect x="750.8" y="253.0" width="164.4" height="29.0" fill="#F6F1E7"/>
+<text x="833.0" y="272.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="20" font-weight="400" fill="#55493E" text-anchor="middle" font-style="italic">save, after scan</text>
+<line x1="1196.0" y1="288.0" x2="1280.0" y2="288.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<rect x="1217.2" y="299.0" width="51.6" height="29.0" fill="#F6F1E7"/>
+<text x="1243.0" y="318.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="20" font-weight="400" fill="#55493E" text-anchor="middle" font-style="italic">pull</text>
+<line x1="1280.0" y1="252.0" x2="1196.0" y2="252.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<rect x="1193.7" y="221.0" width="98.6" height="29.0" fill="#F6F1E7"/>
+<text x="1243.0" y="240.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="20" font-weight="400" fill="#55493E" text-anchor="middle" font-style="italic">push back</text>
+<line x1="890.0" y1="552.0" x2="1190.0" y2="552.0" stroke="#C9BCA9" stroke-width="1"/>
+<text x="890.0" y="586.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="22" font-weight="400" fill="#1C1814" text-anchor="start" font-style="italic">No AWS account. No S3 bucket.</text>
+<text x="890.0" y="616.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="22" font-weight="400" fill="#1C1814" text-anchor="start" font-style="italic">Grid lanes share one Store Boat.</text>
+<line x1="72.0" y1="720.0" x2="1528.0" y2="720.0" stroke="#855A0C" stroke-width="4"/>
+<line x1="72.0" y1="728.0" x2="1528.0" y2="728.0" stroke="#855A0C" stroke-width="1.4"/>
+<text x="72.0" y="760.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#855A0C" text-anchor="start" letter-spacing="2.2">THE HUMAN GATE</text>
+<text x="72.0" y="804.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="38" font-weight="500" fill="#1C1814" text-anchor="start">A person decides</text>
+<text x="72.0" y="850.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#55493E" text-anchor="start" letter-spacing="2.2">COMPUTE CHECK</text>
+<text x="560.0" y="850.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#55493E" text-anchor="start" letter-spacing="2.2">WHAT HAPPENS NEXT</text>
+<text x="1180.0" y="850.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#55493E" text-anchor="start" letter-spacing="2.2">OUTCOME</text>
+<line x1="72.0" y1="864.0" x2="1528.0" y2="864.0" stroke="#1C1814" stroke-width="1.2"/>
+<text x="72.0" y="908.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="25" font-weight="500" fill="#1C1814" text-anchor="start">Failed</text>
+<text x="560.0" y="908.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="24" font-weight="400" fill="#55493E" text-anchor="start">Always rejected, even with --human-ok.</text>
+<line x1="1180.0" y1="899.0" x2="1210.0" y2="899.0" stroke="#8E2F27" stroke-width="4"/>
+<text x="1222.0" y="908.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="26" font-weight="600" fill="#8E2F27" text-anchor="start">Rejected</text>
+<line x1="72.0" y1="922.0" x2="1528.0" y2="922.0" stroke="#C9BCA9" stroke-width="1"/>
+<text x="72.0" y="954.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="25" font-weight="500" fill="#1C1814" text-anchor="start">Passed</text>
+<text x="560.0" y="954.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="24" font-weight="400" fill="#55493E" text-anchor="start">Saved with a receipt, and waits.</text>
+<line x1="1180.0" y1="945.0" x2="1210.0" y2="945.0" stroke="#855A0C" stroke-width="4"/>
+<text x="1222.0" y="954.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="26" font-weight="600" fill="#855A0C" text-anchor="start">Held</text>
+<line x1="72.0" y1="968.0" x2="1528.0" y2="968.0" stroke="#C9BCA9" stroke-width="1"/>
+<text x="72.0" y="1000.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="25" font-weight="500" fill="#1C1814" text-anchor="start">Passed, and a person passes --human-ok</text>
+<text x="560.0" y="1000.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="24" font-weight="400" fill="#55493E" text-anchor="start">A person approves it.</text>
+<line x1="1180.0" y1="991.0" x2="1210.0" y2="991.0" stroke="#25603A" stroke-width="4"/>
+<text x="1222.0" y="1000.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="26" font-weight="600" fill="#25603A" text-anchor="start">Promoted</text>
+<line x1="72.0" y1="1014.0" x2="1528.0" y2="1014.0" stroke="#C9BCA9" stroke-width="1"/>
+</svg>

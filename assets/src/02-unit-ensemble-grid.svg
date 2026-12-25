@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1400" viewBox="0 0 1600 1400" role="img" aria-label="Unit, ensemble, grid. A unit is one task. An ensemble is several candidates for one job. A grid is several ensembles sharing one Store Boat. A large grid is a plan only; live runs stay small.">
+<defs>
+<marker id="m-ink" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#1C1814"/></marker>
+<marker id="m-writer" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#9A4326"/></marker>
+<marker id="m-teal" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#1C5560"/></marker>
+<marker id="m-gate" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#855A0C"/></marker>
+<marker id="m-ok" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#25603A"/></marker>
+<marker id="m-bad" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#8E2F27"/></marker>
+<marker id="m-plan" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#8C7D6C"/></marker>
+<marker id="m-ink2" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#55493E"/></marker>
+<marker id="m-hair" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#C9BCA9"/></marker>
+</defs>
+<rect width="1600" height="1400" fill="#F6F1E7"/>
+<line x1="72.0" y1="46.0" x2="1528.0" y2="46.0" stroke="#1C1814" stroke-width="3.4"/>
+<line x1="72.0" y1="54.0" x2="1528.0" y2="54.0" stroke="#1C1814" stroke-width="1"/>
+<text x="72.0" y="86.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="18" font-weight="600" fill="#1C1814" text-anchor="start" letter-spacing="2.8">BOATFACTORY  ·  FLEET SIZES</text>
+<text x="1528.0" y="86.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="18" font-weight="600" fill="#55493E" text-anchor="end" letter-spacing="2.8">FIG. 2</text>
+<text x="72.0" y="150.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="60" font-weight="500" fill="#1C1814" text-anchor="start">Unit, ensemble, grid</text>
+<text x="72.0" y="194.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="28" font-weight="400" fill="#55493E" text-anchor="start" font-style="italic">Each size is built from the one before it. Every size ends at the same human gate.</text>
+<line x1="72.0" y1="220.0" x2="1528.0" y2="220.0" stroke="#1C1814" stroke-width="1"/>
+<line x1="72.0" y1="1228.0" x2="1528.0" y2="1228.0" stroke="#1C1814" stroke-width="1"/>
+<text x="72.0" y="1266.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="21" font-weight="700" fill="#1C1814" text-anchor="start">Fig. 2</text>
+<text x="148.0" y="1266.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="24" font-weight="400" fill="#55493E" text-anchor="start">A unit is one task. An ensemble is several candidates for one job. A grid is several ensembles sharing one Store Boat.</text>
+<text x="72.0" y="1298.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="24" font-weight="400" fill="#55493E" text-anchor="start">A large grid is a plan only; live runs stay small.</text>
+<line x1="72.0" y1="1338.0" x2="1528.0" y2="1338.0" stroke="#C9BCA9" stroke-width="1"/>
+<text x="72.0" y="1370.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="21" font-weight="400" fill="#55493E" text-anchor="start" font-style="italic">Boat factory is your low-maintenance, affordable BFF</text>
+<text x="1528.0" y="1370.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="16" font-weight="600" fill="#55493E" text-anchor="end" letter-spacing="2">BOATFACTORY V3.0.0</text>
+<text x="72.0" y="294.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="46" font-weight="500" fill="#1C1814" text-anchor="start">Unit</text>
+<text x="72.0" y="332.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="25" font-weight="400" fill="#55493E" text-anchor="start" font-style="italic">one task</text>
+<text x="72.0" y="374.0" font-family="'IBM Plex Mono', 'DejaVu Sans Mono', monospace" font-size="21" font-weight="500" fill="#1C1814" text-anchor="start">boatfactory run</text>
+<text x="72.0" y="416.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">One Writer Boat writes</text>
+<text x="72.0" y="446.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">one program. One Compute</text>
+<text x="72.0" y="476.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Boat runs it and checks</text>
+<text x="72.0" y="506.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">the answer.</text>
+<line x1="400.0" y1="320.0" x2="700.0" y2="320.0" stroke="#9A4326" stroke-width="4"/>
+<text x="400.0" y="350.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#9A4326" text-anchor="start" letter-spacing="2.2">USES A MODEL</text>
+<text x="400.0" y="392.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Writer Boat</text>
+<text x="400.0" y="427.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Writes one program.</text>
+<line x1="880.0" y1="320.0" x2="1200.0" y2="320.0" stroke="#1C5560" stroke-width="4"/>
+<text x="880.0" y="350.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#1C5560" text-anchor="start" letter-spacing="2.2">NO MODEL</text>
+<text x="880.0" y="392.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Compute Boat</text>
+<text x="880.0" y="427.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Runs it and checks the answer.</text>
+<line x1="1330.0" y1="320.0" x2="1528.0" y2="320.0" stroke="#855A0C" stroke-width="4"/>
+<line x1="1330.0" y1="328.0" x2="1528.0" y2="328.0" stroke="#855A0C" stroke-width="1.4"/>
+<text x="1330.0" y="358.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#855A0C" text-anchor="start" letter-spacing="2.2">A PERSON DECIDES</text>
+<text x="1330.0" y="400.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Human gate</text>
+<text x="1330.0" y="435.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Held until a</text>
+<text x="1330.0" y="465.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">person says OK.</text>
+<line x1="706.0" y1="302.0" x2="870.0" y2="302.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<rect x="701.1" y="271.0" width="173.8" height="29.0" fill="#F6F1E7"/>
+<text x="788.0" y="290.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="20" font-weight="400" fill="#55493E" text-anchor="middle" font-style="italic">via your computer</text>
+<line x1="1206.0" y1="302.0" x2="1320.0" y2="302.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<line x1="72.0" y1="540.0" x2="1528.0" y2="540.0" stroke="#C9BCA9" stroke-width="1"/>
+<text x="72.0" y="604.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="46" font-weight="500" fill="#1C1814" text-anchor="start">Ensemble</text>
+<text x="72.0" y="642.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="25" font-weight="400" fill="#55493E" text-anchor="start" font-style="italic">one job, several candidates</text>
+<text x="72.0" y="684.0" font-family="'IBM Plex Mono', 'DejaVu Sans Mono', monospace" font-size="21" font-weight="500" fill="#1C1814" text-anchor="start">boatfactory fleet</text>
+<text x="72.0" y="726.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">A writer proposes several</text>
+<text x="72.0" y="756.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">candidates. They wait in the</text>
+<text x="72.0" y="786.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Store Boat. A Compute Boat</text>
+<text x="72.0" y="816.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">pulls each one and scores it.</text>
+<line x1="400.0" y1="630.0" x2="630.0" y2="630.0" stroke="#9A4326" stroke-width="4"/>
+<text x="400.0" y="660.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#9A4326" text-anchor="start" letter-spacing="2.2">USES A MODEL</text>
+<text x="400.0" y="702.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="31" font-weight="500" fill="#1C1814" text-anchor="start">Writer Boat</text>
+<text x="400.0" y="737.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Proposes 3 candidates.</text>
+<line x1="720.0" y1="630.0" x2="940.0" y2="630.0" stroke="#1C5560" stroke-width="4"/>
+<text x="720.0" y="660.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#1C5560" text-anchor="start" letter-spacing="2.2">SHARED</text>
+<text x="720.0" y="702.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="31" font-weight="500" fill="#1C1814" text-anchor="start">Store Boat</text>
+<text x="720.0" y="737.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Holds the candidates.</text>
+<line x1="1010.0" y1="630.0" x2="1260.0" y2="630.0" stroke="#1C5560" stroke-width="4"/>
+<text x="1010.0" y="660.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#1C5560" text-anchor="start" letter-spacing="2.2">NO MODEL</text>
+<text x="1010.0" y="702.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="31" font-weight="500" fill="#1C1814" text-anchor="start">Compute Boat</text>
+<text x="1010.0" y="737.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Pulls each try, scores it.</text>
+<line x1="1330.0" y1="630.0" x2="1528.0" y2="630.0" stroke="#855A0C" stroke-width="4"/>
+<line x1="1330.0" y1="638.0" x2="1528.0" y2="638.0" stroke="#855A0C" stroke-width="1.4"/>
+<text x="1330.0" y="668.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#855A0C" text-anchor="start" letter-spacing="2.2">A PERSON DECIDES</text>
+<text x="1330.0" y="710.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Human gate</text>
+<text x="1330.0" y="745.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Held until a</text>
+<text x="1330.0" y="775.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">person says OK.</text>
+<line x1="636.0" y1="612.0" x2="710.0" y2="612.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<rect x="586.1" y="581.0" width="173.8" height="29.0" fill="#F6F1E7"/>
+<text x="673.0" y="600.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="20" font-weight="400" fill="#55493E" text-anchor="middle" font-style="italic">via your computer</text>
+<line x1="946.0" y1="612.0" x2="1000.0" y2="612.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<line x1="1266.0" y1="612.0" x2="1320.0" y2="612.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<line x1="72.0" y1="860.0" x2="1528.0" y2="860.0" stroke="#C9BCA9" stroke-width="1"/>
+<text x="72.0" y="924.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="46" font-weight="500" fill="#1C1814" text-anchor="start">Grid</text>
+<text x="72.0" y="962.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="25" font-weight="400" fill="#55493E" text-anchor="start" font-style="italic">several ensembles, one store</text>
+<text x="72.0" y="1004.0" font-family="'IBM Plex Mono', 'DejaVu Sans Mono', monospace" font-size="21" font-weight="500" fill="#1C1814" text-anchor="start">boatfactory autocaptain</text>
+<text x="72.0" y="1046.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">AutoCaptain plans a 4×4 grid</text>
+<text x="72.0" y="1076.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">of ensembles. A large grid is</text>
+<text x="72.0" y="1106.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">a plan. Live runs stay small.</text>
+<rect x="72.0" y="1142.0" width="22.0" height="22.0" fill="none" stroke="#1C5560" stroke-width="2.2"/>
+<text x="106.0" y="1160.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="21" font-weight="400" fill="#55493E" text-anchor="start">Solid: a lane a live run uses.</text>
+<rect x="72.0" y="1176.0" width="22.0" height="22.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<text x="106.0" y="1194.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="21" font-weight="400" fill="#55493E" text-anchor="start">Dashed: planned, not run live.</text>
+<rect x="400.0" y="916.0" width="62.0" height="62.0" fill="none" stroke="#1C5560" stroke-width="2.2"/>
+<text x="431.0" y="954.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="19" font-weight="600" fill="#1C5560" text-anchor="middle">logo</text>
+<rect x="472.0" y="916.0" width="62.0" height="62.0" fill="none" stroke="#1C5560" stroke-width="2.2"/>
+<text x="503.0" y="954.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="19" font-weight="600" fill="#1C5560" text-anchor="middle">math</text>
+<rect x="544.0" y="916.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<rect x="616.0" y="916.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<rect x="400.0" y="988.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<rect x="472.0" y="988.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<rect x="544.0" y="988.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<rect x="616.0" y="988.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<rect x="400.0" y="1060.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<rect x="472.0" y="1060.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<rect x="544.0" y="1060.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<rect x="616.0" y="1060.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<rect x="400.0" y="1132.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<rect x="472.0" y="1132.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<rect x="544.0" y="1132.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<rect x="616.0" y="1132.0" width="62.0" height="62.0" fill="none" stroke="#8C7D6C" stroke-width="1.4" stroke-dasharray="6 5"/>
+<line x1="880.0" y1="950.0" x2="1210.0" y2="950.0" stroke="#1C5560" stroke-width="4"/>
+<text x="880.0" y="980.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#1C5560" text-anchor="start" letter-spacing="2.2">ONE FOR ALL LANES</text>
+<text x="880.0" y="1022.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">1 shared Store Boat</text>
+<text x="880.0" y="1057.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Every live lane uses it.</text>
+<line x1="1330.0" y1="950.0" x2="1528.0" y2="950.0" stroke="#855A0C" stroke-width="4"/>
+<line x1="1330.0" y1="958.0" x2="1528.0" y2="958.0" stroke="#855A0C" stroke-width="1.4"/>
+<text x="1330.0" y="988.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#855A0C" text-anchor="start" letter-spacing="2.2">A PERSON DECIDES</text>
+<text x="1330.0" y="1030.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Human gate</text>
+<text x="1330.0" y="1065.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Every lane is held</text>
+<text x="1330.0" y="1095.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">for a person.</text>
+<line x1="688.0" y1="932.0" x2="870.0" y2="932.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<rect x="725.0" y="901.0" width="108.0" height="29.0" fill="#F6F1E7"/>
+<text x="779.0" y="920.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="20" font-weight="400" fill="#55493E" text-anchor="middle" font-style="italic">live lanes</text>
+<line x1="1216.0" y1="932.0" x2="1320.0" y2="932.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+</svg>

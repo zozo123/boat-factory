@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1160" viewBox="0 0 1600 1160" role="img" aria-label="Two modes: compute only, or compute + intelligence. In compute mode no model is involved, and a second Compute Boat checks the results again. In hybrid mode a Writer Boat proposes and a Compute Boat scores, so the writer never checks its own work.">
+<defs>
+<marker id="m-ink" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#1C1814"/></marker>
+<marker id="m-writer" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#9A4326"/></marker>
+<marker id="m-teal" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#1C5560"/></marker>
+<marker id="m-gate" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#855A0C"/></marker>
+<marker id="m-ok" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#25603A"/></marker>
+<marker id="m-bad" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#8E2F27"/></marker>
+<marker id="m-plan" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#8C7D6C"/></marker>
+<marker id="m-ink2" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#55493E"/></marker>
+<marker id="m-hair" viewBox="0 0 12 12" refX="10.5" refY="6" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><path d="M1,1 L11,6 L1,11 L3.2,6 z" fill="#C9BCA9"/></marker>
+</defs>
+<rect width="1600" height="1160" fill="#F6F1E7"/>
+<line x1="72.0" y1="46.0" x2="1528.0" y2="46.0" stroke="#1C1814" stroke-width="3.4"/>
+<line x1="72.0" y1="54.0" x2="1528.0" y2="54.0" stroke="#1C1814" stroke-width="1"/>
+<text x="72.0" y="86.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="18" font-weight="600" fill="#1C1814" text-anchor="start" letter-spacing="2.8">BOATFACTORY  ·  FLEET MODES</text>
+<text x="1528.0" y="86.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="18" font-weight="600" fill="#55493E" text-anchor="end" letter-spacing="2.8">FIG. 3</text>
+<text x="72.0" y="150.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="60" font-weight="500" fill="#1C1814" text-anchor="start">Two modes: compute only, or compute + intelligence</text>
+<text x="72.0" y="194.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="28" font-weight="400" fill="#55493E" text-anchor="start" font-style="italic">Both modes keep the check separate from the work, use the Store Boat, and end at the human gate.</text>
+<line x1="72.0" y1="220.0" x2="1528.0" y2="220.0" stroke="#1C1814" stroke-width="1"/>
+<line x1="72.0" y1="988.0" x2="1528.0" y2="988.0" stroke="#1C1814" stroke-width="1"/>
+<text x="72.0" y="1026.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="21" font-weight="700" fill="#1C1814" text-anchor="start">Fig. 3</text>
+<text x="148.0" y="1026.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="24" font-weight="400" fill="#55493E" text-anchor="start">In compute mode no model is involved, and a second Compute Boat checks the results again.</text>
+<text x="72.0" y="1058.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="24" font-weight="400" fill="#55493E" text-anchor="start">In hybrid mode a Writer Boat proposes and a Compute Boat scores, so the writer never checks its own work.</text>
+<line x1="72.0" y1="1098.0" x2="1528.0" y2="1098.0" stroke="#C9BCA9" stroke-width="1"/>
+<text x="72.0" y="1130.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="21" font-weight="400" fill="#55493E" text-anchor="start" font-style="italic">Boat factory is your low-maintenance, affordable BFF</text>
+<text x="1528.0" y="1130.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="16" font-weight="600" fill="#55493E" text-anchor="end" letter-spacing="2">BOATFACTORY V3.0.0</text>
+<text x="72.0" y="292.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="44" font-weight="500" fill="#1C1814" text-anchor="start">Compute only</text>
+<text x="352.0" y="290.0" font-family="'IBM Plex Mono', 'DejaVu Sans Mono', monospace" font-size="21" font-weight="500" fill="#1C5560" text-anchor="start">--mode compute</text>
+<text x="1528.0" y="290.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="23" font-weight="400" fill="#55493E" text-anchor="end" font-style="italic">No model anywhere. Every Boat runs with no AI keys.</text>
+<line x1="72.0" y1="312.0" x2="1528.0" y2="312.0" stroke="#C9BCA9" stroke-width="1"/>
+<line x1="72.0" y1="372.0" x2="372.0" y2="372.0" stroke="#1C5560" stroke-width="4"/>
+<text x="72.0" y="402.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#1C5560" text-anchor="start" letter-spacing="2.2">NO MODEL</text>
+<text x="72.0" y="444.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Compute Boat 1</text>
+<text x="72.0" y="479.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Does the work.</text>
+<line x1="490.0" y1="372.0" x2="770.0" y2="372.0" stroke="#1C5560" stroke-width="4"/>
+<text x="490.0" y="402.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#1C5560" text-anchor="start" letter-spacing="2.2">SHARED</text>
+<text x="490.0" y="444.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Store Boat</text>
+<text x="490.0" y="479.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Holds the results.</text>
+<line x1="890.0" y1="372.0" x2="1190.0" y2="372.0" stroke="#1C5560" stroke-width="4"/>
+<text x="890.0" y="402.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#1C5560" text-anchor="start" letter-spacing="2.2">NO MODEL</text>
+<text x="890.0" y="444.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Compute Boat 2</text>
+<text x="890.0" y="479.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Checks them again.</text>
+<line x1="1330.0" y1="372.0" x2="1528.0" y2="372.0" stroke="#855A0C" stroke-width="4"/>
+<line x1="1330.0" y1="380.0" x2="1528.0" y2="380.0" stroke="#855A0C" stroke-width="1.4"/>
+<text x="1330.0" y="410.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#855A0C" text-anchor="start" letter-spacing="2.2">A PERSON DECIDES</text>
+<text x="1330.0" y="452.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Human gate</text>
+<text x="1330.0" y="487.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Held until a</text>
+<text x="1330.0" y="517.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">person says OK.</text>
+<line x1="380.0" y1="354.0" x2="480.0" y2="354.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<line x1="778.0" y1="354.0" x2="880.0" y2="354.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<line x1="1198.0" y1="354.0" x2="1320.0" y2="354.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<text x="72.0" y="542.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="23" font-weight="400" fill="#55493E" text-anchor="start" font-style="italic">Example: Pell equation solvers, a prime sieve, and SHA-256.</text>
+<text x="72.0" y="686.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="44" font-weight="500" fill="#1C1814" text-anchor="start">Compute + intelligence</text>
+<text x="562.0" y="684.0" font-family="'IBM Plex Mono', 'DejaVu Sans Mono', monospace" font-size="21" font-weight="500" fill="#9A4326" text-anchor="start">--mode hybrid</text>
+<text x="1528.0" y="684.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="23" font-weight="400" fill="#55493E" text-anchor="end" font-style="italic">A Writer Boat uses a model to propose. Compute Boats check.</text>
+<line x1="72.0" y1="706.0" x2="1528.0" y2="706.0" stroke="#C9BCA9" stroke-width="1"/>
+<line x1="72.0" y1="766.0" x2="302.0" y2="766.0" stroke="#9A4326" stroke-width="4"/>
+<text x="72.0" y="796.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#9A4326" text-anchor="start" letter-spacing="2.2">USES A MODEL</text>
+<text x="72.0" y="838.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Writer Boat</text>
+<text x="72.0" y="873.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Proposes ideas.</text>
+<line x1="400.0" y1="766.0" x2="250.0" y2="766.0" stroke="#1C1814" stroke-width="4"/>
+<text x="400.0" y="796.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#55493E" text-anchor="start" letter-spacing="2.2">SCANS FOR SECRETS</text>
+<text x="400.0" y="838.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Your computer</text>
+<text x="400.0" y="874.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Then saves them</text>
+<text x="400.0" y="904.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">to the Store Boat.</text>
+<line x1="740.0" y1="766.0" x2="960.0" y2="766.0" stroke="#1C5560" stroke-width="4"/>
+<text x="740.0" y="796.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#1C5560" text-anchor="start" letter-spacing="2.2">SHARED</text>
+<text x="740.0" y="838.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Store Boat</text>
+<text x="740.0" y="873.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Holds candidates.</text>
+<line x1="1040.0" y1="766.0" x2="1260.0" y2="766.0" stroke="#1C5560" stroke-width="4"/>
+<text x="1040.0" y="796.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#1C5560" text-anchor="start" letter-spacing="2.2">NO MODEL</text>
+<text x="1040.0" y="838.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Compute Boat</text>
+<text x="1040.0" y="873.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Scores each one.</text>
+<line x1="1330.0" y1="766.0" x2="1528.0" y2="766.0" stroke="#855A0C" stroke-width="4"/>
+<line x1="1330.0" y1="774.0" x2="1528.0" y2="774.0" stroke="#855A0C" stroke-width="1.4"/>
+<text x="1330.0" y="804.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="17" font-weight="600" fill="#855A0C" text-anchor="start" letter-spacing="2.2">A PERSON DECIDES</text>
+<text x="1330.0" y="846.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="32" font-weight="500" fill="#1C1814" text-anchor="start">Human gate</text>
+<text x="1330.0" y="881.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">Held until a</text>
+<text x="1330.0" y="911.0" font-family="'Libre Franklin', 'IBM Plex Sans', Arial, sans-serif" font-size="22" font-weight="400" fill="#55493E" text-anchor="start">person says OK.</text>
+<line x1="310.0" y1="748.0" x2="390.0" y2="748.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<line x1="658.0" y1="748.0" x2="730.0" y2="748.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<line x1="968.0" y1="748.0" x2="1030.0" y2="748.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<line x1="1268.0" y1="748.0" x2="1320.0" y2="748.0" stroke="#1C1814" stroke-width="1.8" marker-end="url(#m-ink)"/>
+<text x="72.0" y="946.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="23" font-weight="400" fill="#55493E" text-anchor="start" font-style="italic">Example: 3 logo designs, a 3-generation evolution demo, or 3 math solvers.</text>
+<text x="1528.0" y="946.0" font-family="Newsreader, 'Source Serif Pro', Georgia, serif" font-size="30" font-weight="500" fill="#9A4326" text-anchor="end" font-style="italic">The writer never checks its own work.</text>
+</svg>

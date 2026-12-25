@@ -20,6 +20,10 @@
   Build and run ensembles of cloud Linux machines (<strong>Boats</strong>, from <a href="https://boat.dev">boat.dev</a>) in two modes: <strong>compute-only fleets</strong> (zero AI keys) or <strong>compute + intelligence fleets</strong> (writers propose, separate compute Boats check).
 </p>
 
+<p align="center">
+  <img src="assets/overview-v3.png" alt="How a fleet run works: your computer plans the run, Boats on boat.dev do the work and the checking, and a person approves." width="100%" />
+</p>
+
 ---
 
 ## Plain-language glossary (every term defined once)
@@ -27,8 +31,8 @@
 - **Boat (sandbox):** One disposable Ubuntu virtual machine on [boat.dev](https://boat.dev) with root access, Docker, and its own disk. You pay per second only while it runs; stopping it freezes the disk (kept at least 14 days) and stops billing immediately.
 - **`noEnv=true` (compute-only isolation):** A Boat created with zero account secrets, zero AI provider keys, and no access to your other Boats. Used for every checker Boat and every Store Boat.
 - **Unit (`boatfactory run`):** One task, one expected answer: a writer Boat writes a small program, a separate `noEnv=true` compute Boat runs it, and a person approves the receipt.
-- **Ensemble (`boatfactory fleet`):** A small team of Boats working together through one shared RAM **Store Boat** (no Amazon S3), where independent compute Boats score or cross-check each other.
-- **Grid (`boatfactory autocaptain`):** Multiple ensembles running as lanes that share one Store Boat per shard, paced against your real `boat.dev` limits, stopping every worker Boat the instant its step ends.
+- **Ensemble (`boatfactory fleet`):** A small team of Boats working together through one shared RAM **Store Boat** (no Amazon S3), where separate compute Boats score the candidates or check the results again.
+- **Grid (`boatfactory autocaptain`):** Multiple ensembles running as lanes that share one Store Boat per shard, and stops every worker Boat when its step ends. A large grid is a plan; live runs stay small. Use `boatfactory limits` to see your account limits before a live run.
 - **Promotion Gate (`--human-ok`):** A fail-closed safety rule. Passing results are saved with receipts and **held** until a person reviews them and passes `--human-ok`. Wrong outputs are always rejected, even with `--human-ok`.
 
 ---
@@ -36,7 +40,7 @@
 ## 1. The three building blocks: Unit &rarr; Ensemble &rarr; Grid
 
 <p align="center">
-  <img src="assets/paradigms-v3.png" alt="How boatfactory v3 composes: Unit, Ensemble, and Grid of Ensembles" width="100%" />
+  <img src="assets/paradigms-v3.png" alt="Unit, ensemble, grid: a unit is one task, an ensemble is several candidates for one job, a grid is several ensembles sharing one Store Boat." width="100%" />
 </p>
 
 Every workflow in `boatfactory` is built from the same simple idea: **never mix proposing and checking on the same machine, never run untrusted code on your laptop, and never pay for idle VMs.**
@@ -44,7 +48,7 @@ Every workflow in `boatfactory` is built from the same simple idea: **never mix 
 | Paradigm | Command | Boats used | When to use it |
 | --- | --- | --- | --- |
 | **Unit** | `boatfactory run --task "..." --expect "..."` | 2 (1 writer + 1 checker) | One small program with an exact expected output. |
-| **Ensemble** | `boatfactory fleet --mode compute\|hybrid --live` | 3&ndash;4 (1 Store + workers) | Multiple candidates or multi-stage independent cross-checks. |
+| **Ensemble** | `boatfactory fleet --mode compute\|hybrid --live` | 3&ndash;4 (1 Store + workers) | Several candidates, or a second compute Boat that checks the results again. |
 | **Grid** | `boatfactory autocaptain --mode compute\|hybrid --live` | 1 shared Store + N lanes | Running several ensembles together while sharing one Store Boat. |
 
 ---
@@ -52,7 +56,7 @@ Every workflow in `boatfactory` is built from the same simple idea: **never mix 
 ## 2. Two fleet modes: Compute-Only vs. Compute + Intelligence
 
 <p align="center">
-  <img src="assets/modes-v3.png" alt="Two fleet modes in boatfactory v3: Compute-Only vs Compute + Intelligence" width="100%" />
+  <img src="assets/modes-v3.png" alt="Two modes: compute only, where no model is used and a second Compute Boat checks the results again, and compute plus intelligence, where a Writer Boat proposes and a Compute Boat scores." width="100%" />
 </p>
 
 ### Mode 1: Compute-only fleet (`--mode compute`)
@@ -67,7 +71,7 @@ Every Boat starts with `noEnv=true`. There is **no writer Boat**, **no AI provid
 ./boatfactory fleet --mode compute --live --out out/compute
 ```
 
-**Live proof (`assets/runs/compute/`):** Store Boat `bx_syazhqpk` (`noEnv=true`), Compute Boat 1 `bx_83h9ra95` (`no_creds=yes`), and Compute Boat 2 `bx_fx9mgkdf` (`no_creds=yes`) computed and independently cross-checked Pell's equation `x^2 - 61*y^2 = 1` (`x = 1766319049, y = 226153980`), prime count `pi(10000) = 1229`, and SHA-256 integrity over the Store Boat. *(3 Boats created, 3 stopped, held for `--human-ok`.)*
+**Live proof (`assets/runs/compute/`):** Store Boat `bx_syazhqpk` (`noEnv=true`), Compute Boat 1 `bx_83h9ra95` (`no_creds=yes`), and Compute Boat 2 `bx_fx9mgkdf` (`no_creds=yes`) computed, and a second compute Boat checked Pell's equation `x^2 - 61*y^2 = 1` (`x = 1766319049, y = 226153980`), prime count `pi(10000) = 1229`, and SHA-256 integrity over the Store Boat. *(3 Boats created, 3 stopped, held for `--human-ok`.)*
 
 ### Mode 2: Compute + Intelligence fleet (`--mode hybrid`)
 Writer Boats (`noEnv=false`) use Boat's built-in coding-agent harnesses — **Codex** (`gpt-6.3-astra`, default) or **Claude Code** (`opus-5-6`, via `--model opus`) — to propose candidates. Your machine scans every writer output for leaked keys, uploads clean candidates to the Store Boat (`noEnv=true`), and separate `noEnv=true` compute Boats execute, score, and cross-check them.
@@ -87,7 +91,7 @@ Writer Boats (`noEnv=false`) use Boat's built-in coding-agent harnesses — **Co
 ## 3. How Boats share files without Amazon S3 (and how a person approves)
 
 <p align="center">
-  <img src="assets/fleet-architecture.png" alt="boatfactory v3.0.0 No-S3 Boat Store and Human Gate architecture" width="100%" />
+  <img src="assets/fleet-architecture.png" alt="Where files go, and who approves them: writer text reaches the Store Boat by way of your computer, and a person promotes only results that passed the check." width="100%" />
 </p>
 
 Most cloud fleets force you to set up AWS IAM roles, S3 buckets, and billing alarms just to pass JSON and SVG files between workers. `boatfactory` skips all of that:
@@ -103,7 +107,7 @@ Most cloud fleets force you to set up AWS IAM roles, S3 buckets, and billing ala
 ## 4. Install on Mac, Windows, and Linux
 
 <p align="center">
-  <img src="assets/platforms.png" alt="boatfactory v3.0.0 standalone CLI across Mac, Windows, and Linux" width="100%" />
+  <img src="assets/platforms.png" alt="One download for Mac, Windows, or Linux, then three steps: download, check the version, add BOAT_API_KEY for live runs." width="100%" />
 </p>
 
 You only need **`BOAT_API_KEY`** (from [boat.dev](https://boat.dev)) and your OS's built-in **`curl`** (`curl.exe` on Windows 10/11). No repo checkout, no Boat CLI, no Blood, no Python, and no AWS/S3 account required.
@@ -133,7 +137,7 @@ curl.exe -fsSL -o boatfactory.exe https://github.com/zozo123/boat-factory/releas
 .\boatfactory.exe autocaptain --mode compute   # offline plan (no API key needed)
 ```
 
-### Linux (amd64 & arm64 — portable GLIBC &le; 2.34)
+### Linux (amd64 & arm64 — needs glibc 2.34 or newer)
 
 ```bash
 # Linux x86_64:
