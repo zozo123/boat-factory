@@ -38,7 +38,6 @@ jobs:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
   macos:
-    # Blood has no Intel Mac compiler, so the arm64 Mac runner builds both Mac binaries.
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -52,18 +51,10 @@ jobs:
         run: |
           blood build --release --target macos-arm64 -o ../boatfactory-darwin-arm64
           ../boatfactory-darwin-arm64 version
-      - name: Build Intel Mac (best effort)
-        continue-on-error: true
-        working-directory: boatfactory
-        run: |
-          blood build --release --target macos-x64 -o ../boatfactory-darwin-amd64
-          file ../boatfactory-darwin-amd64
       - uses: actions/upload-artifact@v4
         with:
           name: boatfactory-darwin
-          path: |
-            boatfactory-darwin-arm64
-            boatfactory-darwin-amd64
+          path: boatfactory-darwin-arm64
   publish:
     needs: [linux, macos]
     runs-on: ubuntu-latest

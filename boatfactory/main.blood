@@ -127,7 +127,7 @@ pub fn cmd_final(args: Vec<str>) -> u8 needs { std.sys.Host } {
     for c in cases {
         out("  ${pad(c.label, 40)} out=${pad(c.check.stdout, 6)} expected=${pad(c.expected, 5)} ${c.decision}: ${reasons_text(c.gate)}${if c.error == "" { "" } else { "  (${c.error})" }}\n")
         if !c.ok { ok = false }
-        if c.writer_boat != "" { created += 1; stopped += 1 }
+        if c.writer_boat != "" { created += 1; if c.writer_cleanup == "stopped" { stopped += 1 } }
         if c.check.sandbox_id != "" { created += 1; if c.check.cleanup == "stopped" { stopped += 1 } }
     }
     out("Boats created ${created}, stopped ${stopped}\n")
@@ -160,8 +160,8 @@ pub fn main() -> u8 needs { std.sys.Host } {
     dispatch(std.os.args())
 }
 
-test "version is v1.0.0" {
-    assert VERSION == "v1.0.0"
+test "version is v1.0.1" {
+    assert VERSION == "v1.0.1"
 }
 
 test "sources lock has 20 repos, 10 from OpenAI" {
@@ -171,4 +171,21 @@ test "sources lock has 20 repos, 10 from OpenAI" {
     assert rows.len() == 20
     assert openai == 10
     assert engine_commit().len() == 40
+}
+
+test "built-in copies match the repo files" {
+    provide { std.sys.Host } {
+        let root = find_root()
+        assert root != ""
+        assert read_or(std.path.join(root, "sources.lock.json"), "") == SOURCES_LOCK
+        assert read_or(std.path.join(root, "engine.lock.json"), "") == ENGINE_LOCK
+        assert read_or(std.path.join(root, "INSIGHTS.md"), "") == INSIGHTS
+        assert read_or(std.path.join(root, "THEORY.md"), "") == THEORY
+        let proof = std.path.join(root, "proof")
+        assert read_or(std.path.join(proof, "FINAL.md"), "") == PROOF_FINAL
+        assert read_or(std.path.join(proof, "GRID.md"), "") == PROOF_GRID
+        assert read_or(std.path.join(proof, "ANNEAL.md"), "") == PROOF_ANNEAL
+        assert read_or(std.path.join(proof, "STRESS.md"), "") == PROOF_STRESS
+        assert read_or(std.path.join(proof, "PROOF.md"), "") == PROOF_DEMO
+    }
 }

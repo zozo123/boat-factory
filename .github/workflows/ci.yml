@@ -25,7 +25,7 @@ jobs:
       - name: boatfactory commands (no live Boats)
         run: |
           ./bin/boatfactory > /dev/null
-          ./bin/boatfactory version | grep -x "boatfactory v1.0.0"
+          ./bin/boatfactory version | grep -x "boatfactory v1.0.1"
           ./bin/boatfactory check
           ./bin/boatfactory anneal
           ./bin/boatfactory sources > /dev/null

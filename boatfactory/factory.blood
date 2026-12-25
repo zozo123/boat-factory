@@ -1,6 +1,6 @@
 namespace boatfactory
 
-pub struct LoopCase { label: str, kind: str, expected: str, writer_boat: str, writer_model: str, program: str, check: Check, gate: Gate, decision: str, ok: bool, error: str }
+pub struct LoopCase { label: str, kind: str, expected: str, writer_boat: str, writer_cleanup: str, writer_model: str, program: str, check: Check, gate: Gate, decision: str, ok: bool, error: str }
 
 pub fn flag_value(args: Vec<str>, name: str) -> str {
     for i in 0..args.len() {
@@ -9,7 +9,7 @@ pub fn flag_value(args: Vec<str>, name: str) -> str {
     ""
 }
 
-pub fn loop_case(label: str, kind: str, expected: str, program: str, writer: str, writer_model: str, err_text: str) -> LoopCase needs { std.sys.Host } {
+pub fn loop_case(label: str, kind: str, expected: str, program: str, writer: str, writer_cleanup: str, writer_model: str, err_text: str) -> LoopCase needs { std.sys.Host } {
     let check = if program == "" {
         Check { sandbox_id: "", no_env: true, exit_code: -1, stdout: "", expected: expected.clone(), no_credentials: false, matches: false, compute_ok: false, executed: false, error: "no program", cleanup: "" }
     } else { check_on_compute(program, expected) }
@@ -20,7 +20,7 @@ pub fn loop_case(label: str, kind: str, expected: str, program: str, writer: str
     } else {
         ok = check.executed && !check.compute_ok && !gate.allowed && gate.reasons.contains("failed compute check")
     }
-    LoopCase { label: label.clone(), kind: kind.clone(), expected: expected.clone(), writer_boat: writer.clone(), writer_model: writer_model.clone(), program: program.clone(), check: check, decision: decision_word(gate, check.compute_ok), gate: gate, ok: ok, error: err_text.clone() }
+    LoopCase { label: label.clone(), kind: kind.clone(), expected: expected.clone(), writer_boat: writer.clone(), writer_cleanup: writer_cleanup.clone(), writer_model: writer_model.clone(), program: program.clone(), check: check, decision: decision_word(gate, check.compute_ok), gate: gate, ok: ok, error: err_text.clone() }
 }
 
 pub fn run_live_loop(model_preset: str) -> Vec<LoopCase> needs { std.sys.Host } {
@@ -30,10 +30,10 @@ pub fn run_live_loop(model_preset: str) -> Vec<LoopCase> needs { std.sys.Host } 
     let answers = ["385", "25"]
     for i in 0..2 {
         let ask = ask_model(tasks[i], provider, model)
-        cases.push(loop_case("good path ${i + 1}", "good", answers[i], ask.program, ask.sandbox_id, if ask.model == "" { model.clone() } else { ask.model }, ask.error))
+        cases.push(loop_case("good path ${i + 1}", "good", answers[i], ask.program, ask.sandbox_id, ask.cleanup, if ask.model == "" { model.clone() } else { ask.model }, ask.error))
     }
     let first = cases[0].program.clone()
-    cases.push(loop_case("rejection case, wrong expected output", "reject", "999", first, "", "", ""))
+    cases.push(loop_case("rejection case, wrong expected output", "reject", "999", first, "", "", "", ""))
     cases
 }
 
@@ -95,7 +95,10 @@ pub fn cmd_factory(args: Vec<str>) -> u8 needs { std.sys.Host } {
         if anneal.cleanup == "stopped" { stopped.push(anneal.sandbox_id.clone()) }
     }
     for c in loop_cases {
-        if c.writer_boat != "" { created.push(c.writer_boat.clone()); stopped.push(c.writer_boat.clone()) }
+        if c.writer_boat != "" {
+            created.push(c.writer_boat.clone())
+            if c.writer_cleanup == "stopped" { stopped.push(c.writer_boat.clone()) }
+        }
         if c.check.sandbox_id != "" {
             created.push(c.check.sandbox_id.clone())
             if c.check.cleanup == "stopped" { stopped.push(c.check.sandbox_id.clone()) }

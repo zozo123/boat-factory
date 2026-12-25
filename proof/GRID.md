@@ -1,5 +1,7 @@
 # Grid proof: Boat ensembles
 
+Earlier recorded run, from before the Blood CLI. The command then was `python -m factory grid`. The current command is `boatfactory factory --live-loop`.
+
 `python -m factory grid` runs a grid of Boat ensembles.
 An ensemble is a small group of Boats working on one task. A grid is several ensembles in rows and columns.
 

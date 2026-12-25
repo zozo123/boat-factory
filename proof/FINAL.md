@@ -1,5 +1,7 @@
 # Final proof: the closed loop
 
+Earlier recorded run, from before the Blood CLI. The command then was `python -m factory final`. The current command is `boatfactory final`.
+
 `python -m factory final` asks a Boat with inference to write a small Python
 program, runs that program on a separate compute Boat created with noEnv (no
 model credentials), and sends the result through the promotion gate. The
