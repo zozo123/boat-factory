@@ -2,7 +2,7 @@
   <img src="assets/banner.jpg" alt="Boat factory harbor workshop" width="100%" />
 </p>
 
-<h1 align="center">boatfactory v3.0.3</h1>
+<h1 align="center">boatfactory v4.0.0</h1>
 
 <p align="center">
   <strong>Boat factory is your low-maintenance, affordable BFF</strong>
@@ -23,6 +23,36 @@
 <p align="center">
   <img src="assets/overview-v3.png" alt="How a fleet run works: your computer plans the run, Boats on boat.dev do the work and the checking, and a person approves." width="100%" />
 </p>
+
+---
+
+## What's new in v4.0.0 — Local repo & worktree dev loop
+
+`boatfactory` v4 turns the CLI into a daily local multi-fleet dev loop for real git repositories and worktrees:
+
+- **Workspace loop (`boatfactory loop`):** Packages your local repo or worktree (including uncommitted changes), sends it to a writer Boat, strips agent scratch files (`.Codex/`, `.claude/`, `.kimi/`, etc.) from the returned git patch, and verifies it on a fresh `noEnv=true` checker Boat running your `--verify-cmd`.
+- **Feedback iterations (`--max-iters N`):** Feeds checker test failures back to the writer Boat on the same conversation. Separates infrastructure errors (`infra_error`) from test failures (`test_failure`).
+- **Parallel harness racing (`--harnesses codex,claude,kimi`):** Runs staggered parallel attempts with independent `noEnv=true` checkers, records unavailable harnesses honestly, and picks the best verified patch.
+- **Background control plane & local ledger (`~/.boatfactory`):** `spawn --detach`, `ps`, `logs [-f]`, and `stop` track every run locally and copy patches and receipts to disk as they are produced.
+- **Warm starts & sizing:** `boatfactory base build` saves a credential-free `noEnv=true` snapshot with dependencies installed; pass `--from <snapshot>`, `--size small|default|large|xlarge`, and `--ttl <seconds>`.
+- **Labels & safe cleanup (`boatfactory gc`):** Every Boat created by `boatfactory` is labeled `managed-by=boatfactory`. `gc` and `stop` only ever touch Boats with that label.
+- **Human-gated local apply (`boatfactory apply`):** Verifies receipt integrity, `base_sha` (HEAD must not have moved), and `patch_sha256` before applying to your local worktree with `--human-ok`. Never runs `git push`.
+- **Agent bridges:** `--json` output across commands plus a built-in skill (`boatfactory context --skill`, `skills/boatfactory/SKILL.md`) for Codex and Antigravity.
+
+```bash
+# Run a verified loop on a local repo or worktree
+./boatfactory loop --workspace . --prompt task.md --verify-cmd "pytest" --max-iters 3 --size default --ttl 900
+
+# Race harnesses in parallel
+./boatfactory loop --workspace . --prompt task.md --verify-cmd "pytest" --harnesses codex,claude,kimi --json
+
+# Background fleet control
+./boatfactory spawn --detach --workspace . --prompt task.md --verify-cmd "pytest" --json
+./boatfactory ps --json
+./boatfactory logs <run-id> -f
+./boatfactory apply <run-id> --human-ok
+./boatfactory gc --dry-run
+```
 
 ---
 

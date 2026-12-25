@@ -1,0 +1,330 @@
+namespace boatfactory
+
+pub struct RaceSummary {
+    harness: str,
+    model: str,
+    verified: bool,
+    compute_ok: bool,
+    sec_ok: bool,
+    infra_error: bool,
+    failure_kind: str,
+    iterations_used: i64,
+    patch_bytes: i64,
+    patch_sha256: str,
+    patch_path: str,
+    error: str,
+    boats_created: Vec<str>,
+    boats_stopped: Vec<str>,
+}
+
+pub fn parse_harnesses(csv: str) -> (Vec<str>, str) {
+    let out_h: Vec<str> = []
+    for raw in csv.split(",") {
+        let h = raw.trim().clone()
+        if h == "" { continue }
+        let (_, _, herr) = resolve_harness(h)
+        if herr != "" { return ([], herr) }
+        if !out_h.contains(h) { out_h.push(h) }
+    }
+    if out_h.len() == 0 {
+        return ([], "no harnesses specified (supported: codex, claude, kimi)")
+    }
+    (out_h, "")
+}
+
+pub fn parse_attempt_receipt(harness: str, text: str, fallback_patch: str) -> RaceSummary {
+    let s = RaceSummary {
+        harness: harness.clone(),
+        model: "",
+        verified: false,
+        compute_ok: false,
+        sec_ok: false,
+        infra_error: false,
+        failure_kind: "infra_error",
+        iterations_used: 0,
+        patch_bytes: 0,
+        patch_sha256: "",
+        patch_path: fallback_patch.clone(),
+        error: "attempt produced no readable receipt",
+        boats_created: [],
+        boats_stopped: [],
+    }
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(text))
+        if !(c.kind()? is std.json.Kind.Object) { return s }
+        s.model = c.str_or("model", "")?
+        s.compute_ok = c.bool_or("compute_ok", false)?
+        s.sec_ok = c.bool_or("sec_ok", false)?
+        s.infra_error = c.bool_or("infra_error", false)?
+        s.failure_kind = c.str_or("failure_kind", "none")?
+        s.iterations_used = c.i64_or("iterations_used", 0)?
+        s.patch_bytes = c.i64_or("patch_bytes", 0)?
+        s.patch_sha256 = c.str_or("patch_sha256", "")?
+        let pp = c.str_or("patch_path", "")?
+        if pp != "" { s.patch_path = pp }
+        s.error = c.str_or("error", "")?
+        s.boats_created = parse_str_array(c, "boats_created")?
+        s.boats_stopped = parse_str_array(c, "boats_stopped")?
+        let cleaned = s.boats_created.len() > 0 && s.boats_created.len() == s.boats_stopped.len()
+        s.verified = s.compute_ok && s.sec_ok && !s.infra_error && s.patch_sha256 != "" && cleaned
+    } catch {
+        std.json.Bad { .. } => (),
+    }
+    s
+}
+
+pub fn pick_race_winner(summaries: Vec<RaceSummary>) -> i64 {
+    // Returns index of best verified attempt (fewest iterations, then smallest non-empty patch), or -1.
+    let best: i64 = -1
+    let i: u64 = 0
+    while i < summaries.len() {
+        let cur = summaries[i].clone()
+        if cur.verified {
+            if best < 0 {
+                best = i.to_i64()
+            } else {
+                let b = summaries[best.to_u64()].clone()
+                if cur.iterations_used < b.iterations_used || (cur.iterations_used == b.iterations_used && cur.patch_bytes > 0 && cur.patch_bytes < b.patch_bytes) {
+                    best = i.to_i64()
+                }
+            }
+        }
+        i += 1
+    }
+    best
+}
+
+pub fn run_harness_race(
+    run_id: str,
+    harnesses: Vec<str>,
+    ws: WorkspaceInfo,
+    prompt_file: str,
+    verify_cmd: str,
+    size: str,
+    ttl: i64,
+    from_snap: str,
+    max_iters: i64,
+    idem_key: str,
+    out_dir: str,
+    as_json: bool,
+) -> u8 needs { std.sys.Host } {
+    let started = now_utc()
+    let harnesses_csv = std.text.join(harnesses, ",")
+    let (existing_meta, has_existing) = load_run_meta(run_id)
+    let meta = empty_run_meta(run_id)
+    if has_existing && existing_meta.pid > 0 { meta.pid = existing_meta.pid }
+    meta.status = "running"
+    meta.workspace = ws.path.clone()
+    meta.base_sha = ws.base_sha.clone()
+    meta.prompt_file = prompt_file.clone()
+    meta.verify_cmd = verify_cmd.clone()
+    meta.harnesses = harnesses_csv.clone()
+    meta.size = size.clone()
+    meta.ttl = ttl
+    meta.from_snapshot = from_snap.clone()
+    meta.max_iters = max_iters
+    meta.started_at = started.clone()
+    meta.updated_at = started.clone()
+    meta.patch_path = ledger_patch_path(run_id)
+    meta.receipt_path = ledger_receipt_json_path(run_id)
+    let _ = save_run_meta(meta)
+    ledger_append_log(run_id, "starting parallel harness race: ${harnesses_csv}")
+
+    let (lim_ok, _, lim_err) = boat_preflight_limits((harnesses.len() * 2).to_i64())
+    if !lim_ok {
+        meta.status = "failed"
+        meta.failure_kind = "infra_error"
+        meta.infra_error = true
+        meta.error = "limits preflight failed: ${lim_err}"
+        meta.finished_at = now_utc()
+        let _ = save_run_meta(meta)
+        if as_json {
+            out("{\"ok\": false, \"run_id\": ${json_quote(run_id)}, \"failure_kind\": \"infra_error\", \"error\": ${json_quote(meta.error)}}\n")
+        } else {
+            err("race: ${meta.error}\n")
+        }
+        return 1
+    }
+
+    let exe = resolve_self_bin()
+    let pids: Vec<i64> = []
+    let attempt_dirs: Vec<str> = []
+    let h_idx: u64 = 0
+    while h_idx < harnesses.len() {
+        let h = harnesses[h_idx].clone()
+        let adir = std.path.join(std.path.join(ledger_run_dir(run_id), "attempts"), sanitize_id(h))
+        ensure_dir(adir)
+        attempt_dirs.push(adir.clone())
+        let child_id = "${run_id}-${sanitize_id(h)}"
+        let child_log = std.path.join(adir, "child.log")
+        let cmd = "nohup ${shell_quote(exe)} loop --run-id ${shell_quote(child_id)} --workspace ${shell_quote(ws.path)} --prompt ${shell_quote(prompt_file)} --verify-cmd ${shell_quote(verify_cmd)} --harness ${shell_quote(h)} --size ${shell_quote(size)} --ttl ${ttl} --max-iters ${max_iters} --out ${shell_quote(adir)} --json"
+        if from_snap != "" { cmd.push(" --from ${shell_quote(from_snap)}") }
+        if idem_key != "" { cmd.push(" --idempotency-key ${shell_quote("${idem_key}-${h}")}") }
+        cmd.push(" > ${shell_quote(child_log)} 2>&1 </dev/null & echo $$!")
+        let sp = sh(cmd)
+        let cpid = if sp.ok { parse_i64_or(sp.stdout.trim(), 0) } else { 0 }
+        pids.push(cpid)
+        ledger_append_log(run_id, "launched harness=${h} child_run=${child_id} pid=${cpid}")
+        h_idx += 1
+        // Stagger launches by 2s to respect rolling start rate limits
+        if h_idx < harnesses.len() { sleep_s(2) }
+    }
+
+    // Wait for all parallel harness workers to finish
+    let max_wait = if ttl > 300 { ttl + 180 } else { 600 }
+    let elapsed: i64 = 0
+    while elapsed < max_wait {
+        let any_alive = false
+        for p in pids {
+            if p > 0 && is_pid_alive(p) { any_alive = true }
+        }
+        if !any_alive { break }
+        sleep_s(2)
+        elapsed += 2
+    }
+
+    let summaries: Vec<RaceSummary> = []
+    let all_created: Vec<str> = []
+    let all_stopped: Vec<str> = []
+    let k: u64 = 0
+    while k < harnesses.len() {
+        let h = harnesses[k].clone()
+        let adir = attempt_dirs[k].clone()
+        let rec_p = std.path.join(adir, "receipt.json")
+        let pat_p = std.path.join(adir, "patch.diff")
+        let sm = if exists(rec_p) {
+            parse_attempt_receipt(h, read_or(rec_p, ""), pat_p)
+        } else {
+            parse_attempt_receipt(h, "", pat_p)
+        }
+        for b in sm.boats_created { if !all_created.contains(b) { all_created.push(b.clone()) } }
+        for b in sm.boats_stopped { if !all_stopped.contains(b) { all_stopped.push(b.clone()) } }
+        summaries.push(sm)
+        k += 1
+    }
+
+    let win_idx = pick_race_winner(summaries)
+    let has_winner = win_idx >= 0
+    let win_harness = ""
+    let win_sha = ""
+    let win_patch = ""
+    let win_iters: i64 = 0
+    if has_winner {
+        let w = summaries[win_idx.to_u64()].clone()
+        win_harness = w.harness.clone()
+        win_sha = w.patch_sha256.clone()
+        win_iters = w.iterations_used
+        if w.patch_path != "" && exists(w.patch_path) {
+            win_patch = read_or(w.patch_path, "")
+            let _ = write_text_file(ledger_patch_path(run_id), win_patch)
+        }
+    }
+
+    let all_cleaned = all_created.len() > 0 && all_created.len() == all_stopped.len()
+    let compute_ok = has_winner && win_sha != "" && all_cleaned
+    let decision = if compute_ok { "held" } else { "rejected" }
+    let finished = now_utc()
+
+    // Build parent race receipt JSON (compatible with apply + promote --receipt)
+    let rj = "{\n"
+    rj.push("  \"kind\": \"workspace_loop\",\n")
+    rj.push("  \"race\": true,\n")
+    rj.push("  \"version\": ${json_quote(VERSION)},\n")
+    rj.push("  \"run_id\": ${json_quote(run_id)},\n")
+    rj.push("  \"harnesses\": [${str_list_json(harnesses)}],\n")
+    rj.push("  \"winner_harness\": ${json_quote(win_harness)},\n")
+    rj.push("  \"workspace\": ${json_quote(ws.path)},\n")
+    rj.push("  \"base_sha\": ${json_quote(ws.base_sha)},\n")
+    rj.push("  \"verify_cmd\": ${json_quote(verify_cmd)},\n")
+    rj.push("  \"patch_path\": ${json_quote(ledger_patch_path(run_id))},\n")
+    rj.push("  \"patch_sha256\": ${json_quote(win_sha)},\n")
+    rj.push("  \"compute_ok\": ${compute_ok},\n")
+    rj.push("  \"sec_scanned\": true,\n")
+    rj.push("  \"sec_ok\": ${compute_ok},\n")
+    rj.push("  \"infra_error\": false,\n")
+    rj.push("  \"decision\": ${json_quote(decision)},\n")
+    rj.push("  \"allowed\": false,\n")
+    rj.push("  \"boats_created\": [${str_list_json(all_created)}],\n")
+    rj.push("  \"boats_stopped\": [${str_list_json(all_stopped)}],\n")
+    rj.push("  \"attempts\": [\n")
+    let si: u64 = 0
+    for sm in summaries {
+        if si > 0 { rj.push(",\n") }
+        rj.push("    {\"harness\": ${json_quote(sm.harness)}, \"model\": ${json_quote(sm.model)}, \"verified\": ${sm.verified}, \"compute_ok\": ${sm.compute_ok}, \"sec_ok\": ${sm.sec_ok}, \"failure_kind\": ${json_quote(sm.failure_kind)}, \"infra_error\": ${sm.infra_error}, \"iterations_used\": ${sm.iterations_used}, \"patch_bytes\": ${sm.patch_bytes}, \"patch_sha256\": ${json_quote(sm.patch_sha256)}, \"error\": ${json_quote(sm.error)}}")
+        si += 1
+    }
+    rj.push("\n  ],\n")
+    rj.push("  \"started_at\": ${json_quote(started)},\n")
+    rj.push("  \"finished_at\": ${json_quote(finished)}\n")
+    rj.push("}\n")
+
+    let rmd = "# Boatfactory Parallel Harness Race Receipt\n\n"
+    rmd.push("- **Run ID:** ${code(run_id)}\n")
+    rmd.push("- **Harnesses:** ${harnesses_csv}\n")
+    rmd.push("- **Winner:** ${if win_harness != "" { code(win_harness) } else { "none" }}\n")
+    rmd.push("- **Base SHA:** ${code(ws.base_sha)}\n")
+    rmd.push("- **Patch SHA-256:** ${code(win_sha)}\n")
+    rmd.push("- **Boats cleaned:** ${all_stopped.len()} / ${all_created.len()}\n")
+    rmd.push("- **Decision:** **${decision}**\n\n## Attempts\n\n")
+    for sm in summaries {
+        rmd.push("- **${sm.harness}** (${sm.model}): verified=${yes_no(sm.verified)}, failure_kind=${sm.failure_kind}, iters=${sm.iterations_used}, patch=${sm.patch_bytes}B")
+        if sm.error != "" { rmd.push(" — ${sm.error}") }
+        rmd.push("\n")
+    }
+
+    let _ = write_text_file(ledger_receipt_json_path(run_id), rj)
+    let _ = write_text_file(ledger_receipt_md_path(run_id), rmd)
+    if out_dir.trim() != "" {
+        ensure_dir(out_dir)
+        let _ = write_text_file(std.path.join(out_dir, "receipt.json"), rj)
+        let _ = write_text_file(std.path.join(out_dir, "receipt.md"), rmd)
+        if win_patch != "" { let _ = write_text_file(std.path.join(out_dir, "patch.diff"), win_patch) }
+    }
+
+    meta.status = if compute_ok { "held" } else { "failed" }
+    meta.updated_at = finished.clone()
+    meta.finished_at = finished.clone()
+    meta.boats_created = all_created.clone()
+    meta.boats_stopped = all_stopped.clone()
+    meta.winner_harness = win_harness.clone()
+    meta.iterations = win_iters
+    meta.patch_sha256 = win_sha.clone()
+    meta.decision = decision.clone()
+    meta.failure_kind = if compute_ok { "none" } else { "test_failure" }
+    let _ = save_run_meta(meta)
+    ledger_append_log(run_id, "race finished winner=${win_harness} decision=${decision} boats=${all_stopped.len()}/${all_created.len()}")
+
+    if as_json {
+        out(rj)
+    } else {
+        out("Boatfactory ${VERSION} — Parallel Harness Race (${run_id})\n\n")
+        for sm in summaries {
+            out("  - ${pad(sm.harness, 8)}  verified=${pad(yes_no(sm.verified), 4)}  kind=${pad(sm.failure_kind, 20)}  iters=${sm.iterations_used}  patch=${sm.patch_bytes}B")
+            if sm.error != "" { out("  (${short(sm.error, 80)})") }
+            out("\n")
+        }
+        out("\n  winner:   ${if win_harness != "" { win_harness } else { "none" }}\n")
+        out("  boats:    ${all_stopped.len()}/${all_created.len()} cleaned\n")
+        out("  receipt:  ${ledger_receipt_json_path(run_id)}\n")
+        out("  decision: ${decision}\n")
+        if compute_ok {
+            out("\n  Next step (after reviewing the patch):\n")
+            out("    boatfactory apply ${run_id} --human-ok\n")
+        }
+    }
+    if compute_ok { 0 } else { 1 }
+}
+
+test "parse_harnesses validates and deduplicates codex,claude,kimi" {
+    let (h1, e1) = parse_harnesses("codex, claude, kimi, codex")
+    assert e1 == "" && h1.len() == 3
+    let (_, e2) = parse_harnesses("codex,bogus")
+    assert e2 != ""
+}
+
+test "pick_race_winner prefers verified attempt with fewest iterations then smallest patch" {
+    let a = RaceSummary { harness: "kimi", model: "", verified: false, compute_ok: false, sec_ok: true, infra_error: false, failure_kind: "harness_unavailable", iterations_used: 1, patch_bytes: 0, patch_sha256: "", patch_path: "", error: "not configured", boats_created: ["1"], boats_stopped: ["1"] }
+    let b = RaceSummary { harness: "claude", model: "opus-5-6", verified: true, compute_ok: true, sec_ok: true, infra_error: false, failure_kind: "none", iterations_used: 2, patch_bytes: 120, patch_sha256: "aaa", patch_path: "p1", error: "", boats_created: ["2","3"], boats_stopped: ["2","3"] }
+    let c = RaceSummary { harness: "codex", model: "gpt-6.3-astra", verified: true, compute_ok: true, sec_ok: true, infra_error: false, failure_kind: "none", iterations_used: 1, patch_bytes: 200, patch_sha256: "bbb", patch_path: "p2", error: "", boats_created: ["4","5"], boats_stopped: ["4","5"] }
+    assert pick_race_winner([a, b, c]) == 2
+}

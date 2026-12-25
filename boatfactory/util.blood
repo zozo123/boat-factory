@@ -1,6 +1,6 @@
 namespace boatfactory
 
-pub const VERSION: str = "v3.0.3"
+pub const VERSION: str = "v4.0.0"
 pub const TAGLINE: str = "Boat factory is your low-maintenance, affordable BFF"
 
 pub fn out(s: str) needs { std.sys.Stdio } {
@@ -34,6 +34,28 @@ pub fn run_env(program: str, args: Vec<str>, cwd: str, env: Option<Vec<str>>) ->
 
 pub fn run(program: str, args: Vec<str>, cwd: str) -> Proc needs { std.sys.Process } {
     run_env(program, args, cwd, .None)
+}
+
+pub fn run_stdin(program: str, args: Vec<str>, cwd: str, input: str) -> Proc needs { std.sys.Process } {
+    let c = std.sys.Command {
+        program: program.clone(),
+        args: args.clone(),
+        cwd: cwd.clone(),
+        env: .None,
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Capture,
+        timeout_ns: 0,
+    }
+    try {
+        let child = std.sys.spawn_stdin(c)?
+        try { child.write_all(std.bytes.of_str(input))? } catch { std.sys.IoError { .. } => () }
+        child.close_stdin()
+        let o = child.close()?
+        let code = match o.status { .Code { code } => code, .Signal { .. } => 128, .Unknown => 1 }
+        Proc { code: code, ok: code == 0, stdout: o.stdout.clone(), stderr: o.stderr.clone() }
+    } catch {
+        std.sys.IoError { .. } => Proc { code: 127, ok: false, stdout: "", stderr: "could not run ${program}" },
+    }
 }
 
 pub fn sh(script: str) -> Proc needs { std.sys.Process } {
@@ -100,4 +122,178 @@ pub fn mark(b: bool) -> str {
 
 pub fn exists(path: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+pub fn ensure_dir(dir: str) needs { std.sys.Fs } {
+    if dir != "" && dir != "." {
+        try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => () }
+    }
+}
+
+pub fn write_text_file(path: str, content: str) -> bool needs { std.sys.Fs } {
+    ensure_parent(path)
+    try {
+        std.sys.write_text(path, content)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+pub fn append_text_file(path: str, content: str) -> bool needs { std.sys.Fs } {
+    let prev = read_or(path, "")
+    write_text_file(path, "${prev}${content}")
+}
+
+pub fn str_list_json(xs: Vec<str>) -> str {
+    let parts: Vec<str> = []
+    for x in xs { parts.push(json_quote(x)) }
+    std.text.join(parts, ", ")
+}
+
+pub fn now_unix_s() -> i64 needs { std.sys.Clock } {
+    std.sys.Clock.wall().ns / 1000000000
+}
+
+pub fn home_dir() -> str needs { std.sys.Env } {
+    let h = env_var("HOME").trim().clone()
+    if h != "" { return h }
+    let u = env_var("USERPROFILE").trim().clone()
+    if u != "" { return u }
+    "."
+}
+
+pub fn ledger_root() -> str needs { std.sys.Env } {
+    let custom = env_var("BOATFACTORY_HOME").trim().clone()
+    if custom != "" { return custom }
+    std.path.join(home_dir(), ".boatfactory")
+}
+
+pub fn parse_i64_or(s: str, fallback: i64) -> i64 {
+    std.num.parse_i64(s.trim()) ?? fallback
+}
+
+pub fn shell_quote(s: str) -> str {
+    let r = "'"
+    let i: u64 = 0
+    while i < s.len() {
+        let ch = s[i..i + 1]
+        if ch == "'" {
+            r.push("'\"'\"'")
+        } else {
+            r.push(ch)
+        }
+        i += 1
+    }
+    r.push("'")
+    r
+}
+
+pub fn sanitize_id(s: str) -> str {
+    let out_s = ""
+    let b = std.bytes.of_str(s.trim())
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        let ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 95
+        if ok {
+            let one = std.bytes.Bytes.new()
+            one.push_byte(c)
+            out_s.push(one.to_str() ?? "")
+        } else if c == 32 || c == 47 || c == 46 {
+            out_s.push("-")
+        }
+        i += 1
+    }
+    if out_s == "" { return "run" }
+    short(out_s, 64)
+}
+
+pub fn new_run_id(prefix: str) -> str needs { std.sys.Clock } {
+    let ns = std.sys.Clock.wall().ns
+    let sec = ns / 1000000000
+    let sub = (ns % 1000000000) / 1000
+    let p = sanitize_id(prefix)
+    "${p}-${sec}-${sub}"
+}
+
+pub fn first_hex_token(s: str) -> str {
+    let t = s.trim().clone()
+    let b = std.bytes.of_str(t)
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        let is_hex = (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)
+        if !is_hex { break }
+        i += 1
+    }
+    if i == 64 { return t[0..64].clone() }
+    // Handle "SHA256(stdin)= <64-hex>" style output from openssl
+    if find_opt(t, "= ") is .Some(eq) {
+        let rest = t[eq + 2..t.len()].trim().clone()
+        if rest.len() >= 64 { return rest[0..64].clone() }
+    }
+    ""
+}
+
+pub fn sha256_text(text: str) -> str needs { std.sys.Process } {
+    let p1 = run_stdin("sha256sum", [], "", text)
+    if p1.ok {
+        let h = first_hex_token(p1.stdout)
+        if h != "" { return h }
+    }
+    let p2 = run_stdin("shasum", ["-a", "256"], "", text)
+    if p2.ok {
+        let h = first_hex_token(p2.stdout)
+        if h != "" { return h }
+    }
+    let p3 = run_stdin("openssl", ["dgst", "-sha256"], "", text)
+    if p3.ok {
+        let h = first_hex_token(p3.stdout)
+        if h != "" { return h }
+    }
+    ""
+}
+
+pub fn sha256_file(path: str) -> str needs { std.sys.Process, std.sys.Fs } {
+    let p1 = run("sha256sum", [path.clone()], "")
+    if p1.ok {
+        let h = first_hex_token(p1.stdout)
+        if h != "" { return h }
+    }
+    let p2 = run("shasum", ["-a", "256", path.clone()], "")
+    if p2.ok {
+        let h = first_hex_token(p2.stdout)
+        if h != "" { return h }
+    }
+    let p3 = run("openssl", ["dgst", "-sha256", path.clone()], "")
+    if p3.ok {
+        let h = first_hex_token(p3.stdout)
+        if h != "" { return h }
+    }
+    let content = read_or(path, "")
+    sha256_text(content)
+}
+
+pub fn is_pid_alive(pid: i64) -> bool needs { std.sys.Process } {
+    if pid <= 0 { return false }
+    run("sh", ["-c", "kill -0 ${pid} 2>/dev/null"], "").ok
+}
+
+pub fn kill_pid(pid: i64) -> bool needs { std.sys.Process } {
+    if pid <= 0 { return false }
+    run("sh", ["-c", "kill -TERM ${pid} 2>/dev/null || true"], "").ok
+}
+
+test "sha256_text matches NIST vectors" {
+    provide { std.sys.Host } {
+        assert sha256_text("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        assert sha256_text("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    }
+}
+
+test "sanitize_id and shell_quote handle edge cases" {
+    assert sanitize_id("my/worktree v4.0") == "my-worktree-v4-0"
+    assert sanitize_id("   ") == "run"
+    assert shell_quote("echo 'hi'") == "'echo '\"'\"'hi'\"'\"''"
 }

@@ -57,6 +57,13 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                 f.source = "compute_ok"
                 reason = bool_field_reason(c, "sec_ok", "receipt has no security scan result (sec_ok)")?
                 if reason == "" { reason = bool_field_reason(c, "sec_scanned", "")? }
+                if reason == "" && c.bool_or("infra_error", false)? {
+                    reason = "receipt recorded an infrastructure error (infra_error=true)"
+                }
+                if reason == "" && c.str_or("kind", "")? == "workspace_loop" {
+                    if c.str_or("base_sha", "")?.trim() == "" { reason = "workspace_loop receipt missing base_sha" }
+                    else if c.str_or("patch_sha256", "")?.trim() == "" { reason = "workspace_loop receipt missing patch_sha256" }
+                }
                 if reason == "" { reason = counts_reason(c)? }
             }
         } else if c.get_field("compute_boat")? is .Some(cb) {
@@ -201,4 +208,13 @@ test "a passing receipt is held until a person says OK" {
     assert decision_word(held, receipt_passes(a)) == "held"
     let ok = decide_check(receipt_passes(a), true, true, 0, "receipt")
     assert ok.allowed
+}
+
+test "receipt approval rejects workspace_loop infra_error or missing SHA bindings" {
+    let ok_ws = receipt_facts("{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"sec_ok\":true,\"infra_error\":false,\"base_sha\":\"abc123\",\"patch_sha256\":\"def456\",\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}")
+    assert receipt_passes(ok_ws)
+    let infra = receipt_facts("{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"sec_ok\":true,\"infra_error\":true,\"base_sha\":\"abc123\",\"patch_sha256\":\"def456\",\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}")
+    assert !receipt_passes(infra)
+    let no_sha = receipt_facts("{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"sec_ok\":true,\"infra_error\":false,\"base_sha\":\"\",\"patch_sha256\":\"def456\",\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}")
+    assert !receipt_passes(no_sha)
 }

@@ -1,0 +1,208 @@
+namespace boatfactory
+
+pub struct WorkspaceInfo {
+    ok: bool,
+    path: str,
+    base_sha: str,
+    branch: str,
+    dirty: bool,
+    error: str,
+}
+
+pub fn inspect_workspace(ws: str) -> WorkspaceInfo needs { std.sys.Process, std.sys.Fs } {
+    let w = ws.trim().clone()
+    if w == "" || !exists(w) {
+        return WorkspaceInfo { ok: false, path: w, base_sha: "", branch: "", dirty: false, error: "workspace path does not exist" }
+    }
+    let abs_p = run("sh", ["-c", "cd ${shell_quote(w)} && pwd"], "")
+    let abs_path = if abs_p.ok && abs_p.stdout.trim() != "" { abs_p.stdout.trim().clone() } else { w.clone() }
+    let top = run("git", ["-C", abs_path.clone(), "rev-parse", "--is-inside-work-tree"], "")
+    if !top.ok || top.stdout.trim() != "true" {
+        return WorkspaceInfo { ok: false, path: abs_path, base_sha: "", branch: "", dirty: false, error: "workspace is not a git repository or worktree" }
+    }
+    let sha = run("git", ["-C", abs_path.clone(), "rev-parse", "HEAD"], "")
+    if !sha.ok || sha.stdout.trim() == "" {
+        return WorkspaceInfo { ok: false, path: abs_path, base_sha: "", branch: "", dirty: false, error: "workspace has no HEAD commit (commit at least once first)" }
+    }
+    let br = run("git", ["-C", abs_path.clone(), "rev-parse", "--abbrev-ref", "HEAD"], "")
+    let st = run("git", ["-C", abs_path.clone(), "status", "--porcelain"], "")
+    WorkspaceInfo {
+        ok: true,
+        path: abs_path,
+        base_sha: sha.stdout.trim().clone(),
+        branch: if br.ok { br.stdout.trim().clone() } else { "HEAD" },
+        dirty: st.ok && st.stdout.trim() != "",
+        error: "",
+    }
+}
+
+pub fn pack_workspace_b64(ws: str) -> (str, str) needs { std.sys.Process } {
+    // Packages tracked + untracked non-ignored files including uncommitted changes, skipping deleted files.
+    let cmd = "cd ${shell_quote(ws)} && git ls-files -co --exclude-standard | while IFS= read -r f; do [ -e \"$$f\" ] && printf '%s\\n' \"$$f\"; done | tar -T - -czf - | base64 | tr -d '\\r\\n'"
+    let p = run("sh", ["-c", cmd], "")
+    if !p.ok {
+        return ("", "failed to pack workspace: ${p.stderr.trim()}")
+    }
+    if p.stdout.trim() == "" {
+        return ("", "packed workspace is empty")
+    }
+    (p.stdout.trim().clone(), "")
+}
+
+pub fn upload_b64_to_boat(sandbox_id: str, remote_path: str, b64: str) -> (bool, str, bool) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let init = boat_command_retry(sandbox_id, "rm -f ${remote_path} && : > ${remote_path}", 30, 2)
+    if init.error != "" || init.exit_code != 0 {
+        return (false, if init.error != "" { init.error.clone() } else { init.stderr.trim().clone() }, init.infra_error || init.error != "")
+    }
+    let chunk_size: u64 = 28000
+    let pos: u64 = 0
+    while pos < b64.len() {
+        let end = if pos + chunk_size < b64.len() { pos + chunk_size } else { b64.len() }
+        let chunk = b64[pos..end].clone()
+        let cmd = "printf '%s' '${chunk}' >> ${remote_path}"
+        let r = boat_command_retry(sandbox_id, cmd, 45, 2)
+        if r.error != "" || r.exit_code != 0 {
+            return (false, if r.error != "" { r.error.clone() } else { r.stderr.trim().clone() }, r.infra_error || r.error != "")
+        }
+        pos = end
+    }
+    (true, "", false)
+}
+
+pub fn upload_workspace_to_boat(sandbox_id: str, b64: str, base_sha: str, keep_existing: bool) -> (bool, str, bool) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let (ok, uerr, infra) = upload_b64_to_boat(sandbox_id, "/tmp/bf_ws.tar.gz.b64", b64)
+    if !ok { return (false, "workspace upload failed: ${uerr}", infra) }
+    let prep = if keep_existing {
+        "mkdir -p /home/user/bf-repo"
+    } else {
+        "rm -rf /home/user/bf-repo && mkdir -p /home/user/bf-repo"
+    }
+    let script = "${prep} && base64 -d /tmp/bf_ws.tar.gz.b64 | tar -xzf - -C /home/user/bf-repo && rm -f /tmp/bf_ws.tar.gz.b64 && cd /home/user/bf-repo && rm -rf .git && git init -q && git config user.email 'boat@boatfactory' && git config user.name 'boatfactory' && git add -A && git commit -q --allow-empty -m 'boatfactory-base:${base_sha}'"
+    let r = boat_command_retry(sandbox_id, script, 90, 2)
+    if r.error != "" { return (false, "workspace unpack failed: ${r.error}", r.infra_error) }
+    if r.exit_code != 0 { return (false, "workspace unpack exited ${r.exit_code}: ${r.stderr.trim()}", false) }
+    (true, "", false)
+}
+
+pub fn extract_patch_from_boat(sandbox_id: str) -> (str, str, bool) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let script = "cd /home/user/bf-repo && git add -A && git diff --cached HEAD"
+    let r = boat_command_retry(sandbox_id, script, 60, 2)
+    if r.error != "" { return ("", "patch extract failed: ${r.error}", r.infra_error) }
+    if r.exit_code != 0 { return ("", "patch extract exited ${r.exit_code}: ${r.stderr.trim()}", false) }
+    (r.stdout.clone(), "", false)
+}
+
+pub fn ascii_lower(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let out_b = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c >= 65 && c <= 90 { out_b.push_byte(c + 32) } else { out_b.push_byte(c) }
+        i += 1
+    }
+    out_b.to_str() ?? s.clone()
+}
+
+pub fn is_scratch_path(path: str) -> bool {
+    let p = ascii_lower(path.trim())
+    if p == "" { return false }
+    let prefixes = [
+        ".codex/", ".claude/", ".kimi/", ".cursor/", ".antigravity/", ".agent/", ".aider/",
+        ".boatfactory/", ".boatfactory-scratch", "boatfactory-scratch",
+        "scratchpad.md", ".scratch", "codex_scratch", ".ds_store", "thumbs.db"
+    ]
+    for pre in prefixes {
+        if p == pre || p.starts_with(pre) { return true }
+    }
+    let segs = p.split("/")
+    for seg in segs {
+        if seg == ".codex" || seg == ".claude" || seg == ".kimi" || seg == ".cursor" || seg == ".antigravity" || seg == ".ds_store" || seg == "thumbs.db" || seg == "scratchpad.md" {
+            return true
+        }
+    }
+    if p.ends_with(".swp") || p.ends_with(".swo") || p.ends_with(".tmp") || p.ends_with("~") {
+        return true
+    }
+    false
+}
+
+pub fn parse_diff_git_paths(header: str) -> (str, str) {
+    // Expects: "diff --git a/<p1> b/<p2>"
+    if !header.starts_with("diff --git a/") { return ("", "") }
+    let rest = header[13..header.len()].clone()
+    if find_opt(rest, " b/") is .Some(sep) {
+        let p1 = rest[0..sep].clone()
+        let p2 = rest[sep + 3..rest.len()].clone()
+        return (p1, p2)
+    }
+    ("", "")
+}
+
+pub fn strip_scratch_from_patch(patch: str) -> (str, Vec<str>) {
+    if patch.trim() == "" { return ("", []) }
+    let lines = patch.split("\n")
+    let kept: Vec<str> = []
+    let stripped: Vec<str> = []
+    let dropping = false
+    for line in lines {
+        if line.starts_with("diff --git ") {
+            let (p1, p2) = parse_diff_git_paths(line)
+            if is_scratch_path(p1) || is_scratch_path(p2) {
+                dropping = true
+                let name = if p2 != "" { p2.clone() } else { p1.clone() }
+                if name != "" && !stripped.contains(name) { stripped.push(name) }
+            } else {
+                dropping = false
+            }
+        }
+        if !dropping {
+            kept.push(line.clone())
+        }
+    }
+    let cleaned = std.text.join(kept, "\n")
+    if cleaned.trim() == "" { return ("", stripped) }
+    if !cleaned.ends_with("\n") { cleaned.push("\n") }
+    (cleaned, stripped)
+}
+
+test "is_scratch_path catches agent scratch files and keeps real code" {
+    assert is_scratch_path(".Codex/notes.md")
+    assert is_scratch_path(".codex/state.json")
+    assert is_scratch_path(".claude/settings.local.json")
+    assert is_scratch_path(".kimi/trace.log")
+    assert is_scratch_path("sub/.Codex/plan.txt")
+    assert is_scratch_path("SCRATCHPAD.md")
+    assert is_scratch_path("foo.swp")
+    assert !is_scratch_path("src/main.rs")
+    assert !is_scratch_path("boatfactory/loop.blood")
+    assert !is_scratch_path("README.md")
+}
+
+test "strip_scratch_from_patch removes scratch hunks and preserves real code hunks" {
+    let raw = "diff --git a/.Codex/scratch.md b/.Codex/scratch.md\nnew file mode 100644\n--- /dev/null\n+++ b/.Codex/scratch.md\n@@ -0,0 +1 @@\n+junk\ndiff --git a/src/app.txt b/src/app.txt\nindex 111..222 100644\n--- a/src/app.txt\n+++ b/src/app.txt\n@@ -1 +1 @@\n-old\n+new\ndiff --git a/.claude/tmp.txt b/.claude/tmp.txt\n--- /dev/null\n+++ b/.claude/tmp.txt\n@@ -0,0 +1 @@\n+more junk\n"
+    let (clean, stripped) = strip_scratch_from_patch(raw)
+    assert stripped.len() == 2
+    assert stripped.contains(".Codex/scratch.md")
+    assert stripped.contains(".claude/tmp.txt")
+    assert clean.contains("diff --git a/src/app.txt b/src/app.txt")
+    assert clean.contains("+new")
+    assert !clean.contains(".Codex/scratch.md")
+    assert !clean.contains(".claude/tmp.txt")
+}
+
+test "inspect_workspace and pack_workspace_b64 include uncommitted changes" {
+    provide { std.sys.Host } {
+        let p = sh("TMP=$$(mktemp -d) && cd $$TMP && git init -q && git config user.email t@t && git config user.name t && echo base > a.txt && git add a.txt && git commit -q -m init && echo dirty >> a.txt && echo untracked > b.txt && echo $$TMP")
+        assert p.ok
+        let dir = p.stdout.trim().clone()
+        let info = inspect_workspace(dir)
+        assert info.ok
+        assert info.base_sha.len() == 40
+        assert info.dirty
+        let (b64, perr) = pack_workspace_b64(dir)
+        assert perr == ""
+        assert b64.len() > 20
+        let _ = sh("rm -rf ${shell_quote(dir)}")
+    }
+}

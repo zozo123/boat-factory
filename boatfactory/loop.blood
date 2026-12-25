@@ -1,0 +1,779 @@
+namespace boatfactory
+
+pub struct CheckerOutcome {
+    sandbox_id: str,
+    patch_applied: bool,
+    exit_code: i64,
+    stdout: str,
+    stderr: str,
+    no_credentials: bool,
+    compute_ok: bool,
+    infra_error: bool,
+    error: str,
+    cleanup: str,
+}
+
+pub struct LoopAttempt {
+    run_id: str,
+    harness: str,
+    provider: str,
+    model: str,
+    workspace: str,
+    base_sha: str,
+    branch: str,
+    dirty: bool,
+    verify_cmd: str,
+    size: str,
+    ttl: i64,
+    from_snapshot: str,
+    max_iters: i64,
+    iterations_used: i64,
+    patch_text: str,
+    patch_sha256: str,
+    patch_path: str,
+    stripped_files: Vec<str>,
+    sec_ok: bool,
+    sec_findings: Vec<str>,
+    compute_ok: bool,
+    no_credentials: bool,
+    checker_exit_code: i64,
+    checker_stdout: str,
+    checker_stderr: str,
+    failure_kind: str,
+    infra_error: bool,
+    error: str,
+    decision: str,
+    boats_created: Vec<str>,
+    boats_stopped: Vec<str>,
+    started_at: str,
+    finished_at: str,
+    receipt_json_path: str,
+    receipt_md_path: str,
+}
+
+pub fn classify_harness_error(err_msg: str) -> str {
+    let lo = ascii_lower(err_msg)
+    if lo.contains("not configured") || lo.contains("unsupported provider") || lo.contains("unknown provider") || lo.contains("no api key") || lo.contains("missing credentials") || lo.contains("provider") && (lo.contains("400") || lo.contains("401") || lo.contains("403") || lo.contains("404") || lo.contains("invalid") || lo.contains("unavailable")) {
+        return "harness_unavailable"
+    }
+    if lo.contains("502") || lo.contains("503") || lo.contains("504") || lo.contains("429") || lo.contains("timeout") || lo.contains("timed out") || lo.contains("curl failed") || lo.contains("connection") {
+        return "infra_error"
+    }
+    "infra_error"
+}
+
+pub fn build_writer_prompt(user_prompt: str, verify_cmd: str, base_sha: str) -> str {
+    let p = "You are working inside a git repository at /home/user/bf-repo (base commit ${base_sha}).\n"
+    p.push("Make all code changes directly in /home/user/bf-repo.\n")
+    p.push("Rules:\n")
+    p.push("- Do not create scratchpad files (.Codex, .claude, .kimi, SCRATCHPAD.md, *.tmp).\n")
+    p.push("- Do not run git push.\n")
+    p.push("- Make minimal, clean edits that satisfy the task and pass the verification command.\n")
+    if verify_cmd.trim() != "" {
+        p.push("- Verification command that a separate isolated checker will run: ${verify_cmd}\n")
+    }
+    p.push("\nTask:\n${user_prompt}\n")
+    p
+}
+
+pub fn build_feedback_prompt(iter: i64, exit_code: i64, stdout: str, stderr: str, verify_cmd: str, err_note: str) -> str {
+    let p = "Iteration ${iter} verification failed on a fresh isolated checker Boat.\n"
+    if err_note != "" {
+        p.push("Failure: ${err_note}\n")
+    } else {
+        p.push("Command: ${verify_cmd}\n")
+        p.push("Exit code: ${exit_code}\n")
+        if stdout.trim() != "" {
+            p.push("\nChecker stdout (excerpt):\n${short(stdout.trim(), 3000)}\n")
+        }
+        if stderr.trim() != "" {
+            p.push("\nChecker stderr (excerpt):\n${short(stderr.trim(), 3000)}\n")
+        }
+    }
+    p.push("\nFix the issue in /home/user/bf-repo so the verification command passes cleanly. Do not leave scratch files.\n")
+    p
+}
+
+pub fn run_checker_once(
+    ws_b64: str,
+    base_sha: str,
+    clean_patch: str,
+    verify_cmd: str,
+    size: str,
+    ttl: i64,
+    from_snapshot: str,
+    run_id: str,
+    writer_id: str,
+    idem_key: str,
+) -> CheckerOutcome needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let res = CheckerOutcome {
+        sandbox_id: "",
+        patch_applied: false,
+        exit_code: -1,
+        stdout: "",
+        stderr: "",
+        no_credentials: false,
+        compute_ok: false,
+        infra_error: false,
+        error: "",
+        cleanup: "",
+    }
+    let opts = default_boat_opts(true, "checker")
+    opts.size = size.clone()
+    opts.ttl = ttl
+    opts.from_snapshot = from_snapshot.clone()
+    opts.run_id = run_id.clone()
+    opts.idempotency_key = idem_key.clone()
+    let c = boat_create_opts(opts)
+    if c.error != "" {
+        res.error = c.error.clone()
+        res.infra_error = true
+        return res
+    }
+    let id = c.body.clone()
+    res.sandbox_id = id.clone()
+    let ready = boat_wait_ready(id)
+    if ready != "" {
+        res.error = ready
+        res.infra_error = true
+        res.cleanup = boat_stop_and_delete(id)
+        return res
+    }
+    let (uok, uerr, uinfra) = upload_workspace_to_boat(id, ws_b64, base_sha, from_snapshot.trim() != "")
+    if !uok {
+        res.error = uerr
+        res.infra_error = uinfra
+        res.cleanup = boat_stop_and_delete(id)
+        return res
+    }
+    let pb64 = std.enc.base64_str(std.bytes.of_str(clean_patch), std.enc.Base64.Standard)
+    let (pok, perr, pinfra) = upload_b64_to_boat(id, "/tmp/bf_patch.b64", pb64)
+    if !pok {
+        res.error = "patch upload failed: ${perr}"
+        res.infra_error = pinfra
+        res.cleanup = boat_stop_and_delete(id)
+        return res
+    }
+    let apply_cmd = "base64 -d /tmp/bf_patch.b64 > /tmp/bf_candidate.patch && rm -f /tmp/bf_patch.b64 && cd /home/user/bf-repo && git apply --check /tmp/bf_candidate.patch && git apply /tmp/bf_candidate.patch"
+    let ap = boat_command_retry(id, apply_cmd, 60, 2)
+    if ap.error != "" {
+        res.error = "patch apply command error: ${ap.error}"
+        res.infra_error = ap.infra_error
+        res.cleanup = boat_stop_and_delete(id)
+        return res
+    }
+    if ap.exit_code != 0 {
+        res.error = "git apply failed (exit ${ap.exit_code}): ${ap.stderr.trim()}"
+        res.stderr = ap.stderr.clone()
+        res.exit_code = ap.exit_code
+        res.infra_error = false
+        res.cleanup = boat_stop_and_delete(id)
+        return res
+    }
+    res.patch_applied = true
+    let creds = boat_command_retry(id, CRED_CHECK, 40, 2)
+    res.no_credentials = creds.error == "" && creds.stdout.trim() == "no-credentials"
+    let v = boat_command_retry(id, "cd /home/user/bf-repo && ${verify_cmd}", 300, 1)
+    if v.error != "" {
+        res.error = "verify command transport error: ${v.error}"
+        res.infra_error = true
+        res.cleanup = boat_stop_and_delete(id)
+        return res
+    }
+    res.exit_code = v.exit_code
+    res.stdout = v.stdout.clone()
+    res.stderr = v.stderr.clone()
+    let distinct = id != "" && id != writer_id
+    res.compute_ok = res.patch_applied && res.no_credentials && distinct && res.exit_code == 0
+    res.cleanup = boat_stop_and_delete(id)
+    res
+}
+
+pub fn loop_receipt_json(a: LoopAttempt) -> str {
+    let s = "{\n"
+    s.push("  \"kind\": \"workspace_loop\",\n")
+    s.push("  \"version\": ${json_quote(VERSION)},\n")
+    s.push("  \"run_id\": ${json_quote(a.run_id)},\n")
+    s.push("  \"harness\": ${json_quote(a.harness)},\n")
+    s.push("  \"provider\": ${json_quote(a.provider)},\n")
+    s.push("  \"model\": ${json_quote(a.model)},\n")
+    s.push("  \"workspace\": ${json_quote(a.workspace)},\n")
+    s.push("  \"base_sha\": ${json_quote(a.base_sha)},\n")
+    s.push("  \"branch\": ${json_quote(a.branch)},\n")
+    s.push("  \"dirty\": ${a.dirty},\n")
+    s.push("  \"verify_cmd\": ${json_quote(a.verify_cmd)},\n")
+    s.push("  \"size\": ${json_quote(a.size)},\n")
+    s.push("  \"ttl\": ${a.ttl},\n")
+    s.push("  \"from_snapshot\": ${json_quote(a.from_snapshot)},\n")
+    s.push("  \"max_iters\": ${a.max_iters},\n")
+    s.push("  \"iterations_used\": ${a.iterations_used},\n")
+    s.push("  \"patch_path\": ${json_quote(a.patch_path)},\n")
+    s.push("  \"patch_sha256\": ${json_quote(a.patch_sha256)},\n")
+    s.push("  \"patch_bytes\": ${a.patch_text.len()},\n")
+    s.push("  \"stripped_scratch_files\": [${str_list_json(a.stripped_files)}],\n")
+    s.push("  \"compute_ok\": ${a.compute_ok},\n")
+    s.push("  \"no_credentials\": ${a.no_credentials},\n")
+    s.push("  \"sec_scanned\": true,\n")
+    s.push("  \"sec_ok\": ${a.sec_ok},\n")
+    s.push("  \"sec_findings\": [${str_list_json(a.sec_findings)}],\n")
+    s.push("  \"checker_exit_code\": ${a.checker_exit_code},\n")
+    s.push("  \"checker_stdout\": ${json_quote(short(a.checker_stdout, 4000))},\n")
+    s.push("  \"checker_stderr\": ${json_quote(short(a.checker_stderr, 4000))},\n")
+    s.push("  \"failure_kind\": ${json_quote(a.failure_kind)},\n")
+    s.push("  \"infra_error\": ${a.infra_error},\n")
+    s.push("  \"error\": ${json_quote(a.error)},\n")
+    s.push("  \"decision\": ${json_quote(a.decision)},\n")
+    s.push("  \"allowed\": false,\n")
+    s.push("  \"boats_created\": [${str_list_json(a.boats_created)}],\n")
+    s.push("  \"boats_stopped\": [${str_list_json(a.boats_stopped)}],\n")
+    s.push("  \"started_at\": ${json_quote(a.started_at)},\n")
+    s.push("  \"finished_at\": ${json_quote(a.finished_at)}\n")
+    s.push("}\n")
+    s
+}
+
+pub fn loop_receipt_md(a: LoopAttempt) -> str {
+    let md = "# Boatfactory Workspace Loop Receipt\n\n"
+    md.push("- **Run ID:** ${code(a.run_id)}\n")
+    md.push("- **Harness:** ${code(a.harness)} (${code(a.provider)} / ${code(a.model)})\n")
+    md.push("- **Workspace:** ${code(a.workspace)} (branch ${code(a.branch)}, dirty=${yes_no(a.dirty)})\n")
+    md.push("- **Base SHA:** ${code(a.base_sha)}\n")
+    md.push("- **Patch SHA-256:** ${code(a.patch_sha256)} (${a.patch_text.len()} bytes)\n")
+    md.push("- **Verify command:** ${code(a.verify_cmd)}\n")
+    md.push("- **Iterations:** ${a.iterations_used} / ${a.max_iters}\n")
+    md.push("- **Compute check (noEnv=true):** ${mark(a.compute_ok)} (exit=${a.checker_exit_code}, no_credentials=${yes_no(a.no_credentials)})\n")
+    md.push("- **Security scan:** ${mark(a.sec_ok)}\n")
+    md.push("- **Failure kind:** ${code(a.failure_kind)} (infra_error=${yes_no(a.infra_error)})\n")
+    md.push("- **Decision:** **${a.decision}** (apply requires explicit human approval: ${code("boatfactory apply ${a.run_id} --human-ok")})\n")
+    md.push("- **Boats cleaned:** ${a.boats_stopped.len()} / ${a.boats_created.len()}\n")
+    if a.stripped_files.len() > 0 {
+        md.push("- **Stripped scratch files:** ${std.text.join(a.stripped_files, ", ")}\n")
+    }
+    if a.error != "" {
+        md.push("- **Error:** ${a.error}\n")
+    }
+    md
+}
+
+pub fn run_single_harness_loop(
+    run_id: str,
+    harness: str,
+    ws: WorkspaceInfo,
+    ws_b64: str,
+    prompt_text: str,
+    prompt_file: str,
+    verify_cmd: str,
+    size: str,
+    ttl: i64,
+    from_snapshot: str,
+    max_iters: i64,
+    idem_prefix: str,
+    out_dir: str,
+    write_ledger_meta: bool,
+) -> LoopAttempt needs { std.sys.Host } {
+    let (provider, model_init, herr) = resolve_harness(harness)
+    let started = now_utc()
+    let a = LoopAttempt {
+        run_id: run_id.clone(),
+        harness: harness.clone(),
+        provider: provider.clone(),
+        model: model_init.clone(),
+        workspace: ws.path.clone(),
+        base_sha: ws.base_sha.clone(),
+        branch: ws.branch.clone(),
+        dirty: ws.dirty,
+        verify_cmd: verify_cmd.clone(),
+        size: size.clone(),
+        ttl: ttl,
+        from_snapshot: from_snapshot.clone(),
+        max_iters: max_iters,
+        iterations_used: 0,
+        patch_text: "",
+        patch_sha256: "",
+        patch_path: ledger_patch_path(run_id),
+        stripped_files: [],
+        sec_ok: true,
+        sec_findings: [],
+        compute_ok: false,
+        no_credentials: false,
+        checker_exit_code: -1,
+        checker_stdout: "",
+        checker_stderr: "",
+        failure_kind: "none",
+        infra_error: false,
+        error: "",
+        decision: "rejected",
+        boats_created: [],
+        boats_stopped: [],
+        started_at: started.clone(),
+        finished_at: "",
+        receipt_json_path: ledger_receipt_json_path(run_id),
+        receipt_md_path: ledger_receipt_md_path(run_id),
+    }
+
+    let (existing_meta, has_existing) = load_run_meta(run_id)
+    let meta = empty_run_meta(run_id)
+    if has_existing && existing_meta.pid > 0 { meta.pid = existing_meta.pid }
+    meta.status = "running"
+    meta.workspace = ws.path.clone()
+    meta.base_sha = ws.base_sha.clone()
+    meta.prompt_file = prompt_file.clone()
+    meta.verify_cmd = verify_cmd.clone()
+    meta.harnesses = harness.clone()
+    meta.size = size.clone()
+    meta.ttl = ttl
+    meta.from_snapshot = from_snapshot.clone()
+    meta.max_iters = max_iters
+    meta.started_at = started.clone()
+    meta.updated_at = started.clone()
+    meta.patch_path = a.patch_path.clone()
+    meta.receipt_path = a.receipt_json_path.clone()
+    if write_ledger_meta {
+        let _ = save_run_meta(meta)
+        ledger_append_log(run_id, "starting loop harness=${harness} workspace=${ws.path} base_sha=${short(ws.base_sha, 12)} size=${size} ttl=${ttl} max_iters=${max_iters}")
+    }
+
+    if herr != "" {
+        a.error = herr
+        a.failure_kind = "harness_unavailable"
+        a.finished_at = now_utc()
+        return finalize_loop_attempt(a, meta, out_dir, write_ledger_meta)
+    }
+
+    let (lim_ok, _, lim_err) = boat_preflight_limits(2)
+    if !lim_ok {
+        a.error = "limits preflight failed: ${lim_err}"
+        a.failure_kind = "infra_error"
+        a.infra_error = true
+        a.finished_at = now_utc()
+        return finalize_loop_attempt(a, meta, out_dir, write_ledger_meta)
+    }
+
+    // Create writer Boat (noEnv=false) with managed-by=boatfactory labels
+    let wopts = default_boat_opts(false, "writer-${harness}")
+    wopts.size = size.clone()
+    wopts.ttl = ttl
+    // Keep writer on a fresh noEnv=false image so model credentials are intact even when --from is a noEnv=true base snapshot.
+    wopts.run_id = run_id.clone()
+    if idem_prefix != "" { wopts.idempotency_key = "${idem_prefix}-writer-${harness}" }
+    let wc = boat_create_opts(wopts)
+    if wc.error != "" {
+        a.error = "writer create failed: ${wc.error}"
+        a.failure_kind = "infra_error"
+        a.infra_error = true
+        a.finished_at = now_utc()
+        return finalize_loop_attempt(a, meta, out_dir, write_ledger_meta)
+    }
+    let writer_id = wc.body.clone()
+    a.boats_created.push(writer_id.clone())
+    meta.boats_created.push(writer_id.clone())
+    meta.updated_at = now_utc()
+    if write_ledger_meta {
+        let _ = save_run_meta(meta)
+        ledger_append_log(run_id, "created writer boat ${writer_id} (harness=${harness}, size=${size})")
+    }
+
+    let wready = boat_wait_ready(writer_id)
+    if wready != "" {
+        a.error = wready
+        a.failure_kind = "infra_error"
+        a.infra_error = true
+    } else {
+        let (uok, uerr, uinfra) = upload_workspace_to_boat(writer_id, ws_b64, ws.base_sha, false)
+        if !uok {
+            a.error = uerr
+            a.failure_kind = if uinfra { "infra_error" } else { "patch_error" }
+            a.infra_error = uinfra
+        } else {
+            let iter: i64 = 1
+            let feedback_prompt = build_writer_prompt(prompt_text, verify_cmd, ws.base_sha)
+            while iter <= max_iters {
+                a.iterations_used = iter
+                meta.iterations = iter
+                if write_ledger_meta {
+                    ledger_append_log(run_id, "iter ${iter}/${max_iters}: prompting ${provider} on ${writer_id}")
+                }
+                let (_, resolved_model, perr, pinfra) = boat_prompt_turn(writer_id, feedback_prompt, provider, a.model, iter == 1)
+                if resolved_model != "" { a.model = resolved_model.clone() }
+                if perr != "" {
+                    a.error = perr.clone()
+                    a.failure_kind = classify_harness_error(perr)
+                    a.infra_error = pinfra && a.failure_kind != "harness_unavailable"
+                    break
+                }
+                let (raw_patch, xerr, xinfra) = extract_patch_from_boat(writer_id)
+                if xerr != "" {
+                    a.error = xerr
+                    a.failure_kind = if xinfra { "infra_error" } else { "patch_error" }
+                    a.infra_error = xinfra
+                    break
+                }
+                let (clean_patch, stripped) = strip_scratch_from_patch(raw_patch)
+                a.patch_text = clean_patch.clone()
+                a.stripped_files = stripped.clone()
+                a.patch_sha256 = if clean_patch != "" { sha256_text(clean_patch) } else { "" }
+
+                // Copy patch to local ledger immediately as it is produced
+                let _ = write_text_file(a.patch_path, clean_patch)
+                let _ = write_text_file(std.path.join(ledger_run_dir(run_id), "iter-${iter}.patch"), clean_patch)
+                meta.patch_sha256 = a.patch_sha256.clone()
+                meta.updated_at = now_utc()
+                if write_ledger_meta {
+                    let _ = save_run_meta(meta)
+                    ledger_append_log(run_id, "iter ${iter}: extracted patch (${clean_patch.len()} bytes, sha256=${short(a.patch_sha256, 12)}, stripped=${stripped.len()})")
+                }
+
+                if clean_patch.trim() == "" {
+                    a.error = "writer produced an empty patch"
+                    a.failure_kind = "patch_error"
+                    a.infra_error = false
+                    if iter < max_iters {
+                        feedback_prompt = build_feedback_prompt(iter, 1, "", "", verify_cmd, "No changes were found in /home/user/bf-repo. Edit files directly in /home/user/bf-repo.")
+                        iter += 1
+                        continue
+                    }
+                    break
+                }
+
+                let findings = scan_text(clean_patch, "patch")
+                a.sec_findings = findings.clone()
+                a.sec_ok = findings.len() == 0
+                if !a.sec_ok {
+                    a.error = "security scan flagged patch: ${std.text.join(findings, "; ")}"
+                    a.failure_kind = "security_violation"
+                    a.infra_error = false
+                    break
+                }
+
+                // Fresh noEnv=true checker Boat (with 1 automatic retry on infra error)
+                let chk_idem = if idem_prefix != "" { "${idem_prefix}-chk-${harness}-${iter}-1" } else { "" }
+                let chk = run_checker_once(ws_b64, ws.base_sha, clean_patch, verify_cmd, size, ttl, from_snapshot, run_id, writer_id, chk_idem)
+                if chk.sandbox_id != "" {
+                    a.boats_created.push(chk.sandbox_id.clone())
+                    meta.boats_created.push(chk.sandbox_id.clone())
+                    if chk.cleanup == "deleted" || chk.cleanup == "stopped" {
+                        a.boats_stopped.push(chk.sandbox_id.clone())
+                        meta.boats_stopped.push(chk.sandbox_id.clone())
+                    }
+                }
+                if chk.infra_error {
+                    if write_ledger_meta {
+                        ledger_append_log(run_id, "iter ${iter}: checker hit infra error (${chk.error}); retrying once on a fresh Boat")
+                    }
+                    let chk_idem2 = if idem_prefix != "" { "${idem_prefix}-chk-${harness}-${iter}-2" } else { "" }
+                    chk = run_checker_once(ws_b64, ws.base_sha, clean_patch, verify_cmd, size, ttl, from_snapshot, run_id, writer_id, chk_idem2)
+                    if chk.sandbox_id != "" {
+                        a.boats_created.push(chk.sandbox_id.clone())
+                        meta.boats_created.push(chk.sandbox_id.clone())
+                        if chk.cleanup == "deleted" || chk.cleanup == "stopped" {
+                            a.boats_stopped.push(chk.sandbox_id.clone())
+                            meta.boats_stopped.push(chk.sandbox_id.clone())
+                        }
+                    }
+                }
+                a.no_credentials = chk.no_credentials
+                a.checker_exit_code = chk.exit_code
+                a.checker_stdout = chk.stdout.clone()
+                a.checker_stderr = chk.stderr.clone()
+                a.compute_ok = chk.compute_ok
+                a.infra_error = chk.infra_error
+
+                if chk.compute_ok && a.sec_ok {
+                    a.failure_kind = "none"
+                    a.error = ""
+                    if write_ledger_meta {
+                        ledger_append_log(run_id, "iter ${iter}: checker PASSED on fresh noEnv=true Boat ${chk.sandbox_id}")
+                    }
+                    break
+                }
+                if chk.infra_error {
+                    a.failure_kind = "infra_error"
+                    a.error = chk.error.clone()
+                    break
+                }
+                a.failure_kind = if !chk.patch_applied { "patch_error" } else { "test_failure" }
+                a.error = if chk.error != "" { chk.error.clone() } else { "verify command exited with code ${chk.exit_code}" }
+                if write_ledger_meta {
+                    ledger_append_log(run_id, "iter ${iter}: checker FAILED (${a.failure_kind}, exit=${chk.exit_code})")
+                }
+                if iter < max_iters {
+                    feedback_prompt = build_feedback_prompt(iter, chk.exit_code, chk.stdout, chk.stderr, verify_cmd, if !chk.patch_applied { chk.error } else { "" })
+                    iter += 1
+                    continue
+                }
+                break
+            }
+        }
+    }
+
+    // Always clean up writer Boat
+    let wclean = boat_stop_and_delete(writer_id)
+    if wclean == "deleted" || wclean == "stopped" {
+        a.boats_stopped.push(writer_id.clone())
+        meta.boats_stopped.push(writer_id.clone())
+    }
+    a.finished_at = now_utc()
+    finalize_loop_attempt(a, meta, out_dir, write_ledger_meta)
+}
+
+pub fn finalize_loop_attempt(a0: LoopAttempt, meta0: RunMeta, out_dir: str, write_ledger_meta: bool) -> LoopAttempt needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let a = a0.clone()
+    let meta = meta0.clone()
+    let cleaned_all = a.boats_created.len() > 0 && a.boats_created.len() == a.boats_stopped.len()
+    let verified = a.compute_ok && a.sec_ok && !a.infra_error && cleaned_all
+    a.decision = if verified { "held" } else { "rejected" }
+
+    let rjson = loop_receipt_json(a)
+    let rmd = loop_receipt_md(a)
+    let _ = write_text_file(a.receipt_json_path, rjson)
+    let _ = write_text_file(a.receipt_md_path, rmd)
+    if out_dir.trim() != "" {
+        ensure_dir(out_dir)
+        let _ = write_text_file(std.path.join(out_dir, "receipt.json"), rjson)
+        let _ = write_text_file(std.path.join(out_dir, "receipt.md"), rmd)
+        if a.patch_text != "" {
+            let _ = write_text_file(std.path.join(out_dir, "patch.diff"), a.patch_text)
+        }
+    }
+
+    meta.status = if verified { "held" } else { "failed" }
+    meta.updated_at = a.finished_at.clone()
+    meta.finished_at = a.finished_at.clone()
+    meta.winner_harness = if verified { a.harness.clone() } else { "" }
+    meta.iterations = a.iterations_used
+    meta.patch_sha256 = a.patch_sha256.clone()
+    meta.decision = a.decision.clone()
+    meta.failure_kind = a.failure_kind.clone()
+    meta.error = a.error.clone()
+    meta.infra_error = a.infra_error
+    if write_ledger_meta {
+        let _ = save_run_meta(meta)
+        ledger_append_log(a.run_id, "finished decision=${a.decision} compute_ok=${a.compute_ok} failure_kind=${a.failure_kind} boats=${a.boats_stopped.len()}/${a.boats_created.len()}")
+    }
+    a
+}
+
+pub fn loop_usage() needs { std.sys.Stdio } {
+    err("usage: boatfactory loop --workspace <repo-or-worktree> --prompt <file> --verify-cmd \"<cmd>\"\n")
+    err("       [--harness codex|claude|kimi] [--harnesses codex,claude,kimi]\n")
+    err("       [--size small|default|large|xlarge] [--ttl 600] [--from <snapshot>]\n")
+    err("       [--max-iters 1] [--run-id <id>] [--idempotency-key <key>] [--out <dir>] [--json]\n")
+}
+
+pub fn cmd_loop(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let as_json = args.contains("--json")
+    let ws_arg = flag_value(args, "--workspace").trim().clone()
+    let prompt_file = flag_value(args, "--prompt").trim().clone()
+    let verify_cmd = flag_value(args, "--verify-cmd").trim().clone()
+    let harness_one = flag_value(args, "--harness").trim().clone()
+    let harnesses_csv = flag_value(args, "--harnesses").trim().clone()
+    let size_raw = flag_value(args, "--size").trim().clone()
+    let ttl_raw = flag_value(args, "--ttl").trim().clone()
+    let from_snap = flag_value(args, "--from").trim().clone()
+    let max_iters_raw = flag_value(args, "--max-iters").trim().clone()
+    let run_id_arg = flag_value(args, "--run-id").trim().clone()
+    let idem_key = flag_value(args, "--idempotency-key").trim().clone()
+    let out_dir = flag_value(args, "--out").trim().clone()
+
+    if ws_arg == "" || prompt_file == "" || verify_cmd == "" {
+        if as_json {
+            out("{\"ok\": false, \"error\": \"missing required flags: --workspace, --prompt, --verify-cmd\"}\n")
+        } else {
+            loop_usage()
+        }
+        return 2
+    }
+    let size = if size_raw == "" { "small".clone() } else { normalize_size(size_raw) }
+    if size == "" {
+        let msg = "invalid --size '${size_raw}' (use small, default/medium, large, xlarge)"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("${msg}\n") }
+        return 2
+    }
+    let ttl = if ttl_raw == "" { 600 } else { parse_i64_or(ttl_raw, 0) }
+    if ttl < 60 || ttl > 86400 {
+        let msg = "invalid --ttl '${ttl_raw}' (must be 60..86400 seconds)"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("${msg}\n") }
+        return 2
+    }
+    let max_iters = if max_iters_raw == "" { 1 } else { parse_i64_or(max_iters_raw, 0) }
+    if max_iters < 1 || max_iters > 10 {
+        let msg = "invalid --max-iters '${max_iters_raw}' (must be 1..10)"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("${msg}\n") }
+        return 2
+    }
+    if !exists(prompt_file) {
+        let msg = "prompt file not found: ${prompt_file}"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("${msg}\n") }
+        return 2
+    }
+    let prompt_text = read_or(prompt_file, "")
+    if prompt_text.trim() == "" {
+        let msg = "prompt file is empty: ${prompt_file}"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("${msg}\n") }
+        return 2
+    }
+    let ws = inspect_workspace(ws_arg)
+    if !ws.ok {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(ws.error)}}\n") } else { err("loop: ${ws.error}\n") }
+        return 2
+    }
+    let rep = run_checks(find_root())
+    if !rep.passed {
+        let msg = "pre-run security/pin audit failed; run 'boatfactory check'"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("loop: ${msg}\n") }
+        return 1
+    }
+    if boat_key() == "" {
+        let msg = "BOAT_API_KEY is not set"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("loop: ${msg}\n") }
+        return 1
+    }
+
+    let (ws_b64, perr) = pack_workspace_b64(ws.path)
+    if perr != "" {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(perr)}}\n") } else { err("loop: ${perr}\n") }
+        return 1
+    }
+
+    let run_id = if run_id_arg != "" { sanitize_id(run_id_arg) } else { new_run_id("loop") }
+    if harnesses_csv != "" && harnesses_csv.contains(",") {
+        let (hlist, herr) = parse_harnesses(harnesses_csv)
+        if herr != "" {
+            if as_json { out("{\"ok\": false, \"error\": ${json_quote(herr)}}\n") } else { err("loop: ${herr}\n") }
+            return 2
+        }
+        return run_harness_race(run_id, hlist, ws, prompt_file, verify_cmd, size, ttl, from_snap, max_iters, idem_key, out_dir, as_json)
+    }
+    let harness = if harness_one != "" { harness_one.clone() } else if harnesses_csv != "" { harnesses_csv.clone() } else { "codex".clone() }
+
+    let attempt = run_single_harness_loop(
+        run_id, harness, ws, ws_b64, prompt_text, prompt_file, verify_cmd,
+        size, ttl, from_snap, max_iters, idem_key, out_dir, true
+    )
+
+    if as_json {
+        out(loop_receipt_json(attempt))
+    } else {
+        out("Boatfactory ${VERSION} — Workspace Loop (${attempt.run_id})\n\n")
+        out("  workspace:    ${attempt.workspace} (base ${short(attempt.base_sha, 12)}, dirty=${yes_no(attempt.dirty)})\n")
+        out("  harness:      ${attempt.harness} (${attempt.provider} / ${attempt.model})\n")
+        out("  iterations:   ${attempt.iterations_used}/${attempt.max_iters}\n")
+        out("  compute_ok:   ${mark(attempt.compute_ok)} (exit=${attempt.checker_exit_code}, no_credentials=${yes_no(attempt.no_credentials)})\n")
+        out("  sec_ok:       ${mark(attempt.sec_ok)}\n")
+        out("  failure_kind: ${attempt.failure_kind} (infra_error=${yes_no(attempt.infra_error)})\n")
+        out("  patch:        ${attempt.patch_path} (sha256=${short(attempt.patch_sha256, 16)})\n")
+        out("  receipt:      ${attempt.receipt_json_path}\n")
+        out("  boats:        ${attempt.boats_stopped.len()}/${attempt.boats_created.len()} cleaned\n")
+        out("  decision:     ${attempt.decision}\n")
+        if attempt.decision == "held" {
+            out("\n  Next step (after reviewing the patch):\n")
+            out("    boatfactory apply ${attempt.run_id} --human-ok\n")
+        } else if attempt.error != "" {
+            out("  error:        ${attempt.error}\n")
+        }
+    }
+    // Held (awaiting human OK) exits 1 just like fleet/run; rejected also exits 1.
+    // Wait: for loop, decision == "held" means verified & ready for human apply!
+    // Return 0 when verified & held so scripts know the loop succeeded, or 1 on failure.
+    if attempt.decision == "held" { 0 } else { 1 }
+}
+
+pub fn cmd_base(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let as_json = args.contains("--json")
+    if args.len() == 0 || args[0] != "build" {
+        if as_json {
+            out("{\"ok\": false, \"error\": \"usage: boatfactory base build --workspace <dir> --setup-cmd <cmd> --name <snapshot> [--size small|default|large|xlarge] [--ttl 900] [--json]\"}\n")
+        } else {
+            err("usage: boatfactory base build --workspace <dir> --setup-cmd \"<cmd>\" --name <snapshot> [--size small|default|large|xlarge] [--ttl 900] [--json]\n")
+        }
+        return 2
+    }
+    let rest = args.slice(1, args.len())
+    let ws_arg = flag_value(rest, "--workspace").trim().clone()
+    let setup_cmd = flag_value(rest, "--setup-cmd").trim().clone()
+    let snap_name = flag_value(rest, "--name").trim().clone()
+    let size_raw = flag_value(rest, "--size").trim().clone()
+    let ttl_raw = flag_value(rest, "--ttl").trim().clone()
+    if ws_arg == "" || setup_cmd == "" || snap_name == "" {
+        let msg = "missing required flags: --workspace, --setup-cmd, --name"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("base build: ${msg}\n") }
+        return 2
+    }
+    let size = if size_raw == "" { "small".clone() } else { normalize_size(size_raw) }
+    if size == "" {
+        let msg = "invalid --size '${size_raw}'"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("base build: ${msg}\n") }
+        return 2
+    }
+    let ttl = if ttl_raw == "" { 900 } else { parse_i64_or(ttl_raw, 900) }
+    let ws = inspect_workspace(ws_arg)
+    if !ws.ok {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(ws.error)}}\n") } else { err("base build: ${ws.error}\n") }
+        return 2
+    }
+    if boat_key() == "" {
+        let msg = "BOAT_API_KEY is not set"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("base build: ${msg}\n") }
+        return 1
+    }
+    let (ws_b64, perr) = pack_workspace_b64(ws.path)
+    if perr != "" {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(perr)}}\n") } else { err("base build: ${perr}\n") }
+        return 1
+    }
+    let run_id = new_run_id("base")
+    let opts = default_boat_opts(true, "base-builder")
+    opts.size = size.clone()
+    opts.ttl = ttl
+    opts.run_id = run_id.clone()
+    let c = boat_create_opts(opts)
+    if c.error != "" {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(c.error)}}\n") } else { err("base build: ${c.error}\n") }
+        return 1
+    }
+    let id = c.body.clone()
+    let ok = false
+    let err_msg = ""
+    let ready = boat_wait_ready(id)
+    if ready != "" {
+        err_msg = ready
+    } else {
+        let (uok, uerr, _) = upload_workspace_to_boat(id, ws_b64, ws.base_sha, false)
+        if !uok {
+            err_msg = uerr
+        } else {
+            let sr = boat_command_retry(id, "cd /home/user/bf-repo && ${setup_cmd}", 600, 1)
+            if sr.error != "" {
+                err_msg = sr.error.clone()
+            } else if sr.exit_code != 0 {
+                err_msg = "setup-cmd exited ${sr.exit_code}: ${sr.stderr.trim()}"
+            } else {
+                let (sok, serr) = boat_save_snapshot(id, snap_name)
+                if !sok { err_msg = serr } else { ok = true }
+            }
+        }
+    }
+    let cleanup = boat_stop_and_delete(id)
+    if as_json {
+        out("{\"ok\": ${ok}, \"snapshot\": ${json_quote(snap_name)}, \"sandbox_id\": ${json_quote(id)}, \"cleanup\": ${json_quote(cleanup)}, \"base_sha\": ${json_quote(ws.base_sha)}, \"error\": ${json_quote(err_msg)}}\n")
+    } else if ok {
+        out("Saved warm-start snapshot '${snap_name}' (base ${short(ws.base_sha, 12)}, builder ${id} ${cleanup}).\n")
+        out("Use it with: boatfactory loop --from ${snap_name} ...\n")
+    } else {
+        err("base build failed: ${err_msg} (builder ${id} ${cleanup})\n")
+    }
+    if ok { 0 } else { 1 }
+}
+
+test "classify_harness_error separates unavailable harness from infra error" {
+    assert classify_harness_error("provider kimi is not configured (400)") == "harness_unavailable"
+    assert classify_harness_error("HTTP 502 Bad Gateway") == "infra_error"
+    assert classify_harness_error("curl failed: connection timed out") == "infra_error"
+}
+
+test "build_feedback_prompt includes checker exit code and stderr" {
+    let p = build_feedback_prompt(1, 2, "out1", "AssertionError: expected 4", "pytest", "")
+    assert p.contains("Exit code: 2")
+    assert p.contains("AssertionError: expected 4")
+    assert p.contains("pytest")
+}

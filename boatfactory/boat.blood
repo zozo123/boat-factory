@@ -5,8 +5,42 @@ pub const CODEX_PROVIDER: str = "codex"
 pub const CODEX_MODEL: str = "gpt-6.3-astra"
 pub const OPUS_PROVIDER: str = "claude-code"
 pub const OPUS_MODEL: str = "opus-5-6"
+pub const KIMI_PROVIDER: str = "kimi"
+pub const MANAGED_LABEL_KEY: str = "managed-by"
+pub const MANAGED_LABEL_VAL: str = "boatfactory"
 
 pub struct Reply { status: i64, body: str, error: str }
+
+pub struct BoatOpts {
+    no_env: bool,
+    size: str,
+    ttl: i64,
+    from_snapshot: str,
+    role: str,
+    run_id: str,
+    idempotency_key: str,
+}
+
+pub fn default_boat_opts(no_env: bool, role: str) -> BoatOpts {
+    BoatOpts {
+        no_env: no_env,
+        size: "small",
+        ttl: 600,
+        from_snapshot: "",
+        role: role.clone(),
+        run_id: "",
+        idempotency_key: "",
+    }
+}
+
+pub fn normalize_size(raw: str) -> str {
+    let s = raw.trim().clone()
+    if s == "" || s == "small" { return "small" }
+    if s == "default" || s == "medium" { return "default" }
+    if s == "large" { return "large" }
+    if s == "xlarge" { return "xlarge" }
+    ""
+}
 
 pub fn boat_key() -> str needs { std.sys.Env } {
     env_var("BOAT_API_KEY").trim().clone()
@@ -37,12 +71,15 @@ pub fn curl_with_stdin(c: std.sys.Command, input: str) -> Reply needs { std.sys.
     }
 }
 
-pub fn boat_call(method: str, path: str, body: str) -> Reply needs { std.sys.Process, std.sys.Env } {
+pub fn boat_call_headers(method: str, path: str, body: str, extra_headers: Vec<str>) -> Reply needs { std.sys.Process, std.sys.Env } {
     let key = boat_key()
     if key == "" { return Reply { status: 0, body: "", error: "BOAT_API_KEY is not set" } }
     let base = boat_base(); let url = "${base}${path}"
     let cfg = "header = \"Authorization: Bearer ${key}\"\nheader = \"Accept: application/json\"\n"
     if body != "" { cfg.push("header = \"Content-Type: application/json\"\n") }
+    for h in extra_headers {
+        if h.trim() != "" { cfg.push("header = ${json_quote(h)}\n") }
+    }
     let args: Vec<str> = ["-sS", "--max-time", "180", "-X", method.clone(), "-K", "-", "-w", "\n%{http_code}"]
     if body != "" { args.push("--data-binary"); args.push(body.clone()) }
     args.push(url.clone())
@@ -60,11 +97,23 @@ pub fn boat_call(method: str, path: str, body: str) -> Reply needs { std.sys.Pro
     if res.body.contains(key) { return Reply { status: res.status, body: "", error: "boat response contained the API key; refused" } }
     if res.status >= 400 {
         let msg = json_str(res.body, "message")
-        if msg == "" { msg = json_str(res.body, "code") }
+        let code = json_str(res.body, "code")
+        if msg == "" { msg = code.clone() }
         if msg == "" { msg = "HTTP ${res.status}" }
-        return Reply { status: res.status, body: res.body.clone(), error: "boat ${method} ${path} failed: ${msg}" }
+        let suffix = if code != "" && !msg.contains(code) { " [${code}]" } else { "" }
+        return Reply { status: res.status, body: res.body.clone(), error: "boat ${method} ${path} failed (${res.status}): ${msg}${suffix}" }
     }
     res
+}
+
+pub fn boat_call(method: str, path: str, body: str) -> Reply needs { std.sys.Process, std.sys.Env } {
+    boat_call_headers(method, path, body, [])
+}
+
+pub fn is_infra_error(status: i64, err_msg: str) -> bool {
+    if status == 0 || status >= 500 || status == 429 || status == 408 || status == 409 || status == 403 || status == 401 { return true }
+    let e = err_msg.clone()
+    e.contains("curl failed") || e.contains("timed out") || e.contains("provider_not_configured") || e.contains("not ready") || e.contains("ended in state")
 }
 
 pub fn boat_id(body: str) -> str {
@@ -75,23 +124,162 @@ pub fn boat_id(body: str) -> str {
     } catch { std.json.Bad { .. } => "" }
 }
 
-pub fn boat_create(no_env: bool) -> Reply needs { std.sys.Process, std.sys.Env } {
-    let body = "{\"noEnv\": ${no_env}, \"type\": \"small\", \"ttlSeconds\": 600}"
-    let r = boat_call("POST", "/sandboxes", body)
+pub fn build_create_body(opts: BoatOpts) -> str {
+    let sz = normalize_size(opts.size)
+    if sz == "" { sz = "small" }
+    let ttl = if opts.ttl > 0 { opts.ttl } else { 600 }
+    let role = if opts.role.trim() == "" { "worker" } else { opts.role.trim().clone() }
+    let labels = "{\"managed-by\": \"boatfactory\", \"bf-version\": ${json_quote(VERSION)}, \"bf-role\": ${json_quote(role)}"
+    if opts.run_id.trim() != "" {
+        labels.push(", \"bf-run\": ${json_quote(opts.run_id.trim())}")
+    }
+    labels.push("}")
+    let body = "{\"noEnv\": ${opts.no_env}, \"type\": ${json_quote(sz)}, \"ttlSeconds\": ${ttl}, \"labels\": ${labels}"
+    if opts.from_snapshot.trim() != "" {
+        body.push(", \"from\": ${json_quote(opts.from_snapshot.trim())}")
+    }
+    body.push("}")
+    body
+}
+
+pub fn boat_create_opts(opts: BoatOpts) -> Reply needs { std.sys.Process, std.sys.Env } {
+    let body = build_create_body(opts)
+    let hdrs: Vec<str> = []
+    if opts.idempotency_key.trim() != "" {
+        hdrs.push("Idempotency-Key: ${opts.idempotency_key.trim()}")
+    }
+    let r = boat_call_headers("POST", "/sandboxes", body, hdrs)
     if r.error != "" { return r }
     let id = boat_id(r.body)
     if id == "" { return Reply { status: r.status, body: r.body.clone(), error: "boat create returned no sandbox id" } }
     Reply { status: r.status, body: id, error: "" }
 }
 
+pub fn boat_create(no_env: bool) -> Reply needs { std.sys.Process, std.sys.Env } {
+    let role = if no_env { "compute" } else { "writer" }
+    boat_create_opts(default_boat_opts(no_env, role))
+}
+
 pub fn boat_stop(id: str) -> bool needs { std.sys.Process, std.sys.Env } {
     if id == "" { return true }
-    boat_call("POST", "/sandboxes/${id}/stop", "").error == ""
+    let r = boat_call("POST", "/sandboxes/${id}/stop", "")
+    r.error == "" || r.status == 404 || r.status == 409
+}
+
+pub fn boat_delete(id: str) -> bool needs { std.sys.Process, std.sys.Env } {
+    if id == "" { return true }
+    let r = boat_call_headers("DELETE", "/sandboxes/${id}", "", ["X-Ascii-Confirm-Delete: ${id}"])
+    r.error == "" || r.status == 404
+}
+
+pub fn boat_stop_and_delete(id: str) -> str needs { std.sys.Process, std.sys.Env } {
+    if id == "" { return "none" }
+    let stopped = boat_stop(id)
+    let deleted = boat_delete(id)
+    if deleted { return "deleted" }
+    if stopped { return "stopped" }
+    "cleanup_failed"
+}
+
+pub struct ManagedBoat {
+    id: str,
+    name: str,
+    state: str,
+    size: str,
+    role: str,
+    run_id: str,
+    created_at: str,
+}
+
+pub fn parse_managed_sandboxes(body: str) -> Vec<ManagedBoat> {
+    let items: Vec<ManagedBoat> = []
+    try {
+        let top = std.json.Cursor.new(std.bytes.of_str(body))
+        if top.get_field("sandboxes")? is .Some(sbs0) {
+            let sbs = sbs0
+            while sbs.next_elem()? is .Some(sb) {
+                let managed = ""
+                let role = ""
+                let run_id = ""
+                if sb.get_field("labels")? is .Some(lb) {
+                    managed = lb.str_or("managed-by", "")?
+                    role = lb.str_or("bf-role", "")?
+                    run_id = lb.str_or("bf-run", "")?
+                }
+                // Safety invariant: NEVER include a Boat unless labels.managed-by == "boatfactory"
+                if managed != MANAGED_LABEL_VAL { continue }
+                let id = sb.str_or("id", "")?
+                if id == "" { continue }
+                items.push(ManagedBoat {
+                    id: id,
+                    name: sb.str_or("name", "")?,
+                    state: sb.str_or("state", "")?,
+                    size: sb.str_or("type", "")?,
+                    role: role,
+                    run_id: run_id,
+                    created_at: sb.str_or("createdAt", "")?,
+                })
+            }
+        }
+    } catch { std.json.Bad { .. } => () }
+    items
+}
+
+pub fn boat_list_managed() -> (Vec<ManagedBoat>, str) needs { std.sys.Process, std.sys.Env } {
+    let all: Vec<ManagedBoat> = []
+    let cursor = ""
+    for _ in 0..10 {
+        let path = if cursor == "" {
+            "/sandboxes?label=managed-by=boatfactory&limit=100".clone()
+        } else {
+            "/sandboxes?label=managed-by=boatfactory&limit=100&cursor=${cursor}"
+        }
+        let r = boat_call("GET", path, "")
+        if r.error != "" { return (all, r.error) }
+        let page = parse_managed_sandboxes(r.body)
+        for item in page { all.push(item.clone()) }
+        let more = false
+        let next = ""
+        try {
+            let top = std.json.Cursor.new(std.bytes.of_str(r.body))
+            if top.get_field("pageInfo")? is .Some(pi) {
+                more = pi.bool_or("hasMore", false)?
+                next = pi.str_or("nextCursor", "")?
+            }
+        } catch { std.json.Bad { .. } => () }
+        if !more || next == "" { break }
+        cursor = next.clone()
+    }
+    (all, "")
+}
+
+pub fn boat_save_snapshot(sandbox_id: str, name: str) -> (bool, str) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let body = "{\"sandboxId\": ${json_quote(sandbox_id)}, \"name\": ${json_quote(name)}}"
+    let r = boat_call("POST", "/saved-snapshots", body)
+    if r.error != "" { return (false, r.error) }
+    let last_status = "saving"
+    for _ in 0..180 {
+        let p = boat_call("GET", "/saved-snapshots/${name}", "")
+        if p.error != "" { return (false, p.error) }
+        let st = ""
+        let err_msg = ""
+        try {
+            let c = std.json.Cursor.new(std.bytes.of_str(p.body))
+            let sn = c.get_field("snapshot")? ?? c
+            st = sn.str_or("status", "")?
+            err_msg = sn.str_or("error", "")?
+        } catch { std.json.Bad { .. } => () }
+        last_status = st.clone()
+        if st == "ready" { return (true, "") }
+        if st == "failed" { return (false, if err_msg != "" { err_msg } else { "saved snapshot failed" }) }
+        sleep_s(3)
+    }
+    (false, "saved snapshot timed out (last status: ${last_status})")
 }
 
 pub fn boat_wait_ready(id: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
     let last = ""
-    for _ in 0..90 {
+    for _ in 0..60 {
         let r = boat_call("GET", "/sandboxes/${id}", "")
         if r.error != "" { return r.error }
         let state = ""
@@ -109,17 +297,30 @@ pub fn boat_wait_ready(id: str) -> str needs { std.sys.Process, std.sys.Env, std
     "boat ${id} was not ready (last state: ${last})"
 }
 
-pub struct CmdOut { exit_code: i64, stdout: str, stderr: str, error: str }
+pub struct CmdOut { exit_code: i64, stdout: str, stderr: str, error: str, infra_error: bool }
 
 pub fn boat_command(id: str, command: str, timeout_s: i64) -> CmdOut needs { std.sys.Process, std.sys.Env } {
     let body = "{\"command\": ${json_quote(command)}, \"timeoutSeconds\": ${timeout_s}}"
     let r = boat_call("POST", "/sandboxes/${id}/commands", body)
-    if r.error != "" { return CmdOut { exit_code: -1, stdout: "", stderr: "", error: r.error } }
+    if r.error != "" {
+        return CmdOut { exit_code: -1, stdout: "", stderr: "", error: r.error.clone(), infra_error: is_infra_error(r.status, r.error) }
+    }
     try {
         let c = std.json.Cursor.new(std.bytes.of_str(r.body))
         let ec = c.i64_or("exitCode", c.i64_or("exit_code", -1)?)?
-        CmdOut { exit_code: ec, stdout: c.str_or("stdout", "")?, stderr: c.str_or("stderr", "")?, error: "" }
-    } catch { std.json.Bad { .. } => CmdOut { exit_code: -1, stdout: "", stderr: "", error: "bad command reply" } }
+        CmdOut { exit_code: ec, stdout: c.str_or("stdout", "")?, stderr: c.str_or("stderr", "")?, error: "", infra_error: false }
+    } catch { std.json.Bad { .. } => CmdOut { exit_code: -1, stdout: "", stderr: "", error: "bad command reply", infra_error: true } }
+}
+
+pub fn boat_command_retry(id: str, command: str, timeout_s: i64, retries: i64) -> CmdOut needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let last = boat_command(id, command, timeout_s)
+    let attempt: i64 = 0
+    while last.infra_error && attempt < retries {
+        attempt += 1
+        sleep_s(2 * attempt)
+        last = boat_command(id, command, timeout_s)
+    }
+    last
 }
 
 pub struct Ask { sandbox_id: str, prompt_id: str, status: str, model: str, reply: str, program: str, error: str, cleanup: str }
@@ -202,12 +403,17 @@ pub fn boat_latest_reply(id: str) -> str needs { std.sys.Process, std.sys.Env } 
     best
 }
 
-pub fn ask_model_inner(id: str, prompt: str, provider: str, model: str, mut a: Ask) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_conv: bool) -> (str, str, str, bool) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    // Returns (reply, resolved_model, error, is_infra)
     let ready = boat_wait_ready(id)
-    if ready != "" { return ready }
-    let body = "{\"prompt\": ${json_quote(prompt)}, \"provider\": ${json_quote(provider)}, \"new\": true, \"model\": ${json_quote(model)}}"
+    if ready != "" { return ("", "", ready, true) }
+    let body = "{\"prompt\": ${json_quote(prompt)}, \"provider\": ${json_quote(provider)}, \"new\": ${new_conv}"
+    if model.trim() != "" {
+        body.push(", \"model\": ${json_quote(model.trim())}")
+    }
+    body.push("}")
     let q = boat_call("POST", "/sandboxes/${id}/prompt", body)
-    if q.error != "" { return q.error }
+    if q.error != "" { return ("", "", q.error.clone(), is_infra_error(q.status, q.error)) }
     let pid = json_str(q.body, "promptId")
     if pid == "" {
         try {
@@ -215,26 +421,48 @@ pub fn ask_model_inner(id: str, prompt: str, provider: str, model: str, mut a: A
             if c.get_field("promptRun")? is .Some(pr) { pid = pr.str_or("id", "")? }
         } catch { std.json.Bad { .. } => () }
     }
-    a.prompt_id = pid.clone()
-    if pid == "" { return "prompt returned no id" }
+    if pid == "" { return ("", "", "prompt returned no id", true) }
     let status = ""
-    for _ in 0..150 {
+    let run_err = ""
+    let resolved_model = model.clone()
+    for _ in 0..240 {
         let p = boat_call("GET", "/sandboxes/${id}/prompts/${pid}", "")
-        if p.error != "" { return p.error }
+        if p.error != "" {
+            if is_infra_error(p.status, p.error) {
+                sleep_s(3)
+                continue
+            }
+            return ("", resolved_model, p.error, true)
+        }
         let done = false
         try {
             let c = std.json.Cursor.new(std.bytes.of_str(p.body))
             let run = c.get_field("promptRun")? ?? c
             done = run.bool_or("done", false)?
             status = run.str_or("status", "")?
-            a.model = run.str_or("model", "")?
+            let e1 = run.str_or("error", "")?
+            if e1 == "" { e1 = run.str_or("errorMessage", "")? }
+            if e1 != "" { run_err = e1.clone() }
+            let m = run.str_or("model", "")?
+            if m != "" { resolved_model = m.clone() }
         } catch { std.json.Bad { .. } => () }
         if done || status == "finished" || status == "completed" || status == "failed" || status == "error" || status == "cancelled" { break }
-        sleep_s(2)
+        sleep_s(3)
     }
-    a.status = status.clone()
-    if status == "failed" || status == "error" || status == "cancelled" { return "prompt ended with status ${status}" }
-    a.reply = boat_latest_reply(id)
+    if status == "failed" || status == "error" || status == "cancelled" {
+        let detail = if run_err != "" { "prompt ended with status ${status}: ${run_err}" } else { "prompt ended with status ${status}" }
+        return ("", resolved_model, detail, true)
+    }
+    let reply = boat_latest_reply(id)
+    (reply, resolved_model, "", false)
+}
+
+pub fn ask_model_inner(id: str, prompt: str, provider: str, model: str, mut a: Ask) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let (reply, resolved_model, perr, _) = boat_prompt_turn(id, prompt, provider, model, true)
+    a.model = resolved_model.clone()
+    if perr != "" { a.status = "failed"; return perr }
+    a.status = "completed"
+    a.reply = reply.clone()
     a.program = extract_program(a.reply)
     if a.program == "" { return "no program found in the model reply" }
     ""
@@ -291,10 +519,20 @@ pub fn check_on_compute(program: str, expected: str) -> Check needs { std.sys.Pr
 pub fn resolve_model(preset: str) -> (str, str) {
     let p = preset.trim().clone()
     if p == "" || p == "codex" { return (CODEX_PROVIDER.clone(), CODEX_MODEL.clone()) }
-    if p == "opus" || p == "opus-5.6" || p == "opus-5-6" || p == "claude" { return (OPUS_PROVIDER.clone(), OPUS_MODEL.clone()) }
+    if p == "opus" || p == "opus-5.6" || p == "opus-5-6" || p == "claude" || p == "claude-code" { return (OPUS_PROVIDER.clone(), OPUS_MODEL.clone()) }
+    if p == "kimi" || p == "kimi-code" { return (KIMI_PROVIDER.clone(), "") }
     (CODEX_PROVIDER.clone(), preset.clone())
 }
 
+pub fn resolve_harness(name: str) -> (str, str, str) {
+    let p = name.trim().clone()
+    if p == "" || p == "codex" { return (CODEX_PROVIDER.clone(), CODEX_MODEL.clone(), "") }
+    if p == "claude" || p == "opus" || p == "claude-code" || p == "opus-5.6" || p == "opus-5-6" {
+        return (OPUS_PROVIDER.clone(), OPUS_MODEL.clone(), "")
+    }
+    if p == "kimi" || p == "kimi-code" { return (KIMI_PROVIDER.clone(), "", "") }
+    ("", "", "unknown harness '${p}' (supported: codex, claude, kimi)")
+}
 
 pub struct LimitsInfo { can_start: bool, active: i64, max_conc: i64, min_rem: i64, hr_rem: i64, day_rem: i64 }
 
@@ -327,13 +565,29 @@ pub fn parse_limits_json(body: str) -> LimitsInfo {
     LimitsInfo { can_start: can_start, active: active, max_conc: max_conc, min_rem: min_rem, hr_rem: hr_rem, day_rem: day_rem }
 }
 
+pub fn boat_preflight_limits(need_slots: i64) -> (bool, LimitsInfo, str) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let r = boat_call("GET", "/limits?include=features", "")
+    if r.error != "" {
+        let empty = LimitsInfo { can_start: false, active: 0, max_conc: 0, min_rem: -1, hr_rem: -1, day_rem: -1 }
+        return (false, empty, r.error)
+    }
+    let lim = parse_limits_json(r.body)
+    if lim.max_conc > 0 && lim.active + need_slots > lim.max_conc {
+        return (false, lim, "active sandboxes (${lim.active}) + needed (${need_slots}) exceeds concurrency cap (${lim.max_conc})")
+    }
+    if lim.min_rem == 0 {
+        sleep_s(5)
+    }
+    (true, lim, "")
+}
+
 pub fn cmd_limits(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio } {
     let key = boat_key()
     if key == "" || args.contains("--offline") {
         out("Boatfactory ${VERSION} — boat.dev Machine Sizes & Plan Limits (offline reference)\n\n")
         out("  Sizes (billed per second while running; stopped = $0 machine time, disk kept >= 14 days):\n")
         out("    small   :  2 vCPU |  4 GB RAM |  51 GB disk | $0.018/h  (default in boatfactory)\n")
-        out("    default :  4 vCPU |  8 GB RAM |  51 GB disk | $0.036/h\n")
+        out("    default :  4 vCPU |  8 GB RAM |  51 GB disk | $0.036/h  (alias: medium)\n")
         out("    large   :  8 vCPU | 16 GB RAM | 111 GB disk | $0.072/h  ($100+ plan)\n")
         out("    xlarge  : 16 vCPU | 32 GB RAM | 251 GB disk | $0.200/h  ($250+ plan)\n\n")
         out("  Plan concurrency & rolling start caps (docs.boat.dev/limits):\n")
@@ -364,6 +618,58 @@ pub fn cmd_limits(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, st
     0
 }
 
+pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio } {
+    let dry_run = args.contains("--dry-run")
+    let include_running = args.contains("--include-running")
+    let as_json = args.contains("--json")
+    let (managed, lerr) = boat_list_managed()
+    if lerr != "" {
+        if as_json {
+            out("{\"ok\": false, \"error\": ${json_quote(lerr)}}\n")
+        } else {
+            err("gc: ${lerr}\n")
+        }
+        return 1
+    }
+    let matched: Vec<ManagedBoat> = []
+    for b in managed {
+        let is_active = b.state == "running" || b.state == "ready" || b.state == "provisioned" || b.state == "cloning"
+        if is_active && !include_running { continue }
+        matched.push(b.clone())
+    }
+    let deleted_ids: Vec<str> = []
+    let failed_ids: Vec<str> = []
+    if !dry_run {
+        for b in matched {
+            let st = boat_stop_and_delete(b.id)
+            if st == "deleted" { deleted_ids.push(b.id.clone()) } else { failed_ids.push(b.id.clone()) }
+        }
+    }
+    if as_json {
+        let s = "{\"ok\": ${failed_ids.len() == 0}, \"dry_run\": ${dry_run}, \"include_running\": ${include_running}, \"managed_total\": ${managed.len()}, \"matched\": ${matched.len()}, \"deleted\": [${str_list_json(deleted_ids)}], \"failed\": [${str_list_json(failed_ids)}], \"sandboxes\": ["
+        let i: u64 = 0
+        for b in matched {
+            if i > 0 { s.push(", ") }
+            s.push("{\"id\": ${json_quote(b.id)}, \"state\": ${json_quote(b.state)}, \"size\": ${json_quote(b.size)}, \"role\": ${json_quote(b.role)}, \"run_id\": ${json_quote(b.run_id)}}")
+            i += 1
+        }
+        s.push("]}\n")
+        out(s)
+        return if failed_ids.len() == 0 { 0 } else { 1 }
+    }
+    out("Boatfactory ${VERSION} — Safe GC (label managed-by=boatfactory ONLY)\n\n")
+    out("  managed Boats found: ${managed.len()}\n")
+    out("  matched for gc:      ${matched.len()} (include_running=${yes_no(include_running)}, dry_run=${yes_no(dry_run)})\n")
+    for b in matched {
+        let act = if dry_run { "would-delete" } else if deleted_ids.contains(b.id) { "deleted" } else { "failed" }
+        out("  - ${b.id}  state=${pad(b.state, 9)}  size=${pad(b.size, 7)}  role=${pad(b.role, 10)}  run=${b.run_id}  [${act}]\n")
+    }
+    if matched.len() == 0 {
+        out("  nothing to clean up.\n")
+    }
+    if failed_ids.len() == 0 { 0 } else { 1 }
+}
+
 test "extracts the program from a fenced reply" {
     let f = fence()
     let reply = "${f}python\nprint(385)\n${f}"
@@ -382,4 +688,46 @@ test "parse_limits_json reads top-level activeSandboxes and falls back to active
     let legacy = parse_limits_json("{\"canStart\":true,\"active\":{\"current\":5,\"limit\":100}}")
     assert legacy.active == 5
     assert legacy.max_conc == 100
+}
+
+test "normalize_size validates Boat sizes and maps medium to default" {
+    assert normalize_size("") == "small"
+    assert normalize_size("small") == "small"
+    assert normalize_size("medium") == "default"
+    assert normalize_size("default") == "default"
+    assert normalize_size("large") == "large"
+    assert normalize_size("xlarge") == "xlarge"
+    assert normalize_size("gigantic") == ""
+}
+
+test "build_create_body always attaches managed-by=boatfactory label and optional snapshot" {
+    let o = BoatOpts { no_env: true, size: "large", ttl: 1800, from_snapshot: "my-base", role: "checker", run_id: "run-123", idempotency_key: "k1" }
+    let body = build_create_body(o)
+    assert body.contains("\"managed-by\": \"boatfactory\"")
+    assert body.contains("\"bf-role\": \"checker\"")
+    assert body.contains("\"bf-run\": \"run-123\"")
+    assert body.contains("\"type\": \"large\"")
+    assert body.contains("\"ttlSeconds\": 1800")
+    assert body.contains("\"from\": \"my-base\"")
+    assert body.contains("\"noEnv\": true")
+}
+
+test "parse_managed_sandboxes strictly excludes Boats without managed-by=boatfactory" {
+    let sample = "{\"sandboxes\":[{\"id\":\"bx_mine\",\"name\":\"a\",\"state\":\"archived\",\"type\":\"small\",\"labels\":{\"managed-by\":\"boatfactory\",\"bf-role\":\"writer\",\"bf-run\":\"r1\"}},{\"id\":\"bx_other\",\"name\":\"b\",\"state\":\"idle\",\"type\":\"large\",\"labels\":{\"owner\":\"build-stuff-on-boat\"}},{\"id\":\"bx_nolabel\",\"name\":\"c\",\"state\":\"archived\",\"type\":\"small\"}]}"
+    let res = parse_managed_sandboxes(sample)
+    assert res.len() == 1
+    assert res[0].id == "bx_mine"
+    assert res[0].role == "writer"
+    assert res[0].run_id == "r1"
+}
+
+test "resolve_harness supports codex, claude, kimi and rejects unknown" {
+    let (p1, m1, e1) = resolve_harness("codex")
+    assert e1 == "" && p1 == "codex" && m1 == "gpt-6.3-astra"
+    let (p2, m2, e2) = resolve_harness("claude")
+    assert e2 == "" && p2 == "claude-code" && m2 == "opus-5-6"
+    let (p3, m3, e3) = resolve_harness("kimi")
+    assert e3 == "" && p3 == "kimi" && m3 == ""
+    let (_, _, e4) = resolve_harness("unknown-bot")
+    assert e4 != ""
 }

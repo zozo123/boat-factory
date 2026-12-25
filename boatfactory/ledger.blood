@@ -1,0 +1,415 @@
+namespace boatfactory
+
+pub struct RunMeta {
+    run_id: str,
+    status: str,
+    pid: i64,
+    workspace: str,
+    base_sha: str,
+    prompt_file: str,
+    verify_cmd: str,
+    harnesses: str,
+    size: str,
+    ttl: i64,
+    from_snapshot: str,
+    max_iters: i64,
+    started_at: str,
+    updated_at: str,
+    finished_at: str,
+    applied_at: str,
+    boats_created: Vec<str>,
+    boats_stopped: Vec<str>,
+    winner_harness: str,
+    iterations: i64,
+    patch_path: str,
+    patch_sha256: str,
+    receipt_path: str,
+    decision: str,
+    failure_kind: str,
+    error: str,
+    infra_error: bool,
+}
+
+pub fn empty_run_meta(run_id: str) -> RunMeta {
+    RunMeta {
+        run_id: run_id.clone(),
+        status: "starting",
+        pid: 0,
+        workspace: "",
+        base_sha: "",
+        prompt_file: "",
+        verify_cmd: "",
+        harnesses: "codex",
+        size: "small",
+        ttl: 600,
+        from_snapshot: "",
+        max_iters: 1,
+        started_at: "",
+        updated_at: "",
+        finished_at: "",
+        applied_at: "",
+        boats_created: [],
+        boats_stopped: [],
+        winner_harness: "",
+        iterations: 0,
+        patch_path: "",
+        patch_sha256: "",
+        receipt_path: "",
+        decision: "",
+        failure_kind: "none",
+        error: "",
+        infra_error: false,
+    }
+}
+
+pub fn ledger_runs_dir() -> str needs { std.sys.Env } {
+    std.path.join(ledger_root(), "runs")
+}
+
+pub fn ledger_run_dir(run_id: str) -> str needs { std.sys.Env } {
+    std.path.join(ledger_runs_dir(), sanitize_id(run_id))
+}
+
+pub fn ledger_meta_path(run_id: str) -> str needs { std.sys.Env } {
+    std.path.join(ledger_run_dir(run_id), "meta.json")
+}
+
+pub fn ledger_log_path(run_id: str) -> str needs { std.sys.Env } {
+    std.path.join(ledger_run_dir(run_id), "run.log")
+}
+
+pub fn ledger_patch_path(run_id: str) -> str needs { std.sys.Env } {
+    std.path.join(ledger_run_dir(run_id), "patch.diff")
+}
+
+pub fn ledger_receipt_json_path(run_id: str) -> str needs { std.sys.Env } {
+    std.path.join(ledger_run_dir(run_id), "receipt.json")
+}
+
+pub fn ledger_receipt_md_path(run_id: str) -> str needs { std.sys.Env } {
+    std.path.join(ledger_run_dir(run_id), "receipt.md")
+}
+
+pub fn run_meta_to_json(m: RunMeta) -> str {
+    let s = "{\n"
+    s.push("  \"run_id\": ${json_quote(m.run_id)},\n")
+    s.push("  \"status\": ${json_quote(m.status)},\n")
+    s.push("  \"pid\": ${m.pid},\n")
+    s.push("  \"workspace\": ${json_quote(m.workspace)},\n")
+    s.push("  \"base_sha\": ${json_quote(m.base_sha)},\n")
+    s.push("  \"prompt_file\": ${json_quote(m.prompt_file)},\n")
+    s.push("  \"verify_cmd\": ${json_quote(m.verify_cmd)},\n")
+    s.push("  \"harnesses\": ${json_quote(m.harnesses)},\n")
+    s.push("  \"size\": ${json_quote(m.size)},\n")
+    s.push("  \"ttl\": ${m.ttl},\n")
+    s.push("  \"from_snapshot\": ${json_quote(m.from_snapshot)},\n")
+    s.push("  \"max_iters\": ${m.max_iters},\n")
+    s.push("  \"started_at\": ${json_quote(m.started_at)},\n")
+    s.push("  \"updated_at\": ${json_quote(m.updated_at)},\n")
+    s.push("  \"finished_at\": ${json_quote(m.finished_at)},\n")
+    s.push("  \"applied_at\": ${json_quote(m.applied_at)},\n")
+    s.push("  \"boats_created\": [${str_list_json(m.boats_created)}],\n")
+    s.push("  \"boats_stopped\": [${str_list_json(m.boats_stopped)}],\n")
+    s.push("  \"winner_harness\": ${json_quote(m.winner_harness)},\n")
+    s.push("  \"iterations\": ${m.iterations},\n")
+    s.push("  \"patch_path\": ${json_quote(m.patch_path)},\n")
+    s.push("  \"patch_sha256\": ${json_quote(m.patch_sha256)},\n")
+    s.push("  \"receipt_path\": ${json_quote(m.receipt_path)},\n")
+    s.push("  \"decision\": ${json_quote(m.decision)},\n")
+    s.push("  \"failure_kind\": ${json_quote(m.failure_kind)},\n")
+    s.push("  \"error\": ${json_quote(m.error)},\n")
+    s.push("  \"infra_error\": ${m.infra_error}\n")
+    s.push("}\n")
+    s
+}
+
+pub fn parse_str_array(c: std.json.Cursor, field: str) -> Vec<str> fails { std.json.Bad } {
+    let items: Vec<str> = []
+    if c.get_field(field)? is .Some(a0) {
+        let a = a0
+        if a.kind()? is std.json.Kind.Array {
+            while a.next_elem()? is .Some(v) {
+                if v.kind()? is std.json.Kind.Str {
+                    items.push(v.as_str()?.clone())
+                }
+            }
+        }
+    }
+    items
+}
+
+pub fn parse_run_meta(text: str) -> (RunMeta, bool) {
+    let m = empty_run_meta("")
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(text))
+        if !(c.kind()? is std.json.Kind.Object) { return (m, false) }
+        m.run_id = c.str_or("run_id", "")?
+        m.status = c.str_or("status", "")?
+        m.pid = c.i64_or("pid", 0)?
+        m.workspace = c.str_or("workspace", "")?
+        m.base_sha = c.str_or("base_sha", "")?
+        m.prompt_file = c.str_or("prompt_file", "")?
+        m.verify_cmd = c.str_or("verify_cmd", "")?
+        m.harnesses = c.str_or("harnesses", "")?
+        m.size = c.str_or("size", "small")?
+        m.ttl = c.i64_or("ttl", 600)?
+        m.from_snapshot = c.str_or("from_snapshot", "")?
+        m.max_iters = c.i64_or("max_iters", 1)?
+        m.started_at = c.str_or("started_at", "")?
+        m.updated_at = c.str_or("updated_at", "")?
+        m.finished_at = c.str_or("finished_at", "")?
+        m.applied_at = c.str_or("applied_at", "")?
+        m.boats_created = parse_str_array(c, "boats_created")?
+        m.boats_stopped = parse_str_array(c, "boats_stopped")?
+        m.winner_harness = c.str_or("winner_harness", "")?
+        m.iterations = c.i64_or("iterations", 0)?
+        m.patch_path = c.str_or("patch_path", "")?
+        m.patch_sha256 = c.str_or("patch_sha256", "")?
+        m.receipt_path = c.str_or("receipt_path", "")?
+        m.decision = c.str_or("decision", "")?
+        m.failure_kind = c.str_or("failure_kind", "none")?
+        m.error = c.str_or("error", "")?
+        m.infra_error = c.bool_or("infra_error", false)?
+        if m.run_id == "" { return (m, false) }
+        (m, true)
+    } catch {
+        std.json.Bad { .. } => (m, false),
+    }
+}
+
+pub fn save_run_meta(m: RunMeta) -> bool needs { std.sys.Env, std.sys.Fs } {
+    ensure_dir(ledger_run_dir(m.run_id))
+    write_text_file(ledger_meta_path(m.run_id), run_meta_to_json(m))
+}
+
+pub fn load_run_meta(run_id: str) -> (RunMeta, bool) needs { std.sys.Env, std.sys.Fs } {
+    let p = ledger_meta_path(run_id)
+    if !exists(p) { return (empty_run_meta(run_id), false) }
+    parse_run_meta(read_or(p, ""))
+}
+
+pub fn ledger_append_log(run_id: str, line: str) needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let stamp = now_utc()
+    let _ = append_text_file(ledger_log_path(run_id), "[${stamp}] ${line}\n")
+}
+
+pub fn is_terminal_status(st: str) -> bool {
+    st == "held" || st == "applied" || st == "failed" || st == "stopped" || st == "rejected" || st == "exited"
+}
+
+pub fn reconcile_run_meta(m0: RunMeta) -> RunMeta needs { std.sys.Process } {
+    let m = m0.clone()
+    if (m.status == "running" || m.status == "starting") && m.pid > 0 && !is_pid_alive(m.pid) {
+        m.status = "exited"
+        if m.error == "" { m.error = "process ${m.pid} is no longer running" }
+    }
+    m
+}
+
+pub fn list_runs() -> Vec<RunMeta> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let dir = ledger_runs_dir()
+    let items: Vec<RunMeta> = []
+    if !exists(dir) { return items }
+    try {
+        let entries = std.sys.Fs.list(dir)?
+        for e in entries {
+            let meta_p = std.path.join(std.path.join(dir, e.name), "meta.json")
+            if !exists(meta_p) { continue }
+            let (m, ok) = parse_run_meta(read_or(meta_p, ""))
+            if ok {
+                items.push(reconcile_run_meta(m))
+            }
+        }
+    } catch {
+        std.sys.IoError { .. } => (),
+    }
+    items
+}
+
+pub fn cmd_ps(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let as_json = args.contains("--json")
+    let active_only = args.contains("--active")
+    let all = list_runs()
+    let shown: Vec<RunMeta> = []
+    for m in all {
+        if active_only && is_terminal_status(m.status) { continue }
+        shown.push(m.clone())
+    }
+    if as_json {
+        let s = "{\"ledger\": ${json_quote(ledger_root())}, \"count\": ${shown.len()}, \"runs\": ["
+        let i: u64 = 0
+        for m in shown {
+            if i > 0 { s.push(", ") }
+            s.push(run_meta_to_json(m))
+            i += 1
+        }
+        s.push("]}\n")
+        out(s)
+        return 0
+    }
+    out("Boatfactory ${VERSION} — Local Fleet Ledger (${ledger_root()})\n\n")
+    if shown.len() == 0 {
+        out("  no runs recorded yet.\n")
+        return 0
+    }
+    out("  ${pad("RUN ID", 28)}  ${pad("STATUS", 9)}  ${pad("DECISION", 9)}  ${pad("HARNESS", 12)}  ${pad("BOATS", 7)}  WORKSPACE\n")
+    out("  ${pad("----------------------------", 28)}  ${pad("---------", 9)}  ${pad("---------", 9)}  ${pad("------------", 12)}  ${pad("-------", 7)}  ---------\n")
+    for m in shown {
+        let h = if m.winner_harness != "" { m.winner_harness.clone() } else { m.harnesses.clone() }
+        let dec = if m.decision != "" { m.decision.clone() } else { "-" }
+        let bcount = "${m.boats_stopped.len()}/${m.boats_created.len()}"
+        out("  ${pad(short(m.run_id, 28), 28)}  ${pad(m.status, 9)}  ${pad(dec, 9)}  ${pad(short(h, 12), 12)}  ${pad(bcount, 7)}  ${m.workspace}\n")
+    }
+    0
+}
+
+pub fn tail_lines(text: str, max_lines: i64) -> str {
+    if max_lines <= 0 { return text.clone() }
+    let trimmed = if text.ends_with("\n") { text[0..text.len() - 1].clone() } else { text.clone() }
+    let lines = trimmed.split("\n")
+    let n = lines.len()
+    let keep = max_lines.to_u64()
+    if n <= keep { return text.clone() }
+    std.text.join(lines.slice(n - keep, n), "\n")
+}
+
+pub fn cmd_logs(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    let follow = args.contains("-f") || args.contains("--follow")
+    let as_json = args.contains("--json")
+    let lines_n = parse_i64_or(flag_value(args, "--lines"), 0)
+    let run_id = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--lines" { i += 2; continue }
+        if a.starts_with("-") { i += 1; continue }
+        if run_id == "" { run_id = a.clone() }
+        i += 1
+    }
+    if run_id == "" {
+        err("usage: boatfactory logs <run-id> [-f|--follow] [--lines N] [--json]\n")
+        return 2
+    }
+    let log_p = ledger_log_path(run_id)
+    if !exists(log_p) {
+        if as_json {
+            out("{\"ok\": false, \"run_id\": ${json_quote(run_id)}, \"error\": \"log file not found\"}\n")
+        } else {
+            err("logs: no log found for run '${run_id}' at ${log_p}\n")
+        }
+        return 1
+    }
+    let content = read_or(log_p, "")
+    if as_json {
+        let shown = if lines_n > 0 { tail_lines(content, lines_n) } else { content.clone() }
+        out("{\"ok\": true, \"run_id\": ${json_quote(run_id)}, \"log_path\": ${json_quote(log_p)}, \"content\": ${json_quote(shown)}}\n")
+        return 0
+    }
+    let printed = if lines_n > 0 { tail_lines(content, lines_n) } else { content.clone() }
+    out(printed)
+    if !printed.ends_with("\n") && printed != "" { out("\n") }
+    if !follow { return 0 }
+    let offset = content.len()
+    for _ in 0..600 {
+        sleep_s(1)
+        let cur = read_or(log_p, "")
+        if cur.len() > offset {
+            let chunk = cur[offset..cur.len()].clone()
+            out(chunk)
+            offset = cur.len()
+        }
+        let (m, ok) = load_run_meta(run_id)
+        if ok {
+            let rm = reconcile_run_meta(m)
+            if is_terminal_status(rm.status) { break }
+        }
+    }
+    0
+}
+
+pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    let as_json = args.contains("--json")
+    let run_id = ""
+    for a in args {
+        if !a.starts_with("-") && run_id == "" { run_id = a.clone() }
+    }
+    if run_id == "" {
+        err("usage: boatfactory stop <run-id> [--json]\n")
+        return 2
+    }
+    let (m0, ok) = load_run_meta(run_id)
+    if !ok {
+        if as_json {
+            out("{\"ok\": false, \"run_id\": ${json_quote(run_id)}, \"error\": \"run not found in local ledger\"}\n")
+        } else {
+            err("stop: run '${run_id}' not found in ${ledger_root()}\n")
+        }
+        return 1
+    }
+    let m = m0.clone()
+    let killed_pid = false
+    if m.pid > 0 && is_pid_alive(m.pid) {
+        killed_pid = kill_pid(m.pid)
+    }
+    // Safety invariant: only stop/delete Boats that belong to this run AND are labeled managed-by=boatfactory.
+    let cleaned_now: Vec<str> = []
+    let clean_err = ""
+    if boat_key() != "" {
+        let (managed, lerr) = boat_list_managed()
+        if lerr != "" {
+            clean_err = lerr.clone()
+        } else {
+            for b in managed {
+                let belongs = m.boats_created.contains(b.id) || (b.run_id != "" && b.run_id == m.run_id)
+                if !belongs { continue }
+                let st = boat_stop_and_delete(b.id)
+                if st == "deleted" || st == "stopped" {
+                    cleaned_now.push(b.id.clone())
+                    if !m.boats_stopped.contains(b.id) { m.boats_stopped.push(b.id.clone()) }
+                }
+            }
+        }
+    }
+    m.status = "stopped"
+    m.updated_at = now_utc()
+    if m.finished_at == "" { m.finished_at = m.updated_at.clone() }
+    let _ = save_run_meta(m)
+    ledger_append_log(m.run_id, "stopped by user (killed_pid=${killed_pid}, boats_cleaned=${cleaned_now.len()})")
+    if as_json {
+        out("{\"ok\": ${clean_err == ""}, \"run_id\": ${json_quote(m.run_id)}, \"status\": \"stopped\", \"killed_pid\": ${killed_pid}, \"boats_cleaned\": [${str_list_json(cleaned_now)}], \"error\": ${json_quote(clean_err)}}\n")
+        return if clean_err == "" { 0 } else { 1 }
+    }
+    out("Stopped run ${m.run_id} (killed_pid=${yes_no(killed_pid)}, boats_cleaned=${cleaned_now.len()})\n")
+    if clean_err != "" { err("stop warning: ${clean_err}\n"); return 1 }
+    0
+}
+
+test "RunMeta serializes and parses cleanly with boat lists and hashes" {
+    let m = empty_run_meta("loop-123")
+    m.status = "held"
+    m.pid = 4242
+    m.workspace = "/tmp/repo"
+    m.base_sha = "abcdef123456"
+    m.harnesses = "codex,claude"
+    m.boats_created = ["sb-1", "sb-2"]
+    m.boats_stopped = ["sb-1", "sb-2"]
+    m.winner_harness = "codex"
+    m.patch_sha256 = "0123456789abcdef"
+    m.decision = "held"
+    let js = run_meta_to_json(m)
+    let (p, ok) = parse_run_meta(js)
+    assert ok
+    assert p.run_id == "loop-123"
+    assert p.status == "held"
+    assert p.pid == 4242
+    assert p.base_sha == "abcdef123456"
+    assert p.boats_created.len() == 2
+    assert p.boats_stopped.len() == 2
+    assert p.winner_harness == "codex"
+    assert p.patch_sha256 == "0123456789abcdef"
+}
+
+test "tail_lines returns last N lines" {
+    assert tail_lines("a\nb\nc\nd", 2) == "c\nd"
+    assert tail_lines("a\nb", 5) == "a\nb"
+}

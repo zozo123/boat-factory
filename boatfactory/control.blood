@@ -1,0 +1,256 @@
+namespace boatfactory
+
+pub fn resolve_self_bin() -> str needs { std.sys.Env, std.sys.Process } {
+    let env_bin = env_var("BOATFACTORY_BIN").trim().clone()
+    if env_bin != "" { return env_bin }
+    let p = sh("if [ -e /proc/$$PPID/exe ]; then readlink -f /proc/$$PPID/exe; elif command -v boatfactory >/dev/null 2>&1; then command -v boatfactory; else echo boatfactory; fi")
+    if p.ok && p.stdout.trim() != "" { return p.stdout.trim().clone() }
+    "boatfactory"
+}
+
+pub fn cmd_spawn(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let detach = args.contains("--detach") || args.contains("-d")
+    let as_json = args.contains("--json")
+    if !detach {
+        return cmd_loop(args)
+    }
+    let ws_arg = flag_value(args, "--workspace").trim().clone()
+    let prompt_file = flag_value(args, "--prompt").trim().clone()
+    let verify_cmd = flag_value(args, "--verify-cmd").trim().clone()
+    let harness_one = flag_value(args, "--harness").trim().clone()
+    let harnesses_csv = flag_value(args, "--harnesses").trim().clone()
+    let size_raw = flag_value(args, "--size").trim().clone()
+    let ttl_raw = flag_value(args, "--ttl").trim().clone()
+    let from_snap = flag_value(args, "--from").trim().clone()
+    let max_iters_raw = flag_value(args, "--max-iters").trim().clone()
+    let run_id_arg = flag_value(args, "--run-id").trim().clone()
+    let idem_key = flag_value(args, "--idempotency-key").trim().clone()
+    let out_dir = flag_value(args, "--out").trim().clone()
+
+    if ws_arg == "" || prompt_file == "" || verify_cmd == "" {
+        let msg = "missing required flags: --workspace, --prompt, --verify-cmd"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("spawn: ${msg}\n") }
+        return 2
+    }
+    if !exists(prompt_file) {
+        let msg = "prompt file not found: ${prompt_file}"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("spawn: ${msg}\n") }
+        return 2
+    }
+    let ws = inspect_workspace(ws_arg)
+    if !ws.ok {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(ws.error)}}\n") } else { err("spawn: ${ws.error}\n") }
+        return 2
+    }
+    let size = if size_raw == "" { "small".clone() } else { normalize_size(size_raw) }
+    if size == "" {
+        let msg = "invalid --size '${size_raw}'"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("spawn: ${msg}\n") }
+        return 2
+    }
+    let ttl = if ttl_raw == "" { 600 } else { parse_i64_or(ttl_raw, 0) }
+    if ttl < 60 || ttl > 86400 {
+        let msg = "invalid --ttl '${ttl_raw}' (must be 60..86400)"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("spawn: ${msg}\n") }
+        return 2
+    }
+    let max_iters = if max_iters_raw == "" { 1 } else { parse_i64_or(max_iters_raw, 0) }
+    if max_iters < 1 || max_iters > 10 {
+        let msg = "invalid --max-iters '${max_iters_raw}' (must be 1..10)"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("spawn: ${msg}\n") }
+        return 2
+    }
+
+    let run_id = if run_id_arg != "" { sanitize_id(run_id_arg) } else { new_run_id("loop") }
+    let harnesses_label = if harnesses_csv != "" { harnesses_csv.clone() } else if harness_one != "" { harness_one.clone() } else { "codex".clone() }
+    let meta = empty_run_meta(run_id)
+    meta.status = "starting"
+    meta.workspace = ws.path.clone()
+    meta.base_sha = ws.base_sha.clone()
+    meta.prompt_file = prompt_file.clone()
+    meta.verify_cmd = verify_cmd.clone()
+    meta.harnesses = harnesses_label.clone()
+    meta.size = size.clone()
+    meta.ttl = ttl
+    meta.from_snapshot = from_snap.clone()
+    meta.max_iters = max_iters
+    meta.started_at = now_utc()
+    meta.updated_at = meta.started_at.clone()
+    meta.patch_path = ledger_patch_path(run_id)
+    meta.receipt_path = ledger_receipt_json_path(run_id)
+    let _ = save_run_meta(meta)
+
+    let exe = resolve_self_bin()
+    let log_p = ledger_log_path(run_id)
+    let cmd = "nohup ${shell_quote(exe)} loop --run-id ${shell_quote(run_id)} --workspace ${shell_quote(ws.path)} --prompt ${shell_quote(prompt_file)} --verify-cmd ${shell_quote(verify_cmd)} --size ${shell_quote(size)} --ttl ${ttl} --max-iters ${max_iters}"
+    if harness_one != "" { cmd.push(" --harness ${shell_quote(harness_one)}") }
+    if harnesses_csv != "" { cmd.push(" --harnesses ${shell_quote(harnesses_csv)}") }
+    if from_snap != "" { cmd.push(" --from ${shell_quote(from_snap)}") }
+    if idem_key != "" { cmd.push(" --idempotency-key ${shell_quote(idem_key)}") }
+    if out_dir != "" { cmd.push(" --out ${shell_quote(out_dir)}") }
+    cmd.push(" >> ${shell_quote(log_p)} 2>&1 </dev/null & echo $$!")
+
+    let sp = sh(cmd)
+    if !sp.ok {
+        meta.status = "failed"
+        meta.error = "failed to spawn detached loop: ${sp.stderr.trim()}"
+        meta.finished_at = now_utc()
+        let _ = save_run_meta(meta)
+        if as_json { out("{\"ok\": false, \"run_id\": ${json_quote(run_id)}, \"error\": ${json_quote(meta.error)}}\n") } else { err("spawn: ${meta.error}\n") }
+        return 1
+    }
+    let pid = parse_i64_or(sp.stdout.trim(), 0)
+    meta.pid = pid
+    meta.status = "running"
+    meta.updated_at = now_utc()
+    let _ = save_run_meta(meta)
+
+    if as_json {
+        out("{\"ok\": true, \"detached\": true, \"run_id\": ${json_quote(run_id)}, \"pid\": ${pid}, \"workspace\": ${json_quote(ws.path)}, \"base_sha\": ${json_quote(ws.base_sha)}, \"log_path\": ${json_quote(log_p)}, \"ledger_dir\": ${json_quote(ledger_run_dir(run_id))}}\n")
+    } else {
+        out("Spawned detached run ${run_id} (pid=${pid})\n")
+        out("  status: boatfactory ps\n")
+        out("  logs:   boatfactory logs ${run_id} -f\n")
+        out("  stop:   boatfactory stop ${run_id}\n")
+    }
+    0
+}
+
+pub fn apply_patch_verified(
+    receipt_path: str,
+    ws_override: str,
+    human_ok: bool,
+) -> (bool, str, str, str, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    // Returns (applied, decision, reason, run_id, target_ws)
+    if !exists(receipt_path) {
+        return (false, "rejected", "receipt not found: ${receipt_path}", "", "")
+    }
+    let text = read_or(receipt_path, "")
+    let f = receipt_facts(text)
+    if !receipt_passes(f) {
+        let why = if !f.readable { "receipt is not valid JSON" } else if !f.has_compute { "receipt has no compute check" } else if !f.compute_ok { "compute check failed" } else { f.evidence_reason.clone() }
+        return (false, "rejected", why, "", "")
+    }
+    let run_id = json_str(text, "run_id")
+    let base_sha = json_str(text, "base_sha")
+    let patch_sha = json_str(text, "patch_sha256")
+    let patch_path = json_str(text, "patch_path")
+    let rec_ws = json_str(text, "workspace")
+    let target_ws = if ws_override.trim() != "" { ws_override.trim().clone() } else { rec_ws.clone() }
+
+    if base_sha == "" || patch_sha == "" {
+        return (false, "rejected", "receipt is missing base_sha or patch_sha256 binding", run_id, target_ws)
+    }
+    if patch_path == "" || !exists(patch_path) {
+        return (false, "rejected", "patch file not found: ${patch_path}", run_id, target_ws)
+    }
+    let actual_hash = sha256_file(patch_path)
+    if actual_hash != patch_sha {
+        return (false, "rejected", "patch SHA-256 mismatch (expected ${short(patch_sha, 16)}, got ${short(actual_hash, 16)})", run_id, target_ws)
+    }
+    let ws = inspect_workspace(target_ws)
+    if !ws.ok {
+        return (false, "rejected", "workspace check failed: ${ws.error}", run_id, target_ws)
+    }
+    if ws.base_sha != base_sha {
+        return (false, "rejected", "workspace HEAD (${short(ws.base_sha, 12)}) does not match receipt base_sha (${short(base_sha, 12)}); re-run loop after restacking", run_id, ws.path)
+    }
+    if !human_ok {
+        return (false, "held", "explicit human approval required: re-run with --human-ok (never pushes to git)", run_id, ws.path)
+    }
+    let chk = run("git", ["-C", ws.path.clone(), "apply", "--check", patch_path.clone()], "")
+    if !chk.ok {
+        return (false, "rejected", "git apply --check failed: ${chk.stderr.trim()}", run_id, ws.path)
+    }
+    let ap = run("git", ["-C", ws.path.clone(), "apply", patch_path.clone()], "")
+    if !ap.ok {
+        return (false, "rejected", "git apply failed: ${ap.stderr.trim()}", run_id, ws.path)
+    }
+    if run_id != "" {
+        let (m0, mok) = load_run_meta(run_id)
+        if mok {
+            let m = m0.clone()
+            m.status = "applied"
+            m.decision = "applied"
+            m.applied_at = now_utc()
+            m.updated_at = m.applied_at.clone()
+            let _ = save_run_meta(m)
+            ledger_append_log(run_id, "patch applied locally to ${ws.path} with --human-ok (no git commit/push)")
+        }
+    }
+    (true, "applied", "patch applied to local worktree (no git commit or push performed)", run_id, ws.path)
+}
+
+pub fn cmd_apply(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
+    let as_json = args.contains("--json")
+    let human_ok = args.contains("--human-ok")
+    let ws_override = flag_value(args, "--workspace").trim().clone()
+    let target = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--workspace" { i += 2; continue }
+        if a.starts_with("-") { i += 1; continue }
+        if target == "" { target = a.clone() }
+        i += 1
+    }
+    if target == "" {
+        let msg = "usage: boatfactory apply <run-id|receipt.json> [--workspace <dir>] [--human-ok] [--json]"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("${msg}\n") }
+        return 2
+    }
+    let receipt_path = if exists(target) { target.clone() } else { ledger_receipt_json_path(target) }
+    let (ok, decision, reason, run_id, ws_path) = apply_patch_verified(receipt_path, ws_override, human_ok)
+    if as_json {
+        out("{\"ok\": ${ok}, \"decision\": ${json_quote(decision)}, \"run_id\": ${json_quote(run_id)}, \"workspace\": ${json_quote(ws_path)}, \"human_ok\": ${human_ok}, \"pushed\": false, \"reason\": ${json_quote(reason)}}\n")
+    } else if ok {
+        out("Applied verified patch from ${run_id} to ${ws_path}.\n")
+        out("  note: no git commit or git push was performed. Inspect with 'git status' / 'git diff'.\n")
+    } else {
+        out("Apply ${decision}: ${reason}\n")
+    }
+    if ok { 0 } else { 1 }
+}
+
+test "apply_patch_verified holds without human_ok, rejects tampered hash and moved HEAD, and applies cleanly with human_ok" {
+    provide { std.sys.Host } {
+        let p = sh("TMP=$$(mktemp -d) && cd $$TMP && git init -q && git config user.email t@t && git config user.name t && printf 'hello\n' > a.txt && git add a.txt && git commit -q -m init && echo $$TMP")
+        assert p.ok
+        let dir = p.stdout.trim().clone()
+        let ws = inspect_workspace(dir)
+        assert ws.ok
+        let patch = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-hello\n+world\n"
+        let patch_p = std.path.join(dir, ".bf-test.patch")
+        let rec_p = std.path.join(dir, ".bf-test.receipt.json")
+        assert write_text_file(patch_p, patch)
+        let phash = sha256_file(patch_p)
+        let rec = "{\"kind\":\"workspace_loop\",\"run_id\":\"t1\",\"workspace\":${json_quote(ws.path)},\"base_sha\":${json_quote(ws.base_sha)},\"patch_path\":${json_quote(patch_p)},\"patch_sha256\":${json_quote(phash)},\"compute_ok\":true,\"sec_ok\":true,\"infra_error\":false,\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}"
+        assert write_text_file(rec_p, rec)
+
+        // 1. Without --human-ok -> held, file unchanged
+        let (ok1, dec1, _, _, _) = apply_patch_verified(rec_p, "", false)
+        assert !ok1 && dec1 == "held"
+        assert read_or(std.path.join(dir, "a.txt"), "").trim() == "hello"
+
+        // 2. Tampered hash -> rejected even with --human-ok
+        let bad_rec = "{\"kind\":\"workspace_loop\",\"run_id\":\"t1\",\"workspace\":${json_quote(ws.path)},\"base_sha\":${json_quote(ws.base_sha)},\"patch_path\":${json_quote(patch_p)},\"patch_sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"compute_ok\":true,\"sec_ok\":true,\"infra_error\":false,\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}"
+        let bad_p = std.path.join(dir, ".bf-bad.receipt.json")
+        assert write_text_file(bad_p, bad_rec)
+        let (ok2, dec2, _, _, _) = apply_patch_verified(bad_p, "", true)
+        assert !ok2 && dec2 == "rejected"
+
+        // 3. Valid receipt + --human-ok -> applied locally, HEAD unchanged (no commit/push)
+        let (ok3, dec3, _, _, _) = apply_patch_verified(rec_p, "", true)
+        assert ok3 && dec3 == "applied"
+        assert read_or(std.path.join(dir, "a.txt"), "").trim() == "world"
+        assert inspect_workspace(dir).base_sha == ws.base_sha
+
+        // 4. After a new commit moves HEAD -> rejected as stale base_sha
+        let mv = sh("cd ${shell_quote(dir)} && git add a.txt && git commit -q -m moved")
+        assert mv.ok
+        let (ok4, dec4, _, _, _) = apply_patch_verified(rec_p, "", true)
+        assert !ok4 && dec4 == "rejected"
+
+        let _ = sh("rm -rf ${shell_quote(dir)}")
+    }
+}
