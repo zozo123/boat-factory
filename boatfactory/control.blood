@@ -63,11 +63,23 @@ pub fn cmd_spawn(args: Vec<str>) -> u8 needs { std.sys.Host } {
         if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("spawn: ${msg}\n") }
         return 2
     }
+    if review_h != "" {
+        let (_, _, rh_err) = resolve_harness(review_h)
+        if rh_err != "" {
+            if as_json { out("{\"ok\": false, \"error\": ${json_quote(rh_err)}}\n") } else { err("spawn: ${rh_err}\n") }
+            return 2
+        }
+    }
+    if stagger_raw != "" && parse_i64_or(stagger_raw, -1) < 0 {
+        let msg = "invalid --stagger '${stagger_raw}' (must be >= 0)"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("spawn: ${msg}\n") }
+        return 2
+    }
 
     let harnesses_label = if harnesses_csv != "" { harnesses_csv.clone() } else if harness_one != "" { harness_one.clone() } else { "codex".clone() }
     let prompt_text = read_or(prompt_file, "")
     let idem_key = if idem_key_raw == "auto" {
-        compute_auto_idempotency_key(ws.path, ws.base_sha, prompt_text, verify_cmd, harnesses_label)
+        compute_auto_idempotency_key(ws.path, ws.base_sha, prompt_text, verify_cmd, "${harnesses_label}|rev=${review_h}|from=${from_snap}")
     } else {
         idem_key_raw.clone()
     }
@@ -314,17 +326,27 @@ pub fn cmd_diff(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
     let actual_sha = if patch_path != "" && exists(patch_path) { sha256_file(patch_path) } else { "" }
     let hash_ok = patch_sha != "" && actual_sha == patch_sha
     let (paths_ok, paths_err) = validate_patch_paths(patch_body)
+    let base_ok = false
+    let head_sha = ""
     let apply_clean = false
-    if hash_ok && paths_ok && target_ws != "" && exists(target_ws) && patch_path != "" {
-        let ck = run("git", ["-C", target_ws.clone(), "apply", "--check", patch_path.clone()], "")
-        apply_clean = ck.ok
+    if target_ws != "" && exists(target_ws) {
+        let wi = inspect_workspace(target_ws)
+        if wi.ok {
+            head_sha = wi.base_sha.clone()
+            base_ok = base_sha != "" && head_sha == base_sha
+        }
+        if hash_ok && paths_ok && patch_path != "" {
+            let ck = run("git", ["-C", target_ws.clone(), "apply", "--check", patch_path.clone()], "")
+            apply_clean = ck.ok
+        }
     }
+    let all_ok = hash_ok && paths_ok && base_ok
     if as_json {
-        out("{\"ok\": ${hash_ok && paths_ok}, \"run_id\": ${json_quote(run_id)}, \"workspace\": ${json_quote(target_ws)}, \"base_sha\": ${json_quote(base_sha)}, \"patch_sha256\": ${json_quote(patch_sha)}, \"hash_ok\": ${hash_ok}, \"paths_ok\": ${paths_ok}, \"paths_error\": ${json_quote(paths_err)}, \"apply_check_ok\": ${apply_clean}, \"review_verdict\": ${json_quote(review_v)}, \"patch_bytes\": ${patch_body.len()}, \"patch\": ${json_quote(patch_body)}}\n")
-        return if hash_ok && paths_ok { 0 } else { 1 }
+        out("{\"ok\": ${all_ok}, \"run_id\": ${json_quote(run_id)}, \"workspace\": ${json_quote(target_ws)}, \"base_sha\": ${json_quote(base_sha)}, \"head_sha\": ${json_quote(head_sha)}, \"base_ok\": ${base_ok}, \"patch_sha256\": ${json_quote(patch_sha)}, \"hash_ok\": ${hash_ok}, \"paths_ok\": ${paths_ok}, \"paths_error\": ${json_quote(paths_err)}, \"apply_check_ok\": ${apply_clean}, \"review_verdict\": ${json_quote(review_v)}, \"patch_bytes\": ${patch_body.len()}, \"patch\": ${json_quote(patch_body)}}\n")
+        return if all_ok { 0 } else { 1 }
     }
     out("Boatfactory ${VERSION} — Patch Preview (${run_id})\n\n")
-    out("  workspace:    ${target_ws} (base ${short(base_sha, 12)})\n")
+    out("  workspace:    ${target_ws} (receipt base ${short(base_sha, 12)}, current HEAD ${short(head_sha, 12)}, match=${yes_no(base_ok)})\n")
     out("  patch:        ${patch_path} (${patch_body.len()} bytes, sha256=${short(patch_sha, 16)}, match=${yes_no(hash_ok)})\n")
     out("  path safety:  ${yes_no(paths_ok)}${if paths_err != "" { " (${paths_err})" } else { "" }}\n")
     out("  git apply:    ${if apply_clean { "clean (--check passed)" } else { "would not apply cleanly" }}\n")
@@ -342,7 +364,10 @@ pub fn resolve_attach_sandbox(target: str, explicit_sb: str) -> (str, str, str) 
         let info = boat_get_info(explicit_sb)
         if !info.ok { return ("", target.clone(), info.error) }
         if !info.managed { return ("", target.clone(), "refusing to attach: sandbox ${explicit_sb} is not labeled managed-by=boatfactory") }
-        return (info.id, info.run_id, "")
+        if target.trim() != "" && info.run_id != "" && info.run_id != target.trim() {
+            return ("", target.clone(), "refusing to attach: sandbox ${explicit_sb} belongs to run '${info.run_id}', not '${target.trim()}'")
+        }
+        return (info.id, if info.run_id != "" { info.run_id } else { target.clone() }, "")
     }
     let (m, ok) = load_run_meta(target)
     if !ok {
@@ -427,6 +452,11 @@ pub fn cmd_attach(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
                     printed = txt.len()
                 }
             }
+            let (rm, rok) = load_run_meta(run_id)
+            if rok && (rm.status == "held" || rm.status == "verified" || rm.status == "failed" || rm.status == "stopped" || rm.status == "applied") {
+                out("\n[attach] Run ${run_id} reached terminal status '${rm.status}'.\n")
+                break
+            }
             let info = boat_get_info(sb_id)
             if !info.ok || info.state == "stopped" || info.state == "deleted" || info.state == "archived" {
                 out("\n[attach] Boat ${sb_id} is now ${if info.ok { info.state } else { "gone" }}.\n")
@@ -462,7 +492,7 @@ pub fn cmd_attach(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
             continue
         }
         if line == ":diff" {
-            let dr = boat_command(sb_id, "cd /home/user/bf-repo 2>/dev/null && git status -s && git diff --stat || echo 'no /home/user/bf-repo yet'", 30)
+            let dr = boat_command(sb_id, "if [ -d /home/user/bf-repo ]; then cd /home/user/bf-repo && git status -s && git diff --stat; else echo 'no /home/user/bf-repo yet'; fi", 30)
             if dr.stdout != "" { out(dr.stdout) }
             if dr.stderr != "" { err(dr.stderr) }
             continue

@@ -165,7 +165,7 @@ pub fn parse_run_meta(text: str) -> (RunMeta, bool) {
         m.base_sha = c.str_or("base_sha", "")?
         m.prompt_file = c.str_or("prompt_file", "")?
         m.verify_cmd = c.str_or("verify_cmd", "")?
-        m.harnesses = c.str_or("harnesses", "")?
+        m.harnesses = c.str_or("harnesses", "codex")?
         m.size = c.str_or("size", "small")?
         m.ttl = c.i64_or("ttl", 600)?
         m.from_snapshot = c.str_or("from_snapshot", "")?
@@ -391,6 +391,7 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
         }
     }
     m.status = "stopped"
+    m.teardown_confirmed = clean_err == "" && m.boats_created.len() <= m.boats_stopped.len()
     m.updated_at = now_utc()
     if m.finished_at == "" { m.finished_at = m.updated_at.clone() }
     let _ = save_run_meta(m)
@@ -492,7 +493,7 @@ pub fn compute_auto_idempotency_key(
     verify_cmd: str,
     harnesses: str,
 ) -> str needs { std.sys.Process } {
-    let payload = "bf-v5|${ws_path.trim()}|${base_sha.trim()}|${harnesses.trim()}|${verify_cmd.trim()}|${prompt_text}"
+    let payload = "[\"bf-v5\",${json_quote(ws_path.trim())},${json_quote(base_sha.trim())},${json_quote(harnesses.trim())},${json_quote(verify_cmd.trim())},${json_quote(prompt_text)}]"
     let h = sha256_text(payload)
     if h != "" { return "auto-${short(h, 24)}" }
     "auto-${sanitize_id(short(base_sha, 12))}-${sanitize_id(harnesses)}"
@@ -620,6 +621,7 @@ pub fn cmd_status(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
     let runs = list_runs()
     let waves = list_waves()
     let active_runs: i64 = 0
+    let stale_runs: i64 = 0
     let pending_apply: i64 = 0
     let applied_runs: i64 = 0
     let failed_runs: i64 = 0
@@ -627,14 +629,18 @@ pub fn cmd_status(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
     let pending_ids: Vec<str> = []
     for r in runs {
         let st = r.status.clone()
-        if (st == "starting" || st == "running") && (r.pid <= 0 || is_pid_alive(r.pid)) {
-            active_runs += 1
+        if st == "starting" || st == "running" {
+            if r.pid > 0 && is_pid_alive(r.pid) {
+                active_runs += 1
+            } else {
+                stale_runs += 1
+            }
         } else if st == "applied" {
             applied_runs += 1
         } else if st == "failed" || st == "stopped" {
             failed_runs += 1
         }
-        if r.decision == "held" && st != "applied" {
+        if r.decision == "held" && (st == "held" || st == "verified") {
             pending_apply += 1
             pending_ids.push(r.run_id.clone())
         }
@@ -663,6 +669,7 @@ pub fn cmd_status(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
         s.push("  \"ledger\": ${json_quote(ledger_root())},\n")
         s.push("  \"runs_total\": ${runs.len()},\n")
         s.push("  \"runs_active\": ${active_runs},\n")
+        s.push("  \"runs_stale\": ${stale_runs},\n")
         s.push("  \"runs_pending_apply\": ${pending_apply},\n")
         s.push("  \"pending_apply_ids\": [${str_list_json(pending_ids)}],\n")
         s.push("  \"runs_applied\": ${applied_runs},\n")
@@ -678,7 +685,7 @@ pub fn cmd_status(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
         return 0
     }
     out("Boatfactory ${VERSION} — Fleet Status (${ledger_root()})\n\n")
-    out("  runs:            ${runs.len()} total | ${active_runs} active | ${pending_apply} pending human apply | ${applied_runs} applied | ${failed_runs} failed/stopped\n")
+    out("  runs:            ${runs.len()} total | ${active_runs} active | ${stale_runs} stale | ${pending_apply} pending human apply | ${applied_runs} applied | ${failed_runs} failed/stopped\n")
     out("  waves:           ${waves.len()} total\n")
     out("  ledger boats:    ${outstanding_boats} outstanding\n")
     if live_managed >= 0 {
@@ -722,4 +729,12 @@ test "RunMeta v5 fields and WaveMeta round-trip cleanly" {
     assert wp.wave_id == "wave-01"
     assert wp.verified_tracks == 2
     assert wp.run_ids.len() == 3
+}
+
+test "compute_auto_idempotency_key avoids separator collisions" {
+    provide { std.sys.Host } {
+        let k1 = compute_auto_idempotency_key("/repo", "abc", "c", "a|b", "codex")
+        let k2 = compute_auto_idempotency_key("/repo", "abc", "b|c", "a", "codex")
+        assert k1 != k2
+    }
 }

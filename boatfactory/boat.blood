@@ -229,8 +229,12 @@ pub fn boat_stop_and_delete(id: str) -> str needs { std.sys.Process, std.sys.Env
     while attempt < 4 {
         let r = boat_call_headers("DELETE", "/sandboxes/${id}", "", ["X-Ascii-Confirm-Delete: ${id}"])
         if r.error == "" || r.status == 404 {
-            if boat_confirm_deleted(id) { return "deleted" }
-            return "deleted"
+            let c_try: i64 = 0
+            while c_try < 3 {
+                if boat_confirm_deleted(id) { return "deleted" }
+                c_try += 1
+            }
+            break
         }
         if r.status == 409 && attempt < 3 {
             let _ = boat_stop(id)
@@ -267,7 +271,6 @@ pub fn boat_get_info(id: str) -> BoatInfo needs { std.sys.Process, std.sys.Env }
         return empty
     }
     let info = empty.clone()
-    info.ok = true
     try {
         let c = std.json.Cursor.new(std.bytes.of_str(r.body))
         let sb = c.get_field("sandbox")? ?? c
@@ -280,7 +283,11 @@ pub fn boat_get_info(id: str) -> BoatInfo needs { std.sys.Process, std.sys.Env }
             info.role = lb.str_or("bf-role", "")?
             info.run_id = lb.str_or("bf-run", "")?
         }
-    } catch { std.json.Bad { .. } => () }
+        info.ok = info.id != ""
+    } catch { std.json.Bad { .. } => {
+        info.ok = false
+        info.error = "malformed JSON from GET /sandboxes/${id.trim()}"
+    } }
     info
 }
 
@@ -672,9 +679,9 @@ pub fn compute_stagger_seconds(need_slots: i64, lim: LimitsInfo) -> i64 {
     if need_slots <= 1 { return 0 }
     if lim.min_rem == 0 { return 10 }
     if lim.min_rem > 0 && lim.min_rem < need_slots {
-        let s = (60 + lim.min_rem - 1) / lim.min_rem
+        let s = 1 + 59 / lim.min_rem
         if s < 2 { return 2 }
-        if s > 30 { return 30 }
+        if s > 60 { return 60 }
         return s
     }
     if lim.min_rem > 0 && lim.min_rem <= 15 { return 2 }
@@ -754,6 +761,11 @@ pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sy
     let include_running = args.contains("--include-running")
     let run_filter = flag_value(args, "--run").trim().clone()
     let as_json = args.contains("--json")
+    if args.contains("--run") && run_filter == "" {
+        let msg = "--run requires a non-empty run ID"
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("gc: ${msg}\n") }
+        return 2
+    }
     let (managed, lerr) = boat_list_managed()
     if lerr != "" {
         if as_json {
@@ -871,6 +883,8 @@ test "compute_stagger_seconds adapts to per-minute quota" {
     assert compute_stagger_seconds(4, plenty) == 1
     let tight = LimitsInfo { can_start: true, active: 2, max_conc: 100, min_rem: 3, hr_rem: 500, day_rem: 2000 }
     assert compute_stagger_seconds(10, tight) == 20
+    let one = LimitsInfo { can_start: true, active: 2, max_conc: 100, min_rem: 1, hr_rem: 500, day_rem: 2000 }
+    assert compute_stagger_seconds(3, one) == 60
     let zero = LimitsInfo { can_start: true, active: 2, max_conc: 100, min_rem: 0, hr_rem: 500, day_rem: 2000 }
     assert compute_stagger_seconds(5, zero) == 10
 }

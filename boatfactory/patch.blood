@@ -211,8 +211,19 @@ test "inspect_workspace and pack_workspace_b64 include uncommitted changes" {
     }
 }
 
+pub fn strip_outer_quotes(s: str) -> str {
+    let t = s.trim().clone()
+    if t.len() >= 2 && t.starts_with("\"") && t.ends_with("\"") {
+        return t[1..t.len() - 1].clone()
+    }
+    if t.len() >= 2 && t.starts_with("'") && t.ends_with("'") {
+        return t[1..t.len() - 1].clone()
+    }
+    t
+}
+
 pub fn is_unsafe_patch_path(raw: str) -> bool {
-    let p = raw.trim().clone()
+    let p = strip_outer_quotes(raw)
     if p == "" || p == "/dev/null" { return false }
     if p.starts_with("/") || p.starts_with("\\") { return true }
     if p.len() >= 2 && p[1..2] == ":" { return true }
@@ -237,7 +248,7 @@ pub fn validate_patch_paths(patch: str) -> (bool, str) {
                 return (false, "unsafe path in patch header: ${line}")
             }
         } else if line.starts_with("--- ") || line.starts_with("+++ ") {
-            let rest = line[4..line.len()].trim().clone()
+            let rest = strip_outer_quotes(line[4..line.len()].trim())
             if rest == "/dev/null" { continue }
             let clean = if rest.starts_with("a/") || rest.starts_with("b/") { rest[2..rest.len()].clone() } else { rest.clone() }
             if is_unsafe_patch_path(clean) {
@@ -258,4 +269,7 @@ test "validate_patch_paths rejects path traversal and absolute paths" {
     let bad2 = "diff --git a/ok.txt b/ok.txt\n--- /dev/null\n+++ /etc/passwd\n"
     let (ok3, _) = validate_patch_paths(bad2)
     assert !ok3
+    let bad3 = "diff --git a/ok.txt b/ok.txt\n--- /dev/null\n+++ \"b/../escape.txt\"\n"
+    let (ok4, _) = validate_patch_paths(bad3)
+    assert !ok4
 }

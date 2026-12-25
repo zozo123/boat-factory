@@ -187,6 +187,9 @@ pub fn run_harness_race(
         elapsed += 2
     }
 
+    for p in pids {
+        if p > 0 && is_pid_alive(p) { let _ = kill_pid(p) }
+    }
     let summaries: Vec<RaceSummary> = []
     let all_created: Vec<str> = []
     let all_stopped: Vec<str> = []
@@ -349,17 +352,24 @@ pub fn parse_fanout_spec(text: str) -> (Vec<FanoutTrack>, str) {
         let .Some(arr0) = c.get_field("tracks")? else { return (tracks, "spec missing 'tracks' array") }
         let arr = arr0
         if !(arr.kind()? is std.json.Kind.Array) { return (tracks, "'tracks' must be an array") }
+        let seen_names: Vec<str> = []
         let idx: i64 = 1
         while arr.next_elem()? is .Some(el) {
             let name = el.str_or("name", "track-${idx}")?
-            let ws = el.str_or("workspace", "")?
-            let pf = el.str_or("prompt", "")?
-            let vc = el.str_or("verify_cmd", "")?
-            let hs = el.str_or("harnesses", "")?
-            if ws == "" || pf == "" || vc == "" {
-                return (tracks, "track '${name}' missing workspace, prompt, or verify_cmd")
+            let clean_name = sanitize_id(name)
+            if clean_name == "" { return (tracks, "track #${idx} has invalid name") }
+            if seen_names.contains(clean_name) {
+                return (tracks, "duplicate track name '${clean_name}' in fanout spec")
             }
-            tracks.push(FanoutTrack { name: sanitize_id(name), workspace: ws, prompt_file: pf, verify_cmd: vc, harnesses: hs })
+            seen_names.push(clean_name.clone())
+            let ws = el.str_or("workspace", "")?.trim().clone()
+            let pf = el.str_or("prompt", "")?.trim().clone()
+            let vc = el.str_or("verify_cmd", "")?.trim().clone()
+            let hs = el.str_or("harnesses", "")?.trim().clone()
+            if ws == "" || pf == "" || vc == "" {
+                return (tracks, "track '${clean_name}' missing workspace, prompt, or verify_cmd")
+            }
+            tracks.push(FanoutTrack { name: clean_name, workspace: ws, prompt_file: pf, verify_cmd: vc, harnesses: hs })
             idx += 1
         }
     } catch { std.json.Bad { .. } => return (tracks, "invalid JSON in fanout spec") }
@@ -534,6 +544,9 @@ pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
         elapsed += 2
     }
 
+    for p in all_pids {
+        if p > 0 && is_pid_alive(p) { let _ = kill_pid(p) }
+    }
     let verified_n: i64 = 0
     let failed_n: i64 = 0
     let rj = "{\n  \"kind\": \"fanout_wave\",\n  \"version\": ${json_quote(VERSION)},\n  \"wave_id\": ${json_quote(wave_id)},\n  \"max_parallel\": ${max_par},\n  \"stagger_s\": ${stagger_s},\n  \"tracks\": [\n"
@@ -578,4 +591,7 @@ test "parse_fanout_spec validates tracks array" {
     assert err1 == "" && ts.len() == 1 && ts[0].name == "a"
     let (_, err2) = parse_fanout_spec("{\"tracks\": []}")
     assert err2 != ""
+    let dup = "{\"tracks\": [{\"name\": \"a\", \"workspace\": \".\", \"prompt\": \"p.md\", \"verify_cmd\": \"true\"}, {\"name\": \"a\", \"workspace\": \".\", \"prompt\": \"p.md\", \"verify_cmd\": \"true\"}]}"
+    let (_, err3) = parse_fanout_spec(dup)
+    assert err3.contains("duplicate")
 }
