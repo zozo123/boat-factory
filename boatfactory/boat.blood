@@ -295,6 +295,66 @@ pub fn resolve_model(preset: str) -> (str, str) {
     (CODEX_PROVIDER.clone(), preset.clone())
 }
 
+
+pub fn cmd_limits(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio } {
+    let key = boat_key()
+    if key == "" || args.contains("--offline") {
+        out("Boatfactory ${VERSION} — boat.dev Machine Sizes & Plan Limits (offline reference)\n\n")
+        out("  Sizes (billed per second while running; stopped = $0 machine time, disk kept >= 14 days):\n")
+        out("    small   :  2 vCPU |  4 GB RAM |  51 GB disk | $0.018/h  (default in boatfactory)\n")
+        out("    default :  4 vCPU |  8 GB RAM |  51 GB disk | $0.036/h\n")
+        out("    large   :  8 vCPU | 16 GB RAM | 111 GB disk | $0.072/h  ($100+ plan)\n")
+        out("    xlarge  : 16 vCPU | 32 GB RAM | 251 GB disk | $0.200/h  ($250+ plan)\n\n")
+        out("  Plan concurrency & rolling start caps (docs.boat.dev/limits):\n")
+        out("    Trial  :    2 concurrent |   5/min |    25/h |     75/day\n")
+        out("    $20    :  100 concurrent |  12/min |    60/h |    200/day\n")
+        out("    $100   :  330 concurrent |  33/min |   231/h |    924/day\n")
+        out("    $250   :  672 concurrent |  53/min |   352/h |  1,408/day\n")
+        out("    $500   : 1150 concurrent |  75/min | 1,000/h |  8,000/day\n")
+        out("    $2000  : 2400 concurrent | 108/min | 1,500/h | 12,000/day\n\n")
+        out("  Tip: Set BOAT_API_KEY and run `boatfactory limits` to query GET /limits for your live account.\n")
+        return 0
+    }
+    let r = boat_call("GET", "/limits?include=features", "")
+    if r.error != "" {
+        err("limits: ${r.error}\n")
+        return 1
+    }
+    if args.contains("--json") {
+        out("${r.body}\n")
+        return 0
+    }
+    let can_start = false
+    let active: i64 = 0
+    let max_conc: i64 = 0
+    let min_rem: i64 = -1
+    let hr_rem: i64 = -1
+    let day_rem: i64 = -1
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(r.body))
+        can_start = c.bool_or("canStart", false)?
+        max_conc = c.i64_or("maxActiveSandboxes", 0)?
+        if c.get_field("currentLimits")? is .Some(cl) {
+            if max_conc == 0 { max_conc = cl.i64_or("activeSandboxes", 0)? }
+        }
+        if c.get_field("active")? is .Some(a) {
+            active = a.i64_or("current", 0)?
+            if max_conc == 0 { max_conc = a.i64_or("limit", 0)? }
+        }
+        if c.get_field("starts")? is .Some(st) {
+            if st.get_field("minute")? is .Some(m) { min_rem = m.i64_or("remaining", -1)? }
+            if st.get_field("hour")? is .Some(h) { hr_rem = h.i64_or("remaining", -1)? }
+            if st.get_field("day")? is .Some(d) { day_rem = d.i64_or("remaining", -1)? }
+        }
+    } catch { std.json.Bad { .. } => () }
+    out("Boatfactory ${VERSION} — Live boat.dev Account Limits (GET /limits)\n\n")
+    out("  canStart:          ${yes_no(can_start)}\n")
+    out("  active sandboxes:  ${active} / ${max_conc}\n")
+    if min_rem >= 0 { out("  starts remaining:  ${min_rem}/min | ${hr_rem}/h | ${day_rem}/day\n") }
+    out("  raw JSON:          boatfactory limits --json\n")
+    0
+}
+
 test "extracts the program from a fenced reply" {
     let f = fence()
     let reply = "${f}python\nprint(385)\n${f}"

@@ -140,7 +140,7 @@ pub fn run_compute_script(script_py: str, arg1: str, arg2: str, timeout_s: i64) 
 
 pub fn logo_prompt(root: str) -> str needs { std.sys.Fs } {
     let ctx = context_bundle(root)
-    "You are the writer Boat inside boatfactory v2.5.
+    "You are the writer Boat inside boatfactory v3.0.
 
 Follow this factory context:
 ${ctx}
@@ -218,7 +218,7 @@ print(json.dumps({'passed_count': report['passed_count'], 'winner': winner, 'top
 pub fn evolution_prompt(root: str) -> str needs { std.sys.Fs } {
     let ctx = context_bundle(root)
     let f = fence()
-    "You are the writer Boat inside boatfactory v2.5.
+    "You are the writer Boat inside boatfactory v3.0.
 
 Follow this factory context:
 ${ctx}
@@ -386,7 +386,7 @@ print(json.dumps({'gen0_best': gen0[0]['fitness'], 'gen1_best': gen1[0]['fitness
 pub fn math_prompt(root: str) -> str needs { std.sys.Fs } {
     let ctx = context_bundle(root)
     let f = fence()
-    "You are the writer Boat inside boatfactory v2.5.
+    "You are the writer Boat inside boatfactory v3.0.
 
 Follow this factory context:
 ${ctx}
@@ -475,11 +475,79 @@ sput('math/verify.json', json.dumps(ver, indent=2))
 print(json.dumps(ver))
 "
 
+
+pub const COMPUTE_WORKER1_PY: str = "import sys, json, math, hashlib, urllib.request
+STORE = sys.argv[1]
+TOK = sys.argv[2]
+def sput(k, data):
+    req = urllib.request.Request(STORE + '/' + k, data=data.encode(), method='PUT', headers={'X-Store-Token': TOK})
+    urllib.request.urlopen(req, timeout=30).read()
+a0 = math.isqrt(61)
+m, d, a = 0, 1, a0
+p0, p1 = 1, a0
+q0, q1 = 0, 1
+while p1 * p1 - 61 * q1 * q1 != 1:
+    m = d * a - m
+    d = (61 - m * m) // d
+    a = (a0 + m) // d
+    p0, p1 = p1, a * p1 + p0
+    q0, q1 = q1, a * q1 + q0
+n = 10000
+sieve = [1] * (n + 1)
+sieve[0] = 0
+sieve[1] = 0
+for i in range(2, math.isqrt(n) + 1):
+    if sieve[i]:
+        for j in range(i * i, n + 1, i):
+            sieve[j] = 0
+pi_10k = sum(sieve)
+payload = f'pell:{p1}:{q1}|pi10k:{pi_10k}'
+digest = hashlib.sha256(payload.encode()).hexdigest()
+out = {'mode': 'compute', 'pell_x': str(p1), 'pell_y': str(q1), 'pi_10000': pi_10k, 'sha256': digest}
+sput('compute/results.json', json.dumps(out, indent=2))
+print(f'pell=({p1},{q1}) pi(10000)={pi_10k} sha256={digest[:12]}')
+"
+
+pub const COMPUTE_WORKER2_PY: str = "import sys, json, math, hashlib, urllib.request
+STORE = sys.argv[1]
+TOK = sys.argv[2]
+def sget(k):
+    req = urllib.request.Request(STORE + '/' + k, headers={'X-Store-Token': TOK})
+    return urllib.request.urlopen(req, timeout=30).read().decode()
+def sput(k, data):
+    req = urllib.request.Request(STORE + '/' + k, data=data.encode(), method='PUT', headers={'X-Store-Token': TOK})
+    urllib.request.urlopen(req, timeout=30).read()
+res = json.loads(sget('compute/results.json'))
+x = int(res['pell_x'])
+y = int(res['pell_y'])
+pell_ok = (x * x - 61 * y * y == 1) and (math.gcd(x, y) == 1) and (x == 1766319049) and (y == 226153980)
+pi_ok = int(res['pi_10000']) == 1229
+expected_payload = f'pell:{x}:{y}|pi10k:{res[\"pi_10000\"]}'
+hash_ok = hashlib.sha256(expected_payload.encode()).hexdigest() == res['sha256']
+ok = pell_ok and pi_ok and hash_ok
+ver = {'mode': 'compute', 'independent_ok': ok, 'pell_ok': pell_ok, 'pi_10000_ok': pi_ok, 'sha256_ok': hash_ok, 'pell_x': str(x), 'pell_y': str(y), 'pi_10000': int(res['pi_10000'])}
+sput('compute/verify.json', json.dumps(ver, indent=2))
+print(json.dumps(ver))
+"
+
+pub fn parse_fleet_mode(raw: str, scenario: str) -> str {
+    let m = raw.trim().clone()
+    if m == "compute" || m == "compute-only" { return "compute".clone() }
+    if m == "hybrid" || m == "intelligence" || m == "compute+intelligence" { return "hybrid".clone() }
+    if scenario == "compute" || scenario == "verify" { return "compute".clone() }
+    "hybrid".clone()
+}
+
 pub fn print_fleet_plan(scenario: str) needs { std.sys.Stdio } {
     out("Boatfactory ${VERSION} Fleet Plan (offline preview — pass --live to run on boat.dev)\n\n")
     out("  Scenario: ${scenario}\n")
     out("  Store:    1 Store Boat (noEnv=true, /dev/shm HTTP PUT/GET on port 8765 via POST /sandboxes/{id}/host)\n")
-    if scenario == "logo" {
+    if scenario == "compute" {
+        out("  Mode:     compute-only (noEnv=true on EVERY Boat; zero model credentials; zero inference cost)\n")
+        out("  Compute1: 1 Compute Boat (noEnv=true) runs deterministic Pell + prime sieve + SHA-256 suite -> Store Boat\n")
+        out("  Compute2: 1 Compute Boat (noEnv=true) pulls results.json from Store Boat and independently cross-checks -> Store Boat\n")
+        out("  Gate:     Held until a person reviews the verified receipt and passes --human-ok\n")
+    } else if scenario == "logo" {
         out("  Writer:   1 Writer Boat (noEnv=false) proposes 3 distinct warm SVG brand marks\n")
         out("  Compute:  1 Compute Boat (noEnv=true) pulls SVGs from Store Boat, validates XML/viewBox/safety/palette, writes scores.json\n")
         out("  Gate:     Held until a person inspects the saved SVGs and passes --human-ok\n")
@@ -539,10 +607,15 @@ pub fn write_fleet_receipt(
 }
 
 pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let raw_mode = flag_value(args, "--mode")
     let scenario = flag_value(args, "--scenario")
+    let mode = parse_fleet_mode(raw_mode, scenario)
+    if mode == "compute" && scenario == "" { scenario = "compute".clone() }
     if scenario == "" { scenario = "logo".clone() }
-    if scenario != "logo" && scenario != "evolution" && scenario != "math" {
-        err("fleet: --scenario must be logo, evolution, or math\n")
+    if scenario == "verify" { scenario = "compute".clone() }
+    if mode == "compute" { scenario = "compute".clone() }
+    if scenario != "compute" && scenario != "logo" && scenario != "evolution" && scenario != "math" {
+        err("fleet: --scenario must be compute, logo, evolution, or math (or pass --mode compute|hybrid)\n")
         return 2
     }
     let live = args.contains("--live")
@@ -564,8 +637,8 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let started = now_utc()
     let resolved = resolve_model(model_preset)
     let provider = resolved.0
-    let model_name = resolved.1
-    out("Boatfactory ${VERSION} — Fleet Run (${scenario}, writer: ${model_name})\n\n")
+    let model_name = if mode == "compute" { "none (compute-only)".clone() } else { resolved.1 }
+    out("Boatfactory ${VERSION} — Fleet Run (${scenario}, mode: ${mode}, writer: ${model_name})\n\n")
 
     out("1. Pre-run audit & CrystalFab engine\n")
     let pre = run_checks(root)
@@ -595,7 +668,42 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let sec_ok = true
     let summary = ""
 
-    if scenario == "logo" {
+    if scenario == "compute" {
+        writer_id = "none (compute-only)".clone()
+        writer_cleanup = "n/a".clone()
+        out("\n3. Compute Boat 1 (noEnv=true, zero credentials): deterministic compute suite -> Store Boat\n")
+        let c1 = run_compute_script(COMPUTE_WORKER1_PY, st.url, st.token, 45)
+        if c1.sandbox_id != "" {
+            created.push(c1.sandbox_id.clone())
+            compute_ids.push(c1.sandbox_id.clone())
+            if c1.cleanup == "stopped" { stopped.push(c1.sandbox_id.clone()) }
+        }
+        out("  [${mark(c1.exit_code == 0 && c1.no_credentials)}] compute1 ${c1.sandbox_id} (no_creds=${yes_no(c1.no_credentials)}) ${c1.stdout} ${c1.stderr}\n")
+
+        out("\n4. Compute Boat 2 (noEnv=true, zero credentials): independent cross-check via Store Boat\n")
+        let c2 = run_compute_script(COMPUTE_WORKER2_PY, st.url, st.token, 45)
+        if c2.sandbox_id != "" {
+            created.push(c2.sandbox_id.clone())
+            compute_ids.push(c2.sandbox_id.clone())
+            if c2.cleanup == "stopped" { stopped.push(c2.sandbox_id.clone()) }
+        }
+        let (res_j, rok, _) = store_get(st, "compute/results.json")
+        let (ver_j, vok, _) = store_get(st, "compute/verify.json")
+        let ind_ok = false
+        try { ind_ok = std.json.Cursor.new(std.bytes.of_str(ver_j)).bool_or("independent_ok", false)? } catch { std.json.Bad { .. } => () }
+        let distinct = c1.sandbox_id != "" && c2.sandbox_id != "" && c1.sandbox_id != c2.sandbox_id && c1.sandbox_id != st.sandbox_id && c2.sandbox_id != st.sandbox_id
+        compute_ok = distinct && c1.no_credentials && c2.no_credentials && c1.exit_code == 0 && c2.exit_code == 0 && rok && vok && ind_ok
+        summary = "mode=compute | ${c2.stdout}"
+        out("  [${mark(compute_ok)}] compute2 ${c2.sandbox_id} (no_creds=${yes_no(c2.no_credentials)}) ${c2.stdout} ${c2.stderr}\n")
+        if rok {
+            ensure_parent(std.path.join(out_dir, "results.json"))
+            try { std.sys.write_text(std.path.join(out_dir, "results.json"), res_j)? } catch { std.sys.IoError { .. } => () }
+        }
+        if vok {
+            ensure_parent(std.path.join(out_dir, "verify.json"))
+            try { std.sys.write_text(std.path.join(out_dir, "verify.json"), ver_j)? } catch { std.sys.IoError { .. } => () }
+        }
+    } else if scenario == "logo" {
         out("\n3. Writer Boat (noEnv=false): proposing 3 SVG logo candidates\n")
         let ask = ask_fleet_writer(logo_prompt(root), provider, model_name)
         writer_id = ask.sandbox_id.clone()

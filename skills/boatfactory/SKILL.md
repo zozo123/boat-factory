@@ -1,47 +1,51 @@
 ---
 name: boatfactory
-description: Run the Boat factory end to end from any coding harness. One compute+inference Boat writes a small program for your task, a separate compute-only Boat checks it, a receipt is saved, and a person decides whether to allow it.
+description: Run Boat ensembles on boat.dev in two modes: compute-only fleets (noEnv=true, zero model credentials) or compute+intelligence fleets (writers propose, separate compute Boats verify), with a shared no-S3 Store Boat and a human promotion gate.
 ---
 
-# Boat factory harness skill
+# Boat factory harness skill (v3.0.0)
 
-**Boat factory is your low-maintenance, affordable BFF.**
+**Boat factory is your low-maintenance, affordable BFF**
 
-Use `boatfactory` when you want a cloud Linux machine (a **Boat**, from boat.dev) to write a small verifiable program for a clear task, have a separate compute-only Boat check it, and leave a receipt for a person to review.
+Use `boatfactory` to run single tasks, multi-Boat ensembles, or AutoCaptain grids on [boat.dev](https://boat.dev) without installing the Boat CLI, Blood, or Python on your machine.
 
-## Main command
+## Two fleet modes
+
+### 1. Compute-only fleet (`--mode compute`)
+Zero model credentials. Every Boat runs with `noEnv=true` (isolated, no AI keys, no account secrets).
+
+```bash
+boatfactory fleet --mode compute --live --out out/compute
+boatfactory autocaptain --mode compute --live --out out/autocaptain-compute
+```
+
+### 2. Compute + Intelligence fleet (`--mode hybrid`)
+Writer Boats (`noEnv=false`, Codex `gpt-6.3-astra` or Opus 5.6 `opus-5-6`) propose candidates, a shared Store Boat (`noEnv=true`, no S3) holds them in RAM, and separate compute-only Boats (`noEnv=true`, zero model credentials) verify them.
+
+```bash
+boatfactory fleet --mode hybrid --scenario logo --live
+boatfactory fleet --mode hybrid --scenario math --live
+boatfactory autocaptain --mode hybrid --live --lanes logo,math
+```
+
+### 3. Single custom task (`run`)
 
 ```bash
 boatfactory run --task "the sum of cubes from 1 to 5" --expect "225"
 ```
 
-Options:
-
-- `--task "..."` — what the program should compute and print (required).
-- `--expect "..."` — exact printed output the compute Boat checks against (required; missing `--expect` fails closed).
-- `--out path` — where to save the checked program (default: `out/program.py`). Receipts are written beside it as `<out>.receipt.md` and `<out>.receipt.json`.
-- `--model codex|opus` — writer model on the inference Boat (default: Codex `gpt-6.3-astra`; `opus` uses Opus 5.6 `opus-5-6`).
-- `--human-ok` — pass only after a person has reviewed the saved program and receipt and explicitly approved it.
-
-## Built-in demo (no key needed)
+### 4. Account limits & offline checks
 
 ```bash
-boatfactory factory
-```
-
-Inspect the loaded rules and contracts at any time:
-
-```bash
-boatfactory context
-boatfactory check
+boatfactory limits        # queries GET /limits when BOAT_API_KEY is set
+boatfactory check         # pre-run pin & security audit
+boatfactory factory       # offline demo (no key needed)
 ```
 
 ## Enforced rules
 
-1. **Pre-run audit fails closed.** `boatfactory run` checks the pinned CrystalFab commit (`ce48e61502e5e88cb57483df5eacae41c02d31fb`), all 20 pinned source repos, and scans for leaked keys before starting any Boat.
-2. **CrystalFab is the default engine.** Do not add a second lifecycle scheduler. `boatfactory` verifies the CrystalFab pin and runs `swf phase` (search-only reporting) when `swf` is built.
-3. **Context is loaded into the writer.** The writer Boat receives the factory rules (`AGENTS.md`), the short CrystalFab contract, and the five OpenAI stage rules (`rules -> split -> build -> review -> ship`).
-4. **Separate compute check is enforced, not requested.** The writer Boat (`noEnv=false`) never checks its own code, and model-written code never runs on your machine. A separate compute-only Boat (`noEnv=true`, zero model credentials) runs the program and verifies the output. A missing, skipped, or same-Boat check cannot pass the gate.
-5. **Post-write security scan.** Generated code and output are scanned for leaked keys before saving.
-6. **Receipt on every stop.** Even if a run stops early, fails, or is held, `<out>.receipt.md` and `<out>.receipt.json` record the task, loaded context, what was written, what the compute Boat printed, Boat cleanup counts, and what is still held for a person.
-7. **A person decides.** Correct programs without `--human-ok` are saved and **held** (exit code 1). Wrong answers are **rejected** even with `--human-ok`. Never pass `--human-ok` on a person's behalf.
+1. **Pre-run audit fails closed.** Checks the pinned CrystalFab commit (`ce48e61502e5e88cb57483df5eacae41c02d31fb`), all 20 pinned source repos, and scans for leaked keys before starting any Boat.
+2. **CrystalFab is the single default engine.** Do not add a second lifecycle scheduler.
+3. **Separate compute check is enforced.** Writer Boats (`noEnv=false`) never get the Store token and never check their own work. Compute Boats (`noEnv=true`) have zero model credentials.
+4. **Immediate stop, zero idle fleet.** Every Boat stops as soon as its step finishes.
+5. **A person decides.** Passing results are saved with receipts and **held** (exit code 1) until a person reviews them and passes `--human-ok`. Wrong results are always rejected, even with `--human-ok`. Never pass `--human-ok` on a person's behalf.

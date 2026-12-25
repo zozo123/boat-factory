@@ -21,17 +21,26 @@ pub fn parse_lanes(raw: str) -> Vec<str> {
     out_v
 }
 
-pub fn print_autocaptain_plan(lanes: Vec<str>, grid_spec: str) needs { std.sys.Stdio } {
+pub fn print_autocaptain_plan(lanes: Vec<str>, grid_spec: str, mode: str) needs { std.sys.Stdio } {
     let g = if grid_spec == "" { "4x4".clone() } else { grid_spec.clone() }
     out("Boatfactory ${VERSION} — AutoCaptain Grid Fleet Manager (offline plan)\n\n")
+    out("  Fleet mode:     ${mode} (${if mode == "compute" { "compute-only: noEnv=true everywhere, zero model creds" } else { "compute+intelligence: writers propose, compute Boats verify" }})\n")
     out("  Grid topology:  ${g} ensembles (plan only — live runs stay small & affordable)\n")
     out("  Active lanes:   ${std.text.join(lanes, ", ")}\n")
     out("  Shared store:   1 Store Boat (noEnv=true, /dev/shm HTTP store) reused across all lanes in a shard\n")
-    out("  Affordability:  Writer & compute Boats stop immediately when their step ends (zero idle fleet)\n")
-    out("  Separation:     Writers (noEnv=false) never get the store token; compute Boats (noEnv=true) verify\n")
+    out("  Affordability:  small Boats ($0.018/h billed/sec); every Boat stops immediately on finish (zero idle cost)\n")
+    if mode == "compute" {
+        out("  Separation:     Every Boat runs with noEnv=true (zero AI keys, zero account secrets)\n")
+    } else {
+        out("  Separation:     Writers (noEnv=false) never get the store token; compute Boats (noEnv=true) verify\n")
+    }
     out("  Engine:         CrystalFab (${short(engine_commit(), 12)}) stays the single default engine; no second scheduler\n")
-    out("  Gate:           Every lane winner is saved with a receipt and held until a person passes --human-ok\n\n")
-    out("  Run a small live grid: boatfactory autocaptain --live --lanes logo,math --out out/autocaptain\n")
+    out("  Gate:           Every lane result is saved with a receipt and held until a person passes --human-ok\n\n")
+    if mode == "compute" {
+        out("  Run a small live compute grid: boatfactory autocaptain --mode compute --live --out out/autocaptain-compute\n")
+    } else {
+        out("  Run a small live hybrid grid:  boatfactory autocaptain --mode hybrid --live --lanes logo,math --out out/autocaptain\n")
+    }
 }
 
 pub fn run_lane_shared(
@@ -46,6 +55,24 @@ pub fn run_lane_shared(
 ) -> LaneOutcome needs { std.sys.Host } {
     let res = LaneOutcome { lane: lane.clone(), writer_id: "", compute_ids: [], ok: false, summary: "" }
     let lane_dir = std.path.join(out_dir, lane)
+    if lane == "compute" {
+        res.writer_id = "none (compute-only)".clone()
+        let c1 = run_compute_script(COMPUTE_WORKER1_PY, st.url, st.token, 45)
+        if c1.sandbox_id != "" { created.push(c1.sandbox_id.clone()); res.compute_ids.push(c1.sandbox_id.clone()); if c1.cleanup == "stopped" { stopped.push(c1.sandbox_id.clone()) } }
+        let c2 = run_compute_script(COMPUTE_WORKER2_PY, st.url, st.token, 45)
+        if c2.sandbox_id != "" { created.push(c2.sandbox_id.clone()); res.compute_ids.push(c2.sandbox_id.clone()); if c2.cleanup == "stopped" { stopped.push(c2.sandbox_id.clone()) } }
+        let (ver, vok, _) = store_get(st, "compute/verify.json")
+        let ind_ok = false
+        try { ind_ok = std.json.Cursor.new(std.bytes.of_str(ver)).bool_or("independent_ok", false)? } catch { std.json.Bad { .. } => () }
+        let distinct = c1.sandbox_id != "" && c2.sandbox_id != "" && c1.sandbox_id != c2.sandbox_id && c1.sandbox_id != st.sandbox_id && c2.sandbox_id != st.sandbox_id
+        res.ok = distinct && c1.no_credentials && c2.no_credentials && c1.exit_code == 0 && c2.exit_code == 0 && vok && ind_ok
+        res.summary = "${c2.stdout}"
+        if vok {
+            ensure_parent(std.path.join(lane_dir, "verify.json"))
+            try { std.sys.write_text(std.path.join(lane_dir, "verify.json"), ver)? } catch { std.sys.IoError { .. } => () }
+        }
+        return res
+    }
     if lane == "logo" {
         let ask = ask_fleet_writer(logo_prompt(root), provider, model_name)
         res.writer_id = ask.sandbox_id.clone()
@@ -132,7 +159,8 @@ pub fn run_lane_shared(
 }
 
 pub fn cmd_autocaptain(args: Vec<str>) -> u8 needs { std.sys.Host } {
-    let lanes = parse_lanes(flag_value(args, "--lanes"))
+    let mode = parse_fleet_mode(flag_value(args, "--mode"), "")
+    let lanes: Vec<str> = if mode == "compute" { let v: Vec<str> = []; v.push("compute"); v } else { parse_lanes(flag_value(args, "--lanes")) }
     let grid_spec = flag_value(args, "--grid")
     let live = args.contains("--live")
     let human_ok = args.contains("--human-ok")
@@ -142,7 +170,7 @@ pub fn cmd_autocaptain(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let root = find_root()
 
     if !live {
-        print_autocaptain_plan(lanes, grid_spec)
+        print_autocaptain_plan(lanes, grid_spec, mode)
         let pre = run_checks(root)
         let eng = run_engine(root, 4, 2, true)
         out("  Pre-run audit: ${mark(pre.passed)} | CrystalFab pin: ${yes_no(eng.pin_ok)}\n")
@@ -155,7 +183,8 @@ pub fn cmd_autocaptain(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let provider = resolved.0
     let model_name = resolved.1
 
-    out("Boatfactory ${VERSION} — AutoCaptain Live Grid (${std.text.join(lanes, ", ")}, writer: ${model_name})\n\n")
+    let writer_label = if mode == "compute" { "none (compute-only)".clone() } else { model_name.clone() }
+    out("Boatfactory ${VERSION} — AutoCaptain Live Grid (${std.text.join(lanes, ", ")}, mode: ${mode}, writer: ${writer_label})\n\n")
     let pre = run_checks(root)
     let eng = run_engine(root, 4, 2, true)
     out("1. Pre-run audit: ${mark(pre.passed)} | CrystalFab pin=${yes_no(eng.pin_ok)}\n")

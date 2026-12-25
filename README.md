@@ -2,7 +2,7 @@
   <img src="assets/banner.jpg" alt="Boat factory harbor workshop" width="100%" />
 </p>
 
-<h1 align="center">boatfactory v2.5.3</h1>
+<h1 align="center">boatfactory v3.0.0</h1>
 
 <p align="center">
   <strong>Boat factory is your low-maintenance, affordable BFF</strong>
@@ -16,16 +16,94 @@
 </p>
 
 <p align="center">
-  One standalone CLI binary for <strong>Mac, Windows, and Linux</strong> — no Boat CLI, no Blood toolchain, and no Python on your machine.<br/>
-  Run multi-Boat ensembles on <a href="https://boat.dev">boat.dev</a> with an in-RAM Store Boat (no Amazon S3 needed), separate compute-only verifiers, and a human promotion gate.
+  One standalone CLI binary for <strong>Mac, Windows, and Linux</strong> — no Boat CLI, no Blood toolchain, and no Python on your computer.<br/>
+  Build and run ensembles of cloud Linux machines (<strong>Boats</strong>, from <a href="https://boat.dev">boat.dev</a>) in two modes: <strong>compute-only fleets</strong> (zero AI keys) or <strong>compute + intelligence fleets</strong> (writers propose, separate compute Boats check).
 </p>
 
 ---
 
-## Install & quick start (Mac, Windows, Linux)
+## Plain-language glossary (every term defined once)
+
+- **Boat (sandbox):** One disposable Ubuntu virtual machine on [boat.dev](https://boat.dev) with root access, Docker, and its own disk. You pay per second only while it runs; stopping it freezes the disk (kept at least 14 days) and stops billing immediately.
+- **`noEnv=true` (compute-only isolation):** A Boat created with zero account secrets, zero AI provider keys, and no access to your other Boats. Used for every checker Boat and every Store Boat.
+- **Unit (`boatfactory run`):** One task, one expected answer: a writer Boat writes a small program, a separate `noEnv=true` compute Boat runs it, and a person approves the receipt.
+- **Ensemble (`boatfactory fleet`):** A small team of Boats working together through one shared RAM **Store Boat** (no Amazon S3), where independent compute Boats score or cross-check each other.
+- **Grid (`boatfactory autocaptain`):** Multiple ensembles running as lanes that share one Store Boat per shard, paced against your real `boat.dev` limits, stopping every worker Boat the instant its step ends.
+- **Promotion Gate (`--human-ok`):** A fail-closed safety rule. Passing results are saved with receipts and **held** until a person reviews them and passes `--human-ok`. Wrong outputs are always rejected, even with `--human-ok`.
+
+---
+
+## 1. The three building blocks: Unit &rarr; Ensemble &rarr; Grid
 
 <p align="center">
-  <img src="assets/platforms.png" alt="One standalone CLI across Mac, Windows, and Linux" width="100%" />
+  <img src="assets/paradigms-v3.png" alt="How boatfactory v3 composes: Unit, Ensemble, and Grid of Ensembles" width="100%" />
+</p>
+
+Every workflow in `boatfactory` is built from the same simple idea: **never mix proposing and checking on the same machine, never run untrusted code on your laptop, and never pay for idle VMs.**
+
+| Paradigm | Command | Boats used | When to use it |
+| --- | --- | --- | --- |
+| **Unit** | `boatfactory run --task "..." --expect "..."` | 2 (1 writer + 1 checker) | One small program with an exact expected output. |
+| **Ensemble** | `boatfactory fleet --mode compute\|hybrid --live` | 3&ndash;4 (1 Store + workers) | Multiple candidates or multi-stage independent cross-checks. |
+| **Grid** | `boatfactory autocaptain --mode compute\|hybrid --live` | 1 shared Store + N lanes | Running several ensembles together while sharing one Store Boat. |
+
+---
+
+## 2. Two fleet modes: Compute-Only vs. Compute + Intelligence
+
+<p align="center">
+  <img src="assets/modes-v3.png" alt="Two fleet modes in boatfactory v3: Compute-Only vs Compute + Intelligence" width="100%" />
+</p>
+
+### Mode 1: Compute-only fleet (`--mode compute`)
+Every Boat starts with `noEnv=true`. There is **no writer Boat**, **no AI provider key**, and **$0 inference cost**. Each compute Boat verifies that no Codex, Claude, or API keys exist on disk or in environment variables before running.
+
+```bash
+# Preview the compute-only plan offline (no API key needed)
+./boatfactory fleet --mode compute
+./boatfactory autocaptain --mode compute
+
+# Run a real 3-Boat compute-only ensemble on boat.dev
+./boatfactory fleet --mode compute --live --out out/compute
+```
+
+**Live proof (`assets/runs/compute/`):** Store Boat `bx_syazhqpk` (`noEnv=true`), Compute Boat 1 `bx_83h9ra95` (`no_creds=yes`), and Compute Boat 2 `bx_fx9mgkdf` (`no_creds=yes`) computed and independently cross-checked Pell's equation `x^2 - 61*y^2 = 1` (`x = 1766319049, y = 226153980`), prime count `pi(10000) = 1229`, and SHA-256 integrity over the Store Boat. *(3 Boats created, 3 stopped, held for `--human-ok`.)*
+
+### Mode 2: Compute + Intelligence fleet (`--mode hybrid`)
+Writer Boats (`noEnv=false`) use Boat's built-in coding-agent harnesses — **Codex** (`gpt-6.3-astra`, default) or **Claude Code** (`opus-5-6`, via `--model opus`) — to propose candidates. Your machine scans every writer output for leaked keys, uploads clean candidates to the Store Boat (`noEnv=true`), and separate `noEnv=true` compute Boats execute, score, and cross-check them.
+
+```bash
+# Single hybrid ensemble (logo, evolution, or math)
+./boatfactory fleet --mode hybrid --scenario logo --live
+./boatfactory fleet --mode hybrid --scenario evolution --live
+./boatfactory fleet --mode hybrid --scenario math --live
+
+# Multi-lane AutoCaptain grid sharing ONE Store Boat
+./boatfactory autocaptain --mode hybrid --live --lanes logo,math
+```
+
+---
+
+## 3. How Boats share files without Amazon S3 (and how a person approves)
+
+<p align="center">
+  <img src="assets/fleet-architecture.png" alt="boatfactory v3.0.0 No-S3 Boat Store and Human Gate architecture" width="100%" />
+</p>
+
+Most cloud fleets force you to set up AWS IAM roles, S3 buckets, and billing alarms just to pass JSON and SVG files between workers. `boatfactory` skips all of that:
+
+1. **One RAM Store Boat (`noEnv=true`):** Runs a tiny HTTP `PUT`/`GET`/`/_list` server in memory (`/dev/shm/bfstore`, port 8765) and exposes it on a stable HTTPS URL with `POST /sandboxes/{id}/host`.
+2. **Per-run token boundary:** Protected by a random `X-Store-Token` header. Writer Boats (`noEnv=false`) never receive the token; only `noEnv=true` compute Boats pull and push artifacts.
+3. **Measured live speed (`proof/STORE.md`):** **149 ms PUT / 118 ms GET** (1 KB) and **130 ms PUT / 186 ms GET** (64 KB, 65,536/65,536 bytes verified) directly Boat-to-Boat over HTTPS.
+4. **Immediate stop, zero idle cost:** Every writer, compute, and Store Boat calls `POST /sandboxes/{id}/stop` the moment its step finishes.
+5. **Fail-closed Human Gate:** Every run writes Markdown and JSON receipts (`receipt.md`, `receipt.json`). Passing results stay **held** (exit code 1) until a person inspects the saved files and passes `--human-ok`. Wrong outputs are always rejected, even with `--human-ok`.
+
+---
+
+## 4. Install on Mac, Windows, and Linux
+
+<p align="center">
+  <img src="assets/platforms.png" alt="boatfactory v3.0.0 standalone CLI across Mac, Windows, and Linux" width="100%" />
 </p>
 
 You only need **`BOAT_API_KEY`** (from [boat.dev](https://boat.dev)) and your OS's built-in **`curl`** (`curl.exe` on Windows 10/11). No repo checkout, no Boat CLI, no Blood, no Python, and no AWS/S3 account required.
@@ -40,7 +118,7 @@ curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/lates
 
 chmod +x boatfactory
 ./boatfactory version
-./boatfactory autocaptain   # offline plan (no API key needed)
+./boatfactory autocaptain --mode compute   # offline plan (no API key needed)
 ```
 
 ### Windows (x64 & ARM64 — PowerShell)
@@ -52,7 +130,7 @@ curl.exe -fsSL -o boatfactory.exe https://github.com/zozo123/boat-factory/releas
 # curl.exe -fsSL -o boatfactory.exe https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-windows-arm64.exe
 
 .\boatfactory.exe version
-.\boatfactory.exe autocaptain   # offline plan (no API key needed)
+.\boatfactory.exe autocaptain --mode compute   # offline plan (no API key needed)
 ```
 
 ### Linux (amd64 & arm64 — portable GLIBC &le; 2.34)
@@ -65,122 +143,67 @@ curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/lates
 
 chmod +x boatfactory
 ./boatfactory version
-./boatfactory autocaptain   # offline plan (no API key needed)
-```
-
-### Run live ensembles on boat.dev
-
-Set `BOAT_API_KEY` (`export BOAT_API_KEY="..."` on macOS/Linux, or `$env:BOAT_API_KEY="..."` in PowerShell):
-
-```bash
-# 1. Single custom task: writer Boat -> separate compute Boat -> human gate
-./boatfactory run --task "sum of squares of 1 to 10" --expect "385"
-
-# 2. Fleet ensemble (logo, evolution, or math) using the no-S3 Boat Store
-./boatfactory fleet --scenario logo --live
-./boatfactory fleet --scenario evolution --live
-./boatfactory fleet --scenario math --live
-
-# 3. AutoCaptain: multi-lane grid sharing ONE Store Boat
-./boatfactory autocaptain --live --lanes logo,math
-
-# 4. Benchmark the indie no-S3 Boat Store directly
-./boatfactory store --live
+./boatfactory autocaptain --mode compute   # offline plan (no API key needed)
 ```
 
 ---
 
-## How the fleet works (and how indies skip Amazon S3)
+## 5. What `boat.dev` actually supports (verified from docs.boat.dev)
 
-<p align="center">
-  <img src="assets/fleet-architecture.png" alt="boatfactory v2.5.3 AutoCaptain Fleet and Indie Boat Store architecture" width="100%" />
-</p>
+`boatfactory` builds strictly on real `https://boat.dev/api/v1` primitives — no invented endpoints:
 
-- **Writer Boats (`noEnv=false`)** propose programs, SVG designs, or founder populations using Boat's built-in inference providers: **Codex** (`gpt-6.3-astra`, default) or **Claude Code** (`opus-5-6`, via `--model opus`). They never receive the Store Boat token and never check their own work.
-- **Shared Store Boat (`noEnv=true`)** replaces Amazon S3 for indie builders. It runs an in-RAM (`/dev/shm/bfstore`) HTTP `PUT`/`GET`/`/_list` server on port 8765, exposed on an HTTPS URL via `POST /sandboxes/{id}/host`, protected by a per-run `X-Store-Token` header. Measured live Boat-to-Boat latency: **149 ms PUT / 118 ms GET** (1 KB) and **130 ms PUT / 186 ms GET** (64 KB, 65,536 bytes verified).
-- **Compute-only Boats (`noEnv=true`)** have zero model credentials. They pull candidates directly from the Store Boat over HTTPS, execute or score them, and push verified JSON and SVG artifacts back.
-- **AutoCaptain (`boatfactory autocaptain`)** manages a grid of ensembles: it reuses **one shared Store Boat** across lanes, stops every writer and compute Boat immediately when its step finishes, writes a unified grid receipt, and holds all winners for a person.
-- **Promotion Gate** holds every passing result until a person inspects the saved artifacts and passes `--human-ok`. Wrong results are always rejected, even with `--human-ok`.
+| Capability | Real `boat.dev` API / Limit | How `boatfactory` uses it |
+| --- | --- | --- |
+| **Machine sizes & pricing** | `small` (2 vCPU, 4 GB, **$0.018/h**), `default` (4 vCPU, 8 GB, $0.036/h), `large` ($0.072/h, $100+ plan), `xlarge` ($0.20/h, $250+ plan). Billed per second while running; stopped = $0 machine time, disk kept &ge; 14 days. | Defaults to `small` with `ttlSeconds: 600` and stops every Boat immediately when its step finishes. |
+| **Zero-credential isolation** | `POST /sandboxes` with `"noEnv": true` removes account secrets, env vars, and credential files; forks stay `noEnv: true`. | Enforced on every Store Boat and every Compute Boat, double-checked inside the VM before running code. |
+| **Built-in AI harnesses** | `POST /sandboxes/{id}/prompt` runs 7 harnesses (Codex, Claude Code, pi, OpenCode, Prime Agent, Kimi Code, Mistral Vibe) with `GET /sandboxes/{id}/events`. | Used on `noEnv=false` Writer Boats in `--mode hybrid` (`codex` default or `--model opus`). |
+| **Public HTTPS port URLs** | `POST /sandboxes/{id}/host` exposes a port at `https://<sandbox>-<port>.on.boat.dev` (token-gated by default). | Powers the in-RAM Store Boat (`/dev/shm/bfstore`, port 8765) so Boats share files without S3. |
+| **Commands & timeouts** | `POST /sandboxes/{id}/commands` (sync up to 600 s; `detached: true` for servers). | Runs the Store server detached and executes compute verification scripts synchronously. |
+| **Batch scale & snapshots** | `POST /sandboxes` supports `from` (saved snapshot) + `count` (1&ndash;1000), `snapshots: false` (zero snapshot overhead), `failFast: true` (~1.5 s check), `Idempotency-Key`, and `labels`. | Documented scaling path when moving from small verified ensembles to larger shards. |
+| **Account pacing** | `GET /limits` returns `canStart`, concurrent sandbox cap, and rolling minute/hour/day start limits ($20 plan: 100 concurrent / 12 starts/min; $500: 1,150 / 75/min; $2,000: 2,400 / 108/min). | Run `./boatfactory limits` anytime to inspect your live account capacity before launching a grid. |
 
 ---
 
-## Three live fleet scenarios
+## 6. Verified live fleet runs (real receipts in `assets/runs/`)
 
 <p align="center">
   <img src="assets/scenarios.png" alt="Three live fleet scenarios verified end to end on boat.dev" width="100%" />
 </p>
 
-### 1. Linear design task: Logo ensemble (`--scenario logo`)
-
-Writer Boat `bx_hnuk4uk5` proposed 3 distinct warm SVG brand marks, uploaded them to Store Boat `bx_qcgmzabm`, and separate compute-only Boat `bx_r7uamfxj` (`noEnv=true`) verified XML validity, `viewBox`, safety (no scripts or external links), shape count, and warm palette. All 3 scored 100/100 and were held for a person to pick. *(3 Boats created, 3 stopped.)*
+| Run | Mode | Boats created / stopped | Real artifacts saved |
+| --- | --- | --- | --- |
+| **Compute Suite (`--mode compute`)** | Compute-only (`noEnv=true`) | **3 / 3** | `assets/runs/compute/receipt.md`, `results.json`, `verify.json` |
+| **Logo Ensemble (`--scenario logo`)** | Compute + Intelligence | **3 / 3** | `assets/runs/logo/logo-gallery.png`, `winner.svg`, `scores.json` |
+| **Tree of Life (`--scenario evolution`)** | Compute + Intelligence | **4 / 4** | `assets/runs/evolution/tree_of_life.png`, `tree.nwk`, `lineage.json` *(small synthetic demo)* |
+| **Pell's Equation (`--scenario math`)** | Compute + Intelligence | **4 / 4** | `assets/runs/math/receipt.md`, `results.json`, `verify.json` *(classical math check)* |
+| **AutoCaptain Grid (`--lanes logo,math`)** | Compute + Intelligence | **6 / 6** | `assets/runs/autocaptain/grid-receipt.md` *(1 shared Store Boat)* |
+| **Boat Store Benchmark (`store --live`)** | Compute-only (`noEnv=true`) | **2 / 2** | `proof/STORE.md`, `proof/STORE.json` |
 
 <p align="center">
   <img src="assets/runs/logo/logo-gallery.png" alt="Three real SVG logo candidates from live fleet run" width="100%" />
 </p>
 
-### 2. Bioinformatics demo: Tree of Life across 3 generations (`--scenario evolution`)
-
-A small synthetic demo (not real biological discovery). Writer Boat `bx_fncr7kwn` proposed 4 founder 24-nt DNA clades into Store Boat `bx_pvhx74z5`. Compute Boat 1 (`bx_f7dffsp4`) scored Gen 0 and mutated Gen 1; Compute Boat 2 (`bx_fqj2fx9r`) pulled Gen 1 from the Store Boat, evolved Gen 2 (**fitness 46 -> 58 -> 70/106**, winner `Clade_A_g1_1_g2_2`), and emitted Newick (`tree.nwk`), JSON lineage, and this SVG tree. *(4 Boats created, 4 stopped.)*
-
 <p align="center">
-  <img src="assets/runs/evolution/tree_of_life.png" alt="Real 3-generation Tree of Life SVG from live fleet run" width="92%" />
+  <img src="assets/runs/evolution/tree_of_life.png" alt="Real 3-generation Tree of Life SVG from live fleet run" width="90%" />
 </p>
-
-### 3. Hard math verification: Pell's equation `x^2 - 61*y^2 = 1` (`--scenario math`)
-
-Classical number-theory verification (not a new proof). Writer Boat `bx_h3zw52a2` wrote 3 distinct Python 3 solvers (Continued Fraction, Chakravala method, Brahmagupta composition) into Store Boat `bx_3mvsga5g`. Compute Boat 1 (`bx_fvr4rg2w`) ran all 3 and confirmed 3/3 agreement on `x = 1766319049, y = 226153980`. Compute Boat 2 (`bx_uxk5uktj`) independently cross-checked `x^2 - 61*y^2 == 1` and `gcd(x, y) == 1`. *(4 Boats created, 4 stopped.)*
 
 ---
 
-## Single-task loop & possibilities
-
-<p align="center">
-  <img src="assets/loop.png" alt="The closed loop: Inference Boat -> Compute Boat -> Promotion gate" width="88%" />
-</p>
-
-Read [POSSIBILITIES.md](POSSIBILITIES.md) (or run `boatfactory possibilities`) for the plain-language guide to what you can build with ensembles, how the fleet communicates, and how Boat Store works without S3.
-
-## Platform & GitHub Actions matrix
-
-Every push and every release tag is built and smoke-tested on 6 native OS runners. Releases fail closed if any binary is missing, if a Linux binary needs GLIBC above 2.34, or if SHA-256 checksum verification fails.
-
-| OS | Architecture | Release binary | Runtime needs | Smoke-tested runner |
-| --- | --- | --- | --- | --- |
-| macOS | Apple Silicon (`arm64`) | `boatfactory-darwin-arm64` | `BOAT_API_KEY` + built-in `curl` | `macos-15` |
-| macOS | Intel (`x86_64`) | `boatfactory-darwin-amd64` | `BOAT_API_KEY` + built-in `curl` | `macos-15-intel` |
-| Windows | x64 (`amd64`) | `boatfactory-windows-amd64.exe` | `BOAT_API_KEY` + built-in `curl.exe` | `windows-2025` |
-| Windows | ARM64 | `boatfactory-windows-arm64.exe` | `BOAT_API_KEY` + built-in `curl.exe` | `windows-11-arm` |
-| Linux | x86_64 (`amd64`) | `boatfactory-linux-amd64` | `BOAT_API_KEY` + `curl` (GLIBC &le; 2.34) | `ubuntu-24.04` |
-| Linux | ARM64 | `boatfactory-linux-arm64` | `BOAT_API_KEY` + `curl` (GLIBC &le; 2.34) | `ubuntu-24.04-arm` |
-
-## Commands
+## 7. Command reference & repo layout
 
 | Command | What it does |
 | --- | --- |
-| `boatfactory autocaptain [--lanes logo,math] [--live]` | Grid fleet manager: reuses 1 Store Boat across lanes, stops Boats immediately, holds winners for `--human-ok`. |
-| `boatfactory fleet --scenario logo\|evolution\|math [--live]` | Runs one multi-Boat ensemble via Boat Store and saves artifacts + receipts. |
-| `boatfactory store [--live] [--write-proof]` | Explains the no-S3 Boat Store; `--live` runs a 2-Boat latency benchmark. |
-| `boatfactory run --task "..." --expect "..."` | Single custom task: writer Boat -> separate compute-only Boat -> program + receipt -> human gate. |
-| `boatfactory factory` | Built-in offline demo (audit -> pinned CrystalFab engine -> search -> gate -> proof). |
-| `boatfactory possibilities` | Plain-language scenarios and ensemble guide. |
-| `boatfactory context [--skill]` | Prints loaded factory rules, CrystalFab contract, and OpenAI 5-stage rules. |
-| `boatfactory check` | Pre-run rules and security audit. |
-| `boatfactory crystalfab [install]` | Shows or installs the pinned CrystalFab default engine (`zozo123/crystalfab @ ce48e61502e5`). |
-| `boatfactory sources` | Lists the 20 pinned source repos (10 from OpenAI). |
-| `boatfactory promote` | Standalone promotion gate check. |
+| `boatfactory autocaptain [--mode compute\|hybrid] [--lanes logo,math] [--live]` | Plan or run a multi-lane grid sharing one Store Boat. |
+| `boatfactory fleet [--mode compute\|hybrid] [--scenario compute\|logo\|evolution\|math] [--live]` | Plan or run one multi-Boat ensemble. |
+| `boatfactory run --task "..." --expect "..." [--out out/program.py] [--human-ok]` | Run a single custom task (writer Boat &rarr; separate compute Boat &rarr; human gate). |
+| `boatfactory store [--live]` | Explain or benchmark the no-S3 Store Boat. |
+| `boatfactory limits [--json]` | Query your live `boat.dev` account limits (`GET /limits`) or print plan caps offline. |
+| `boatfactory check [--json]` | Pre-run audit: CrystalFab pin, 20 pinned sources, and secret scan. |
+| `boatfactory factory` | Offline built-in demo (no API key needed). |
+| `boatfactory promote --compute-ok --proof-present --human-ok --test-result JSON` | Fail-closed promotion gate CLI. |
 
-## Dependencies
-
-- **Runtime (prebuilt release binary)**: `BOAT_API_KEY` (from [boat.dev](https://boat.dev)) and `curl` (preinstalled on macOS, Windows 10/11, and standard Linux). No Boat CLI, no Blood, no Python, no repo checkout required.
-- **Model providers**: Uses Boat's built-in `codex` (`gpt-6.3-astra`, default) and `claude-code` (`opus-5-6`, via `--model opus`) via the writer Boat.
-- **Building from source**: [Blood 0.0.23](https://blood-lang.org/) and Clang 16+ (`cd boatfactory && blood build --release -o ../bin/boatfactory`).
-- **Default engine**: [CrystalFab](https://github.com/zozo123/crystalfab) (pinned `ce48e61502e5e88cb57483df5eacae41c02d31fb`, Apache-2.0). Never vendored; no second scheduler is added.
-
-## Enforced rules
-
-1. **Pre-run audit fails closed** before creating any Boat.
-2. **CrystalFab stays the single default engine** (pinned, Apache-2.0).
-3. **Separate compute check is enforced**: writer Boats (`noEnv=false`) never check their own code; compute Boats (`noEnv=true`) have zero model credentials; model-written code never runs on your machine.
-4. **Post-write secret scan** runs before anything enters the Store Boat or local disk.
-5. **Zero-idle cleanup**: every Boat a run creates (Store, Writer, Compute) is stopped and counted honestly (`created` vs `stopped`).
-6. **A person decides**: correct outputs stay **held** until `--human-ok`; wrong outputs are **rejected** even with `--human-ok`.
+**Clean repo layout:**
+- `boatfactory/` — Blood source code for the standalone CLI (zero Python on the user's machine).
+- `engine.lock.json` & `sources.lock.json` — Pinned single default engine (**CrystalFab** `ce48e61502e5`, Apache-2.0) and 20 pinned reference repos (10 `openai/*`).
+- `AGENTS.md` & `skills/boatfactory/SKILL.md` — Factory rules and coding-agent harness skill.
+- `assets/runs/` & `proof/` — Saved receipts and artifacts from real live runs on `boat.dev`.

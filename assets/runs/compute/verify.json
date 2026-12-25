@@ -1,0 +1,10 @@
+{
+  "mode": "compute",
+  "independent_ok": true,
+  "pell_ok": true,
+  "pi_10000_ok": true,
+  "sha256_ok": true,
+  "pell_x": "1766319049",
+  "pell_y": "226153980",
+  "pi_10000": 1229
+}

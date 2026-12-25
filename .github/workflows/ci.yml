@@ -63,7 +63,7 @@ jobs:
           ./${{ matrix.asset }} check
           ./${{ matrix.asset }} context > /dev/null
           ./${{ matrix.asset }} context --skill > /dev/null
-          ./${{ matrix.asset }} possibilities > /dev/null
+          ./${{ matrix.asset }} autocaptain --mode compute > /dev/null
           ./${{ matrix.asset }} store > /dev/null
           ./${{ matrix.asset }} autocaptain
           ./${{ matrix.asset }} fleet --scenario logo
@@ -72,8 +72,8 @@ jobs:
           ./${{ matrix.asset }} run && exit 1 || true
           ./${{ matrix.asset }} run --task "sum of 1 to 3" && exit 1 || true
           ./${{ matrix.asset }} sources > /dev/null
-          ./${{ matrix.asset }} insights > /dev/null
-          ./${{ matrix.asset }} theory > /dev/null
+          ./${{ matrix.asset }} fleet --mode compute > /dev/null
+          ./${{ matrix.asset }} limits --offline > /dev/null
           ./${{ matrix.asset }} crystalfab
           ./${{ matrix.asset }} promote --compute-ok --proof-present --test-result '{"tests_passed":true,"exit_code":0,"output":"385"}' && exit 1 || true
           ./${{ matrix.asset }} factory

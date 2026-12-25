@@ -3,7 +3,7 @@ namespace boatfactory
 pub const ART: str = r#"                      \   |   /
                        .-'-.
                    ---(  *  )---        BOATFACTORY // FLEET FACTORY
-                       '-.-'            v2.5 COMMAND CENTER
+                       '-.-'            v3.0 COMMAND CENTER
                       /   |   \
               |
               |\
@@ -19,31 +19,31 @@ pub const ART: str = r#"                      \   |   /
 pub fn center() needs { std.sys.Stdio } {
     out("${ART}\n\n")
     out("  ${TAGLINE}\n")
-    out("  One Blood binary for Mac, Windows, and Linux. No Boat CLI, Blood, or Python needed.\n  Runtime requirements: BOAT_API_KEY + curl (already built into macOS, Windows 10/11, and Linux).\n\n")
+    out("  One Blood binary for Mac, Windows, and Linux. No Boat CLI, Blood, or Python needed.\n")
+    out("  Runtime requirements: BOAT_API_KEY + curl (built into macOS, Windows 10/11, and Linux).\n\n")
     let bar = "+-------------------------------------------------------------------------------+"
     out("${bar}\n")
-    out("| FLEET       writer Boat        noEnv=false; Codex (${CODEX_MODEL}) or Opus 5.6       |\n")
-    out("|             store Boat         noEnv=true; /dev/shm HTTP store (no S3 needed) |\n")
-    out("|             compute Boats      noEnv=true; zero model creds; pull & verify    |\n")
+    out("| MODE 1      compute fleet      --mode compute (noEnv=true everywhere; $0 AI)  |\n")
+    out("| MODE 2      hybrid fleet       --mode hybrid  (writers + compute checkers)    |\n")
+    out("| STORE       no-S3 Store Boat   noEnv=true; /dev/shm HTTP store on HTTPS       |\n")
     out("| ENGINE      CrystalFab         zozo123/crystalfab @ ${short(engine_commit(), 12)} (Apache-2.0)   |\n")
-    out("| STAGES      rules -> split -> build -> review -> ship  (10 OpenAI repos)      |\n")
+    out("| GATE        Human approval     held until a person passes --human-ok          |\n")
     out("${bar}\n\n")
     out("Commands:\n")
-    out("  boatfactory autocaptain Grid fleet manager: 1 shared Store Boat across lanes [--lanes logo,math] [--live]\n")
-    out("  boatfactory fleet       Run a multi-Boat ensemble via Boat Store (no S3 needed):\n")
-    out("                          --scenario logo|evolution|math [--live] [--out dir] [--model codex|opus] [--human-ok]\n")
-    out("  boatfactory store       Indie S3 alternative on one Boat (--live runs a 2-Boat latency benchmark)\n")
-    out("  boatfactory run         Run your own task: --task \"...\" --expect \"...\" [--out out/program.py] [--human-ok]\n")
-    out("  boatfactory factory     Built-in demo: audit -> CrystalFab engine -> search -> gate -> proof\n")
-    out("  boatfactory possibilities  Plain-language guide to scenarios, ensembles, and no-S3 file sharing\n")
-    out("  boatfactory context     Print loaded rules & contracts (--skill prints the harness skill)\n")
-    out("  boatfactory check       Pre-run rules and security audit (--json)\n")
-    out("  boatfactory crystalfab  Show pinned CrystalFab engine ('crystalfab install' clones it)\n")
-    out("  boatfactory sources     List the 20 pinned source repos (--stage)\n")
-    out("  boatfactory insights    Takeaways from the 10 pinned OpenAI repos\n")
-    out("  boatfactory theory      Short factory theory\n")
-    out("  boatfactory promote     Promotion gate: --compute-ok --proof-present --human-ok --test-result JSON\n")
-    out("  boatfactory version     Print the version\n")
+    out("  boatfactory autocaptain  Grid fleet manager (1 shared Store Boat across lanes):\n")
+    out("                           --mode compute|hybrid [--lanes logo,math] [--grid 4x4] [--live]\n")
+    out("  boatfactory fleet        Multi-Boat ensemble via no-S3 Boat Store:\n")
+    out("                           --mode compute|hybrid [--scenario compute|logo|evolution|math] [--live]\n")
+    out("  boatfactory run          Single task: --task \"...\" --expect \"...\" [--out out/program.py] [--human-ok]\n")
+    out("  boatfactory store        Indie S3 alternative on one Boat (--live runs a 2-Boat latency test)\n")
+    out("  boatfactory limits       Query live boat.dev account limits (GET /limits) or print plan caps\n")
+    out("  boatfactory check        Pre-run rules, pins, and security audit (--json)\n")
+    out("  boatfactory factory      Offline demo: audit -> CrystalFab engine -> search -> gate -> proof\n")
+    out("  boatfactory promote      Promotion gate: --compute-ok --proof-present --human-ok --test-result JSON\n")
+    out("  boatfactory context      Print loaded rules & contracts (--skill prints the harness skill)\n")
+    out("  boatfactory crystalfab   Show pinned CrystalFab engine ('crystalfab install' clones it)\n")
+    out("  boatfactory sources      List the 20 pinned source repos (--stage)\n")
+    out("  boatfactory version      Print the version\n")
 }
 
 pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
@@ -74,11 +74,15 @@ pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
                 if c.get_field("output")? is .Some(v) {
                     if v.kind()? is std.json.Kind.Str { has_output = true; output_text = v.as_str()? }
                 }
+            } else if c.kind()? is std.json.Kind.Null {
+                kind = "missing"
+            } else if c.kind()? is std.json.Kind.Str {
+                kind = "string"; text = c.as_str()?
             } else {
-                kind = "text"
+                kind = "other"
             }
         } catch {
-            std.json.Bad { .. } => { kind = "text" },
+            std.json.Bad { .. } => { kind = "string" },
         }
     }
     let status = classify(kind, text, has_passed, passed, has_exit, exit_zero, has_output, output_text)
@@ -96,15 +100,13 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
         "autocaptain" | "captain" => cmd_autocaptain(rest),
         "fleet" => cmd_fleet(rest),
         "store" => cmd_store(rest),
+        "limits" => cmd_limits(rest),
         "run" => cmd_run(rest),
         "context" => cmd_context(rest),
-        "possibilities" => { out(POSSIBILITIES); 0 },
         "factory" | "e2e" => cmd_factory(rest),
         "check" => cmd_check(rest),
         "crystalfab" | "engine" => cmd_crystalfab(rest),
         "sources" => cmd_sources(rest),
-        "insights" => { out(INSIGHTS); 0 },
-        "theory" => { out(THEORY); 0 },
         "promote" => cmd_promote(rest),
         "version" | "--version" | "-V" => { out("boatfactory ${VERSION}\n"); 0 },
         _ => { err("unknown command ${cmd}\n\n"); center(); 2 },
@@ -115,8 +117,16 @@ pub fn main() -> u8 needs { std.sys.Host } {
     dispatch(std.os.args())
 }
 
-test "version is v2.5.3" {
-    assert VERSION == "v2.5.3"
+test "version is v3.0.0" {
+    assert VERSION == "v3.0.0"
+}
+
+test "parse_fleet_mode handles compute and hybrid" {
+    assert parse_fleet_mode("compute", "") == "compute"
+    assert parse_fleet_mode("compute-only", "logo") == "compute"
+    assert parse_fleet_mode("", "compute") == "compute"
+    assert parse_fleet_mode("", "logo") == "hybrid"
+    assert parse_fleet_mode("hybrid", "math") == "hybrid"
 }
 
 test "sources lock has 20 repos, 10 from OpenAI" {
@@ -134,9 +144,6 @@ test "built-in copies match the repo files" {
         assert root != ""
         assert read_or(std.path.join(root, "sources.lock.json"), "") == SOURCES_LOCK
         assert read_or(std.path.join(root, "engine.lock.json"), "") == ENGINE_LOCK
-        assert read_or(std.path.join(root, "INSIGHTS.md"), "") == INSIGHTS
-        assert read_or(std.path.join(root, "THEORY.md"), "") == THEORY
-        assert read_or(std.path.join(root, "POSSIBILITIES.md"), "") == POSSIBILITIES
         assert read_or(std.path.join(root, "AGENTS.md"), "") == AGENTS_RULES
         assert read_or(std.path.join(root, "skills/boatfactory/SKILL.md"), "") == SKILL_BOATFACTORY
     }
