@@ -3,7 +3,8 @@ namespace boatfactory
 // Self-update: on each run, if GitHub has a newer release of zozo123/boat-factory,
 // download the binary for this OS and CPU, check its SHA-256, and replace this binary.
 // Any failure (offline, GitHub down, read-only folder, bad download) is ignored and the
-// current binary keeps running. Set BOATFACTORY_NO_SELF_UPDATE=1 to turn it off.
+// current binary keeps running. The new binary is used from the next run.
+// Set BOATFACTORY_NO_SELF_UPDATE=1 to turn it off.
 
 pub const UPDATE_REPO: str = "zozo123/boat-factory"
 
@@ -183,41 +184,17 @@ pub fn self_update() -> bool needs { std.sys.Host } {
         return false
     }
     if !(std.os.target() is .Windows) {
-        let _ = run("chmod", ["+x", new_path.clone()], "")
+        let mode = run("chmod", ["+x", new_path.clone()], "")
+        if !mode.ok {
+            remove_file_quiet(new_path)
+            return false
+        }
     }
     if !replace_binary(self_path, new_path) {
         remove_file_quiet(new_path)
         return false
     }
     true
-}
-
-/// Runs the replaced binary with the same arguments and returns its exit code.
-/// .None means the new binary could not be started, so the caller continues with this one.
-pub fn rerun_updated(args: Vec<str>) -> Option<u8> needs { std.sys.Process, std.sys.Env } {
-    let self_path = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => "" }
-    if self_path.trim() == "" { return .None }
-    let argv: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(self_path))]
-    for a in args { argv.push(std.bytes.Bytes.from_vec(std.bytes.of_str(a))) }
-    let opts = std.sys.SpawnOptions {
-        stdin: std.sys.StdinMode.Inherit,
-        stdout: std.sys.Stream.Inherit,
-        stderr: std.sys.Stream.Inherit,
-        own_group: false,
-        reset_sigpipe: false,
-        detached: false,
-    }
-    // Mark the child so it does not check again in the same run.
-    try {
-        let ex = std.sys.run_raw_inherit(std.sys.RawCommand.new(argv), opts)?
-        match ex {
-            .Code { code } => .Some(code),
-            .Signal { .. } => .Some(1),
-            .Unknown => .Some(1),
-        }
-    } catch {
-        std.sys.IoError { .. } => .None,
-    }
 }
 
 test "version compare only accepts newer plain versions" {

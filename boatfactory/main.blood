@@ -149,11 +149,8 @@ pub fn main() -> u8 needs { std.sys.Host } {
     let args = std.os.args()
     // The hidden detach helper must stay fast and must not swap binaries mid-launch.
     let helper = args.len() > 0 && args[0] == DETACH_HELPER_CMD
-    if !helper && self_update() {
-        match rerun_updated(args) {
-            .Some { value } => return value,
-            .None => (),
-        }
+    if !helper {
+        let _ = self_update()
     }
     dispatch(args)
 }

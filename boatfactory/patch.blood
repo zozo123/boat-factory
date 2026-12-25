@@ -41,6 +41,10 @@ pub fn inspect_workspace(ws: str) -> WorkspaceInfo needs { std.sys.Process, std.
     }
 }
 
+pub fn remove_dir_quiet(path: str) needs { std.sys.Fs } {
+    try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => () }
+}
+
 pub fn remove_file_quiet(path: str) needs { std.sys.Fs } {
     try { std.sys.Fs.remove(path)? } catch { std.sys.IoError { .. } => () }
 }
@@ -59,13 +63,16 @@ pub fn pack_workspace_b64(ws: str) -> (str, str) needs { std.sys.Process, std.sy
         if f == "" { continue }
         if exists(std.path.join(ws, f)) { keep.push(f) }
     }
-    if keep.len() == 0 {
-        return ("", "packed workspace is empty")
-    }
+    // An empty list is allowed: tar writes a valid empty archive, as the old pipeline did.
     let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
-    let tdir = scratch_temp_dir()
-    let list_path = std.path.join(tdir, "bf-pack-${stamp}.lst")
-    let tar_path = std.path.join(tdir, "bf-pack-${stamp}.tar.gz")
+    // Owner-only scratch folder so the archive copy is not readable by other local users.
+    let pdir = std.path.join(scratch_temp_dir(), "bf-pack-${stamp}")
+    ensure_dir(pdir)
+    if !(std.os.target() is .Windows) {
+        let _ = run("chmod", ["700", pdir.clone()], "")
+    }
+    let list_path = std.path.join(pdir, "files.lst")
+    let tar_path = std.path.join(pdir, "workspace.tar.gz")
     if !write_text_file(list_path, "${std.text.join(keep, "\n")}\n") {
         return ("", "failed to pack workspace: could not write ${list_path}")
     }
@@ -73,12 +80,14 @@ pub fn pack_workspace_b64(ws: str) -> (str, str) needs { std.sys.Process, std.sy
     remove_file_quiet(list_path)
     if !t.ok {
         remove_file_quiet(tar_path)
+        remove_dir_quiet(pdir)
         let why = t.stderr.trim().clone()
         if why == "" { why = "tar exited ${t.code}" }
         return ("", "failed to pack workspace: ${why}")
     }
     let bytes = try { std.sys.Fs.read(tar_path)? } catch { std.sys.IoError { .. } => std.Vec.new() }
     remove_file_quiet(tar_path)
+    remove_dir_quiet(pdir)
     if bytes.len() == 0 {
         return ("", "packed workspace is empty")
     }

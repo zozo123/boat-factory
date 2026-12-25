@@ -196,7 +196,7 @@ chmod +x boatfactory
 
 ### Self-update
 
-Each time you run `boatfactory`, it asks GitHub whether `zozo123/boat-factory` has a newer release. If there is one, it downloads the binary for your OS and CPU, checks its SHA-256 against the release `checksums.txt`, replaces the installed binary, and runs your command with the new version.
+Each time you run `boatfactory`, it asks GitHub whether `zozo123/boat-factory` has a newer release. If there is one, it downloads the binary for your OS and CPU, checks its SHA-256 against the release `checksums.txt`, and replaces the installed binary. The new version is used from the next run.
 
 If you are offline, GitHub cannot be reached, the download does not match its checksum, or the install folder is not writable, nothing changes and your command runs as usual.
 
