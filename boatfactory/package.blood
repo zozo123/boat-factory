@@ -1,6 +1,6 @@
 Package {
     name: "boatfactory"
-    version: "1.0.1"
+    version: "1.0.2"
     toolchain: "0.0.22"
     entry: "boatfactory.main"
 }

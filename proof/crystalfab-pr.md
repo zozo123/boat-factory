@@ -5,7 +5,7 @@ labels: factory, agent-authored
 > **SCRIPTED REPLAY** — agent=scripted, no model calls; fixtures replayed from `demo/scripted`. Not real work: do not merge.
 
 ## Intent
-Add percent_change(old, new) to calc (file:///workspace/boat-factory-live/push/.cache/crystalfab/demo/issue.md)
+Add percent_change(old, new) to calc (demo/issue.md)
 
 ## Review — 4 finding(s)
 ### Major (1)

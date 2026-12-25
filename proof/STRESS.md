@@ -1,5 +1,7 @@
 # Stress proof
 
+Earlier recorded run, from before the Blood CLI. The unit checks then ran with `python -m unittest`, and the gate CLI then was `python -m factory promote`. The current commands are `boatfactory check` and `boatfactory promote`.
+
 This file records the stress run: repeated modes, several compute Boats, and
 failure cases that the promotion gate must reject. It lists only what ran.
 

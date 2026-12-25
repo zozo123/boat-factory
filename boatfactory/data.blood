@@ -698,6 +698,8 @@ pub const PROOF_ANNEAL: str = r#"# Blood Search Demo Proof (Genomics, Liquid, Pr
 
 pub const PROOF_STRESS: str = r#"# Stress proof
 
+Earlier recorded run, from before the Blood CLI. The unit checks then ran with `python -m unittest`, and the gate CLI then was `python -m factory promote`. The current commands are `boatfactory check` and `boatfactory promote`.
+
 This file records the stress run: repeated modes, several compute Boats, and
 failure cases that the promotion gate must reject. It lists only what ran.
 
@@ -914,7 +916,7 @@ It does not invent timings, scores, or Boat results.
 - Boat-only CrystalFab demo run 175e7784 completed on a credential-free Boat with tests_passed=True.
 - Boat-with-inference prompt finished on sandbox bx_cfsv24v4 with reply 'pong'.
 - Compute Boat bx_jy5byvyb was created with noEnv, computed 6*7=42, and was then stopped.
-- GitHub is the landing place: this private repository and its pull request hold the work.
+- GitHub is the landing place: this public repository and its pull request hold the work.
 - A human still decides whether to merge. The factory does not merge.
 
 ## Commands
