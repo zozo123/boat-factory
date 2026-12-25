@@ -26,6 +26,8 @@
 
 # Boat factory
 
+Boat factory is your low-maintenance, affordable BFF
+
 This private repository is a software factory for Yossi Eliaz.
 It takes in 20 public GitHub repositories from [this X post](https://x.com/0xMovez/status/2136121766472827077) and runs work through [CrystalFab](https://github.com/zozo123/crystalfab), Yossi's evidence-gated factory.
 
