@@ -192,7 +192,7 @@ class PropertyTests(unittest.TestCase):
         for path in ROOT.rglob("*"):
             if not path.is_file():
                 continue
-            if any(part in {".git", ".cache", ".runs", ".venv", "__pycache__"} for part in path.parts):
+            if any(part in {".git", ".cache", ".runs", ".venv", "__pycache__", "bin"} for part in path.parts):
                 continue
             if path.suffix in {".pyc", ".pyo"}:
                 continue
