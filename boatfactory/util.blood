@@ -1,6 +1,6 @@
 namespace boatfactory
 
-pub const VERSION: str = "v0.2.0"
+pub const VERSION: str = "v1.0.0"
 pub const TAGLINE: str = "Boat factory is your low-maintenance, affordable BFF"
 
 pub fn out(s: str) needs { std.sys.Stdio } {
@@ -13,7 +13,6 @@ pub fn err(s: str) needs { std.sys.Stdio } {
 
 pub struct Proc { code: u8, ok: bool, stdout: str, stderr: str }
 
-/// Run a program and capture its output. A program that cannot start gives code 127.
 pub fn run_env(program: str, args: Vec<str>, cwd: str, env: Option<Vec<str>>) -> Proc needs { std.sys.Process } {
     let c = std.sys.Command {
         program: program.clone(),

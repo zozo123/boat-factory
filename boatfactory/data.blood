@@ -1,10 +1,9 @@
 namespace boatfactory
 
-/// Built-in copy of sources.lock.json
 pub const SOURCES_LOCK: str = r#"{
   "pinned_at": "2026-12-24T20:50:00Z",
   "source_post": "https://x.com/0xMovez/status/2136121766472827077",
-  "note": "Pinned references only. Histories are not vendored. Print pins with: blood sources",
+  "note": "Pinned references only. Histories are not vendored. Print pins with: boatfactory sources",
   "repos": [
     {
       "n": 1,
@@ -310,7 +309,6 @@ pub const SOURCES_LOCK: str = r#"{
   ]
 }"#
 
-/// Built-in copy of engine.lock.json
 pub const ENGINE_LOCK: str = r#"{
   "name": "crystalfab",
   "full_name": "zozo123/crystalfab",
@@ -328,7 +326,6 @@ pub const ENGINE_LOCK: str = r#"{
 }
 "#
 
-/// Built-in copy of INSIGHTS.md
 pub const INSIGHTS: str = r#"# OpenAI Repository Insights for the Boat Factory
 
 Short, plain-words ideas drawn from the 10 pinned OpenAI repositories in `sources.lock.json`.
@@ -354,14 +351,13 @@ Only ideas that make the Boat factory simpler, safer, and easier to run are kept
 ## 5. Ship (least-privilege gate, human merges)
 - **openai/codex-action** (`72a8252ca7bc`): Gate pull-request review in CI with least-privilege credentials and no raw secrets exposed to untrusted steps.
 
-## What the `blood` CLI implements directly
-- **Stage contract (`rules -> split -> build -> review -> ship`):** Shown in `blood center` and mapped to CrystalFab (default engine) without adding a second scheduler.
-- **Pre-run rules & security check (`blood check`):** Verifies the pinned CrystalFab commit, all 20 pinned sources, and scans for accidental secret leaks before a run.
-- **Closed-loop search & verification (`blood anneal`):** Runs candidate pieces against isolated compute checks (local or live `noEnv=true` Boat VM) and holds every passing result at the human promotion gate.
+## What the `boatfactory` CLI implements directly
+- **Stage contract (`rules -> split -> build -> review -> ship`):** Shown in `boatfactory` and mapped to CrystalFab (default engine) without adding a second scheduler.
+- **Pre-run rules & security check (`boatfactory check`):** Verifies the pinned CrystalFab commit, all 20 pinned sources, and scans for accidental secret leaks before a run.
+- **Closed-loop search & verification (`boatfactory anneal`):** Runs candidate pieces against isolated compute checks (local or live `noEnv=true` Boat VM) and holds every passing result at the human promotion gate.
 - **Least-privilege separation:** Compute-only Boats run with `noEnv=true` (zero model credentials); inference stays on separate `compute+inference` Boats.
 "#
 
-/// Built-in copy of THEORY.md
 pub const THEORY: str = r#"Boat factory is your low-maintenance, affordable BFF
 
 # Theory
@@ -386,7 +382,7 @@ This unit is self-contained. It does not need the rest of the factory to run.
 
 ## Search: genomics, Liquid, protein folding, annealing
 
-When a task has more than one way to solve it, the factory searches in small rounds (`blood anneal`):
+When a task has more than one way to solve it, the factory searches in small rounds (`boatfactory anneal`):
 
 - **Genomics:** Split work into many small candidate pieces, read and compare their outputs, and keep only exact matches.
 - **Liquid:** Adapt the model and check flow to the task — start with a fast, small pass and escalate only when a candidate needs deeper work.
@@ -415,7 +411,6 @@ If one grid is 6 Boats, then 10,000 grids is 60,000 Boats. That is a plan, not a
 A person still decides whether a result moves forward, at any size.
 "#
 
-/// Built-in copy of proof/FINAL.md
 pub const PROOF_FINAL: str = r#"# Final proof: the closed loop
 
 `python -m factory final` asks a Boat with inference to write a small Python
@@ -539,7 +534,6 @@ Only sandboxes created by this run were stopped.
 - None.
 "#
 
-/// Built-in copy of proof/GRID.md
 pub const PROOF_GRID: str = r#"# Grid proof: Boat ensembles
 
 `python -m factory grid` runs a grid of Boat ensembles.
@@ -669,7 +663,6 @@ Only sandboxes created by this run were stopped.
 - None.
 "#
 
-/// Built-in copy of proof/ANNEAL.md
 pub const PROOF_ANNEAL: str = r#"# Blood Search Demo Proof (Genomics, Liquid, Protein Folding, Annealing)
 
 - **Mode:** `live-boat-compute`
@@ -699,7 +692,6 @@ pub const PROOF_ANNEAL: str = r#"# Blood Search Demo Proof (Genomics, Liquid, Pr
 - **Rejected (`off_by_one`):** allowed=`false`, reasons=`failed compute check, missing human OK, failed test result`
 "#
 
-/// Built-in copy of proof/STRESS.md
 pub const PROOF_STRESS: str = r#"# Stress proof
 
 This file records the stress run: repeated modes, several compute Boats, and
@@ -901,7 +893,6 @@ boom
 - None.
 "#
 
-/// Built-in copy of proof/PROOF.md
 pub const PROOF_DEMO: str = r#"# Proof
 
 This file records commands that actually ran and the outputs they produced.
@@ -980,4 +971,3 @@ scripted replay 175e7784: passed
 - `proof/PROOF.json`
 - `proof/boat-only-report.json`
 "#
-

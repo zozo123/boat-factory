@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.jpg" alt="Warm sailboat logo for the Boat factory" width="200">
+  <img src="assets/logo.jpg" alt="Warm sailboat logo for the Boat factory" width="180">
 </p>
 
 <h1 align="center">Boat factory</h1>
@@ -11,6 +11,7 @@
   <a href="https://github.com/zozo123/boat-factory/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/zozo123/boat-factory?color=d6a45c"></a>
   <img alt="Written in the Blood language" src="https://img.shields.io/badge/written%20in-Blood-b3261e">
   <img alt="Engine: CrystalFab, pinned" src="https://img.shields.io/badge/engine-CrystalFab%20ce48e61-c98a4b">
+  <img alt="No Python needed" src="https://img.shields.io/badge/Python%20needed-none-2e7d32">
 </p>
 
 <p align="center">
@@ -36,7 +37,7 @@ The whole factory is one command, `boatfactory`. It is written in the [Blood lan
   <img src="assets/boatfactory-center.png" alt="The boatfactory command center: ASCII boat art, the tagline, the two Boat kinds, the pinned CrystalFab engine, the five stages, and the list of commands" width="760">
 </p>
 
-Run `boatfactory` with no arguments to open this screen.
+<p align="center"><i>Run <code>boatfactory</code> with no arguments to open this screen.</i></p>
 
 ## Run it
 
@@ -65,7 +66,7 @@ Step 2 needs `git`. Building `swf` needs `cargo` (Rust 1.88 or newer). Without `
 
 ## Install
 
-**Download a release.** Pick your system: `linux-amd64`, `linux-arm64`, `darwin-amd64`, or `darwin-arm64`.
+**Download a release.** Pick your system: `linux-amd64`, `linux-arm64`, or `darwin-arm64` (Apple Silicon Mac). There is no Intel Mac build.
 
 ```bash
 curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-amd64

@@ -23,8 +23,8 @@ Only ideas that make the Boat factory simpler, safer, and easier to run are kept
 ## 5. Ship (least-privilege gate, human merges)
 - **openai/codex-action** (`72a8252ca7bc`): Gate pull-request review in CI with least-privilege credentials and no raw secrets exposed to untrusted steps.
 
-## What the `blood` CLI implements directly
-- **Stage contract (`rules -> split -> build -> review -> ship`):** Shown in `blood center` and mapped to CrystalFab (default engine) without adding a second scheduler.
-- **Pre-run rules & security check (`blood check`):** Verifies the pinned CrystalFab commit, all 20 pinned sources, and scans for accidental secret leaks before a run.
-- **Closed-loop search & verification (`blood anneal`):** Runs candidate pieces against isolated compute checks (local or live `noEnv=true` Boat VM) and holds every passing result at the human promotion gate.
+## What the `boatfactory` CLI implements directly
+- **Stage contract (`rules -> split -> build -> review -> ship`):** Shown in `boatfactory` and mapped to CrystalFab (default engine) without adding a second scheduler.
+- **Pre-run rules & security check (`boatfactory check`):** Verifies the pinned CrystalFab commit, all 20 pinned sources, and scans for accidental secret leaks before a run.
+- **Closed-loop search & verification (`boatfactory anneal`):** Runs candidate pieces against isolated compute checks (local or live `noEnv=true` Boat VM) and holds every passing result at the human promotion gate.
 - **Least-privilege separation:** Compute-only Boats run with `noEnv=true` (zero model credentials); inference stays on separate `compute+inference` Boats.

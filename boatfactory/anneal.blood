@@ -27,7 +27,6 @@ pub fn candidate_specs() -> Vec<Cand> {
     ]
 }
 
-/// Run one candidate. boat_id "" means run it on this machine with sh; otherwise on that compute-only Boat.
 pub fn run_candidate(boat_id: str, c: Cand, name: str, round: u64) -> Cand needs { std.sys.Process, std.sys.Env } {
     let r = c.clone()
     r.name = name.clone()
@@ -84,7 +83,6 @@ pub fn anneal_on(boat_id: str, mode: str) -> Anneal needs { std.sys.Process, std
     a
 }
 
-/// Search demo. live=false runs the checks on this machine; live=true uses one compute-only Boat.
 pub fn run_anneal(live: bool) -> Anneal needs { std.sys.Host } {
     if !live { return anneal_on("", "local-compute") }
     let empty = anneal_on("", "live-boat-compute")

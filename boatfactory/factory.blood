@@ -1,13 +1,5 @@
 namespace boatfactory
 
-// boatfactory factory: one command that runs the factory end to end.
-//   1. pre-run check
-//   2. pinned CrystalFab engine (install, build swf, swf phase)
-//   3. search and check (local, or on one compute-only Boat with --live)
-//   4. closed loop on live Boats with --live-loop: a writer Boat writes, a compute Boat checks
-//   5. promotion gate (a person decides)
-//   6. proof
-
 pub struct LoopCase { label: str, kind: str, expected: str, writer_boat: str, writer_model: str, program: str, check: Check, gate: Gate, decision: str, ok: bool, error: str }
 
 pub fn flag_value(args: Vec<str>, name: str) -> str {

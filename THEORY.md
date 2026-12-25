@@ -22,7 +22,7 @@ This unit is self-contained. It does not need the rest of the factory to run.
 
 ## Search: genomics, Liquid, protein folding, annealing
 
-When a task has more than one way to solve it, the factory searches in small rounds (`blood anneal`):
+When a task has more than one way to solve it, the factory searches in small rounds (`boatfactory anneal`):
 
 - **Genomics:** Split work into many small candidate pieces, read and compare their outputs, and keep only exact matches.
 - **Liquid:** Adapt the model and check flow to the task — start with a fast, small pass and escalate only when a candidate needs deeper work.

@@ -40,7 +40,6 @@ pub fn source_rows() -> Vec<SourceRow> {
     rows
 }
 
-/// Find the repo root: BOAT_FACTORY_HOME, then the current folder and its parents.
 pub fn find_root() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let home = env_var("BOAT_FACTORY_HOME").trim().clone()
     if home != "" && exists(std.path.join(home, "sources.lock.json")) { return home }
@@ -62,8 +61,6 @@ pub fn read_or(path: str, fallback: str) -> str needs { std.sys.Fs } {
     try { std.sys.Fs.read_text(path)? } catch { std.sys.IoError { .. } => fallback.clone(), std.Malformed { .. } => fallback.clone() }
 }
 
-/// Pre-run check: the CrystalFab pin, the 20 pinned sources (10 from OpenAI), the stage
-/// contract, a scan for leaked keys, and the ship rule.
 pub fn run_checks(root: str) -> CheckReport needs { std.sys.Fs, std.sys.Env } {
     let checks: Vec<CheckItem> = []
 

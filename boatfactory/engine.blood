@@ -1,10 +1,5 @@
 namespace boatfactory
 
-// The pinned CrystalFab engine. boatfactory clones the pinned commit on demand and builds
-// CrystalFab's native operator binary 'swf' from it. 'swf phase' is CrystalFab's own offline,
-// read-only phase classifier. It is search-only and holds no scheduling authority, so
-// CrystalFab stays the one engine and boatfactory adds no second scheduler.
-
 pub struct EngineResult {
     installed: bool,
     checkout: str,
@@ -30,7 +25,6 @@ pub fn git_head(dir: str) -> str needs { std.sys.Process } {
     run("git", ["rev-parse", "HEAD"], dir).stdout.trim().clone()
 }
 
-/// Clone or update the pinned CrystalFab commit. Returns the checkout folder, or "" on failure.
 pub fn install_engine(root: str) -> str needs { std.sys.Process, std.sys.Fs } {
     let pin = engine_commit()
     let dir = engine_dir(root)
@@ -82,7 +76,6 @@ pub fn cmd_crystalfab(args: Vec<str>) -> u8 needs { std.sys.Host } {
     0
 }
 
-/// Build CrystalFab's native swf binary from the pinned checkout, if cargo is available.
 pub fn build_swf(dir: str) -> str needs { std.sys.Process, std.sys.Fs } {
     let bin = std.path.join(dir, "target/release/swf")
     let stamp = std.path.join(dir, "target/release/.boatfactory-pin")
@@ -94,8 +87,6 @@ pub fn build_swf(dir: str) -> str needs { std.sys.Process, std.sys.Fs } {
     bin
 }
 
-/// Observation for swf phase, built from the search result.
-/// Round 1 tries several candidates; after the check, the survivors agree or not.
 pub fn phase_observation(candidates: u64, kept: u64, winner: bool) -> str {
     let dropped: u64 = if candidates > kept { candidates - kept } else { 0 }
     let entropy: f64 = if candidates == 0 { 0.9 } else { dropped.to_f64() / candidates.to_f64() }

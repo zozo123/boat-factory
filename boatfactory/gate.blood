@@ -7,8 +7,6 @@ pub fn reasons_text(g: Gate) -> str {
     std.text.join(g.reasons, ", ")
 }
 
-/// Same rules as the original promotion gate: pass, fail, empty, or forged.
-/// test_kind: "missing", "text", "object", or "other".
 pub fn classify(test_kind: str, text: str, has_passed: bool, passed: bool, has_exit: bool, exit_zero: bool, has_output: bool, output: str) -> str {
     if test_kind == "missing" { return "empty" }
     if test_kind == "text" {
@@ -23,8 +21,6 @@ pub fn classify(test_kind: str, text: str, has_passed: bool, passed: bool, has_e
     "pass"
 }
 
-/// The promotion gate. A result moves forward only with a passed compute check, a proof,
-/// a real passing test result, and a human OK.
 pub fn decide(compute_ok: bool, proof_present: bool, human_ok: bool, test_status: str) -> Gate {
     let reasons: Vec<str> = []
     if !compute_ok { reasons.push("failed compute check") }
@@ -36,7 +32,6 @@ pub fn decide(compute_ok: bool, proof_present: bool, human_ok: bool, test_status
     Gate { allowed: reasons.len() == 0, reasons: reasons, test_result: test_status.clone() }
 }
 
-/// Gate for a compute check result: tests_passed, exit_code and output come from the check.
 pub fn decide_check(compute_ok: bool, proof_present: bool, human_ok: bool, exit_code: i64, output: str) -> Gate {
     let status = classify("object", "", true, compute_ok, true, exit_code == 0, true, output)
     decide(compute_ok, proof_present, human_ok, status)
