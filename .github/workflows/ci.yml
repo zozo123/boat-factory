@@ -9,6 +9,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Go tests and standalone binary build
+        run: |
+          go test -v ./...
+          go build -o bin/boat-factory ./cmd/boat-factory
+          ./bin/boat-factory help > /dev/null
+          ./bin/boat-factory theory > /dev/null
+          ./bin/boat-factory sources > /dev/null
+          ./bin/boat-factory crystalfab > /dev/null
+          ./bin/boat-factory plan --grids 10000 > /dev/null
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

@@ -51,6 +51,40 @@ The local demo is a scripted CrystalFab replay. It uses fixtures, not a live mod
 
 The short theory is in [THEORY.md](THEORY.md): what we offer, the simplest unit, and how it scales to many grids.
 
+## Standalone CLI
+
+`boat-factory` is a single standalone Go binary that packs the factory context, theory, pinned sources, CrystalFab pin, promotion gate, grid planner, and live Boat runner behind one command line.
+
+Build it from the repository root (requires Go 1.22+):
+
+```bash
+CGO_ENABLED=0 go build -o bin/boat-factory ./cmd/boat-factory
+./bin/boat-factory
+```
+
+Running `boat-factory` with no arguments (or `boat-factory help`) prints the ASCII Boat logo, tagline, node kinds, default models, and command list.
+
+### Commands
+
+Built into the binary (no Python needed):
+
+| Command | What it does |
+| --- | --- |
+| `boat-factory help` | Print the logo, tagline, plain-words overview, two node kinds, and commands. |
+| `boat-factory theory` | Print the embedded `THEORY.md` (simplest unit, ensembles, grids, 10k scale plan). |
+| `boat-factory sources` | List the 20 pinned repos from the embedded `sources.lock.json` (`--stage`, `--json`). |
+| `boat-factory crystalfab` | Show the pinned CrystalFab repo (`zozo123/crystalfab` @ `ce48e61502e5`, Apache-2.0). Run `boat-factory crystalfab install` to clone that exact commit into `.cache/crystalfab`. |
+| `boat-factory models` | Show the default inference models: latest Codex (`codex` / `gpt-6.3-astra`) and Opus 5.6 (`claude-code` / `opus-5-6`). Pass `--live` to check Boat's live catalog. |
+| `boat-factory plan` | Plan an ensemble grid layout without starting live Boats (for example `boat-factory plan --grids 10000`). |
+| `boat-factory promote` | Run the promotion gate (`--compute-ok`, `--proof-present`, `--human-ok`, `--test-result`, `--test-result-file`). Exits 0 if allowed, 1 if rejected. |
+| `boat-factory run` | Run one live Boat node (`--mode compute` for `noEnv=true` compute-only, or `--mode inference --model codex|opus` for compute+inference; needs `BOAT_API_KEY`). Always stops the Boat it creates. |
+
+Wrapped Python factory commands (requires `python3` and this repository's `factory/` package):
+
+`boat-factory demo`, `boat-factory final`, `boat-factory grid`, `boat-factory stress`, `boat-factory proof`.
+
+CrystalFab is packed as a pinned reference (`engine.lock.json` embedded in the binary) plus `boat-factory crystalfab install` rather than vendoring the full 23 MB upstream tree.
+
 ## Demo
 
 The main demo is one command, the closed loop:
