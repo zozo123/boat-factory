@@ -23,6 +23,7 @@ from factory.paths import ENGINE_DIR, PROOF, ROOT
 from factory.proof import git_state, now, write_proof
 from factory.promotion import decide_promotion
 from factory.stress import run_stress
+from factory.final import run_final
 from factory.sources import load_lock
 
 
@@ -288,6 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub.add_parser("proof", help="print the last proof")
     sub.add_parser("stress", help="repeat modes, run several compute Boats, and check rejection cases")
+    sub.add_parser("final", help="closed loop: an inference Boat writes a program, a compute Boat checks it, the gate decides")
     promote = sub.add_parser("promote", help="apply the promotion gate; exit 1 when the change is rejected")
     promote.add_argument("--compute-ok", action="store_true", help="the compute check passed")
     promote.add_argument("--proof-present", action="store_true", help="a proof is present")
@@ -305,6 +307,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_proof(args)
     if args.cmd == "stress":
         return run_stress()
+    if args.cmd == "final":
+        return run_final()
     if args.cmd == "promote":
         return cmd_promote(args)
     return 2
