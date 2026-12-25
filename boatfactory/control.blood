@@ -352,10 +352,12 @@ pub fn cmd_diff(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
     out("  git apply:    ${if apply_clean { "clean (--check passed)" } else { "would not apply cleanly" }}\n")
     if review_v != "" { out("  review:       ${review_v}\n") }
     out("\n--- BEGIN PATCH ---\n${patch_body}--- END PATCH ---\n")
-    if hash_ok && paths_ok {
+    if all_ok {
         out("\nTo apply locally (never pushes): boatfactory apply ${run_id} --human-ok\n")
+    } else if hash_ok && paths_ok && !base_ok {
+        out("\nHEAD differs from receipt base (${short(base_sha, 12)}); checkout that base commit before applying.\n")
     }
-    if hash_ok && paths_ok { 0 } else { 1 }
+    if all_ok { 0 } else { 1 }
 }
 
 pub fn resolve_attach_sandbox(target: str, explicit_sb: str) -> (str, str, str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -392,6 +394,29 @@ pub fn resolve_attach_sandbox(target: str, explicit_sb: str) -> (str, str, str) 
         return ("", m.run_id, "refusing to attach: sandbox ${candidate} is not labeled managed-by=boatfactory")
     }
     (candidate, m.run_id, "")
+}
+
+pub fn read_stdin_line() -> (str, bool) needs { std.sys.Stdio } {
+    let acc = std.bytes.Bytes.new()
+    let got_any = false
+    for _ in 0..65536 {
+        let ch = std.bytes.Bytes.new()
+        let n: u64 = 0
+        try {
+            n = std.sys.Stdio.read_in_max(mut ch, 1)?
+        } catch {
+            std.sys.IoError { .. } => { return ("", false) }
+        }
+        if n == 0 {
+            if !got_any { return ("", false) }
+            break
+        }
+        got_any = true
+        let b = ch.view_of()[0]
+        if b == 10 { break }
+        if b != 13 { acc.push_byte(b) }
+    }
+    (acc.to_str() ?? "", true)
 }
 
 pub fn cmd_attach(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
@@ -441,25 +466,43 @@ pub fn cmd_attach(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
 
     // Follow mode: stream local run log + live sandbox state until terminal
     if follow {
-        out("Attached (follow) to run ${run_id} / Boat ${sb_id}\n")
+        if as_json {
+            out("{\"event\": \"attached\", \"run_id\": ${json_quote(run_id)}, \"sandbox_id\": ${json_quote(sb_id)}}\n")
+        } else {
+            out("Attached (follow) to run ${run_id} / Boat ${sb_id}\n")
+        }
         let printed: u64 = 0
         for _ in 0..300 {
             let log_p = ledger_log_path(run_id)
             if exists(log_p) {
                 let txt = read_or(log_p, "")
                 if txt.len() > printed {
-                    out(txt[printed..txt.len()].clone())
+                    let chunk = txt[printed..txt.len()].clone()
+                    if as_json {
+                        out("{\"event\": \"log\", \"run_id\": ${json_quote(run_id)}, \"sandbox_id\": ${json_quote(sb_id)}, \"data\": ${json_quote(chunk)}}\n")
+                    } else {
+                        out(chunk)
+                    }
                     printed = txt.len()
                 }
             }
             let (rm, rok) = load_run_meta(run_id)
             if rok && (rm.status == "held" || rm.status == "verified" || rm.status == "failed" || rm.status == "stopped" || rm.status == "applied") {
-                out("\n[attach] Run ${run_id} reached terminal status '${rm.status}'.\n")
+                if as_json {
+                    out("{\"event\": \"terminal\", \"run_id\": ${json_quote(run_id)}, \"sandbox_id\": ${json_quote(sb_id)}, \"status\": ${json_quote(rm.status)}}\n")
+                } else {
+                    out("\n[attach] Run ${run_id} reached terminal status '${rm.status}'.\n")
+                }
                 break
             }
             let info = boat_get_info(sb_id)
             if !info.ok || info.state == "stopped" || info.state == "deleted" || info.state == "archived" {
-                out("\n[attach] Boat ${sb_id} is now ${if info.ok { info.state } else { "gone" }}.\n")
+                let st_label = if info.ok { info.state } else { "gone".clone() }
+                if as_json {
+                    out("{\"event\": \"boat_ended\", \"run_id\": ${json_quote(run_id)}, \"sandbox_id\": ${json_quote(sb_id)}, \"state\": ${json_quote(st_label)}}\n")
+                } else {
+                    out("\n[attach] Boat ${sb_id} is now ${st_label}.\n")
+                }
                 break
             }
             sleep_s(2)
@@ -467,15 +510,20 @@ pub fn cmd_attach(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
         return 0
     }
 
-    // Interactive REPL via POSIX read (zero extra dependencies, works with piped stdin too)
+    if as_json {
+        out("{\"ok\": false, \"run_id\": ${json_quote(run_id)}, \"sandbox_id\": ${json_quote(sb_id)}, \"error\": \"attach interactive REPL does not support --json; use --cmd or --follow\"}\n")
+        return 2
+    }
+
+    // Native cross-platform interactive REPL via std.sys.Stdio (works on Linux, macOS, and Windows without POSIX sh)
     let info0 = boat_get_info(sb_id)
     out("Attached to Boat ${sb_id} (run=${run_id}, state=${info0.state}, role=${info0.role}, size=${info0.size})\n")
     out("Type a shell command to run inside the Boat, or :status :diff :events :logs :help :quit\n")
     for _ in 0..1000 {
         out("boat[${short(sb_id, 8)}]> ")
-        let rd = sh("IFS= read -r line && printf '%s' \"$$line\"")
-        if !rd.ok { break }
-        let line = rd.stdout.trim().clone()
+        let (raw_line, got_line) = read_stdin_line()
+        if !got_line { break }
+        let line = raw_line.trim().clone()
         if line == "" { continue }
         if line == ":quit" || line == ":exit" || line == "exit" { break }
         if line == ":help" {

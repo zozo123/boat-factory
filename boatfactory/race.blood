@@ -114,7 +114,13 @@ pub fn run_harness_race(
     let harnesses_csv = std.text.join(harnesses, ",")
     let (existing_meta, has_existing) = load_run_meta(run_id)
     let meta = empty_run_meta(run_id)
-    if has_existing && existing_meta.pid > 0 { meta.pid = existing_meta.pid }
+    let self_pid = std.sys.Process.pid().to_i64()
+    if self_pid > 0 {
+        meta.pid = self_pid
+    } else if has_existing && existing_meta.pid > 0 {
+        meta.pid = existing_meta.pid
+    }
+    meta.idempotency_key = if idem_key != "" { idem_key.clone() } else if has_existing { existing_meta.idempotency_key.clone() } else { "".clone() }
     meta.status = "running"
     meta.workspace = ws.path.clone()
     meta.base_sha = ws.base_sha.clone()
@@ -151,6 +157,7 @@ pub fn run_harness_race(
 
     let exe = resolve_self_bin()
     let pids: Vec<i64> = []
+    let child_ids: Vec<str> = []
     let attempt_dirs: Vec<str> = []
     let h_idx: u64 = 0
     while h_idx < harnesses.len() {
@@ -158,7 +165,8 @@ pub fn run_harness_race(
         let adir = std.path.join(std.path.join(ledger_run_dir(run_id), "attempts"), sanitize_id(h))
         ensure_dir(adir)
         attempt_dirs.push(adir.clone())
-        let child_id = "${run_id}-${sanitize_id(h)}"
+        let child_id = sanitize_id("${short(sanitize_id(run_id), 50)}-${sanitize_id(h)}")
+        child_ids.push(child_id.clone())
         let child_log = std.path.join(adir, "child.log")
         let cmd = "nohup ${shell_quote(exe)} loop --run-id ${shell_quote(child_id)} --workspace ${shell_quote(ws.path)} --prompt ${shell_quote(prompt_file)} --verify-cmd ${shell_quote(verify_cmd)} --harness ${shell_quote(h)} --size ${shell_quote(size)} --ttl ${ttl} --max-iters ${max_iters} --out ${shell_quote(adir)} --json"
         if from_snap != "" { cmd.push(" --from ${shell_quote(from_snap)}") }
@@ -187,8 +195,13 @@ pub fn run_harness_race(
         elapsed += 2
     }
 
-    for p in pids {
-        if p > 0 && is_pid_alive(p) { let _ = kill_pid(p) }
+    let ki: u64 = 0
+    while ki < pids.len() {
+        let p = pids[ki]
+        if p > 0 && is_pid_alive(p) {
+            let _ = stop_and_clean_run(child_ids[ki], p, "race deadline exceeded")
+        }
+        ki += 1
     }
     let summaries: Vec<RaceSummary> = []
     let all_created: Vec<str> = []
@@ -227,7 +240,7 @@ pub fn run_harness_race(
         }
     }
 
-    let all_cleaned = all_created.len() > 0 && all_created.len() == all_stopped.len()
+    let all_cleaned = all_created.len() > 0 && all_boats_cleaned(all_created, all_stopped)
     let compute_ok = has_winner && win_sha != "" && all_cleaned
     let decision = if compute_ok { "held" } else { "rejected" }
     let finished = now_utc()
@@ -377,6 +390,43 @@ pub fn parse_fanout_spec(text: str) -> (Vec<FanoutTrack>, str) {
     (tracks, "")
 }
 
+pub fn make_track_run_id(wave_id: str, track_idx: u64, track_name: str) -> str {
+    let w = short(sanitize_id(wave_id), 24)
+    let slug = short(sanitize_id(track_name), 16)
+    sanitize_id("${w}-t${track_idx + 1}-${slug}")
+}
+
+pub fn compute_fanout_slots(track_harness_counts: Vec<i64>, max_par: i64) -> i64 {
+    let vals: Vec<i64> = []
+    for c in track_harness_counts {
+        let eff = if c < 1 { 1 } else { c }
+        vals.push(eff * 2)
+    }
+    let i: u64 = 0
+    while i < vals.len() {
+        let best = i
+        let j = i + 1
+        while j < vals.len() {
+            if vals[j] > vals[best] { best = j }
+            j += 1
+        }
+        if best != i {
+            let tmp = vals[i]
+            vals[i] = vals[best]
+            vals[best] = tmp
+        }
+        i += 1
+    }
+    let lim = if max_par < vals.len().to_i64() { max_par.to_u64() } else { vals.len() }
+    let sum: i64 = 0
+    let k: u64 = 0
+    while k < lim {
+        sum += vals[k]
+        k += 1
+    }
+    sum
+}
+
 pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let as_json = args.contains("--json")
     if args.contains("--help") || args.contains("-h") {
@@ -397,6 +447,8 @@ pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let max_par_raw = flag_value(args, "--max-parallel").trim().clone()
     let stagger_raw = flag_value(args, "--stagger").trim().clone()
     let detach = args.contains("--detach") || args.contains("-d")
+    let is_coord = args.contains("--coordinator")
+    let wave_id_arg = flag_value(args, "--wave-id").trim().clone()
 
     if (spec_file == "" && ws_csv == "") || (spec_file != "" && ws_csv != "") {
         let msg = "pass either --spec <file.json> or --workspaces <dir1,dir2,...>"
@@ -449,7 +501,8 @@ pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
     if max_par < 1 { max_par = 1 }
     let stagger_override: i64 = if stagger_raw == "" { -1 } else { parse_i64_or(stagger_raw, -1) }
 
-    // Validate all tracks before launching any Boats
+    // Validate all tracks and resolve effective harness counts before launching any Boats
+    let h_counts: Vec<i64> = []
     for t in tracks {
         let wi = inspect_workspace(t.workspace)
         if !wi.ok {
@@ -462,9 +515,21 @@ pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
             if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("fanout: ${msg}\n") }
             return 2
         }
+        let h_eff = if t.harnesses.trim() != "" { t.harnesses.trim().clone() } else { harnesses_csv.trim().clone() }
+        if h_eff == "" {
+            h_counts.push(1)
+        } else {
+            let (hl, herr) = parse_harnesses(h_eff)
+            if herr != "" {
+                let msg = "track '${t.name}': ${herr}"
+                if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("fanout: ${msg}\n") }
+                return 2
+            }
+            h_counts.push(hl.len().to_i64())
+        }
     }
 
-    let need_slots = if max_par < tracks.len().to_i64() { max_par * 2 } else { tracks.len().to_i64() * 2 }
+    let need_slots = compute_fanout_slots(h_counts, max_par)
     let (lim_ok, _, auto_stagger, lim_err) = boat_preflight_and_pace(need_slots)
     if !lim_ok {
         let msg = "limits preflight failed: ${lim_err}"
@@ -473,7 +538,7 @@ pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
     }
     let stagger_s = if stagger_override >= 0 { stagger_override } else { auto_stagger }
 
-    let wave_id = new_run_id("wave")
+    let wave_id = if wave_id_arg != "" { sanitize_id(wave_id_arg) } else { new_run_id("wave") }
     let wdir = ledger_wave_dir(wave_id)
     ensure_dir(wdir)
     let wm = empty_wave_meta(wave_id)
@@ -482,16 +547,58 @@ pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
     wm.stagger_s = stagger_s
     wm.total_tracks = tracks.len().to_i64()
     wm.receipt_path = std.path.join(wdir, "wave-receipt.json")
+    let planned_ids: Vec<str> = []
+    let pi: u64 = 0
+    while pi < tracks.len() {
+        planned_ids.push(make_track_run_id(wave_id, pi, tracks[pi].name))
+        pi += 1
+    }
+    wm.run_ids = planned_ids.clone()
     let _ = save_wave_meta(wm)
 
     let exe = resolve_self_bin()
+
+    // Detached mode spawns a background coordinator that enforces --max-parallel and writes the final wave receipt
+    if detach && !is_coord {
+        let coord_log = std.path.join(wdir, "coordinator.log")
+        let ccmd = "nohup ${shell_quote(exe)} fanout --coordinator --wave-id ${shell_quote(wave_id)} --size ${shell_quote(size)} --ttl ${ttl} --max-iters ${max_iters} --max-parallel ${max_par} --stagger ${stagger_s}"
+        if spec_file != "" {
+            ccmd.push(" --spec ${shell_quote(spec_file)}")
+        } else {
+            ccmd.push(" --workspaces ${shell_quote(ws_csv)} --prompt ${shell_quote(prompt_file)} --verify-cmd ${shell_quote(verify_cmd)}")
+        }
+        if harnesses_csv != "" { ccmd.push(" --harnesses ${shell_quote(harnesses_csv)}") }
+        if from_snap != "" { ccmd.push(" --from ${shell_quote(from_snap)}") }
+        if review_h != "" { ccmd.push(" --review ${shell_quote(review_h)}") }
+        ccmd.push(" >> ${shell_quote(coord_log)} 2>&1 </dev/null & echo $$!")
+        let csp = sh(ccmd)
+        if !csp.ok {
+            let msg = "failed to spawn background wave coordinator: ${csp.stderr.trim()}"
+            wm.status = "failed"
+            wm.finished_at = now_utc()
+            let _ = save_wave_meta(wm)
+            if as_json { out("{\"ok\": false, \"wave_id\": ${json_quote(wave_id)}, \"error\": ${json_quote(msg)}}\n") } else { err("fanout: ${msg}\n") }
+            return 1
+        }
+        let cpid = parse_i64_or(csp.stdout.trim(), 0)
+        if as_json {
+            out("{\"ok\": true, \"wave_id\": ${json_quote(wave_id)}, \"status\": \"running\", \"detached\": true, \"coordinator_pid\": ${cpid}, \"max_parallel\": ${max_par}, \"stagger_s\": ${stagger_s}, \"receipt_path\": ${json_quote(wm.receipt_path)}, \"run_ids\": [${str_list_json(planned_ids)}]}\n")
+        } else {
+            out("Launched wave ${wave_id} in background (coordinator pid=${cpid}, ${planned_ids.len()} tracks, max_parallel=${max_par}, stagger=${stagger_s}s).\n")
+            out("  Check status: boatfactory status\n")
+            out("  List runs:    boatfactory ps\n")
+            out("  Wave receipt: ${wm.receipt_path}\n")
+        }
+        return 0
+    }
+
     let active_pids: Vec<i64> = []
     let all_pids: Vec<i64> = []
     let run_ids: Vec<str> = []
     let idx: u64 = 0
     while idx < tracks.len() {
-        // Enforce --max-parallel semaphore
-        while !detach && active_pids.len().to_i64() >= max_par {
+        // Enforce --max-parallel semaphore (applies to both foreground and background coordinator)
+        while active_pids.len().to_i64() >= max_par {
             let next_active: Vec<i64> = []
             for p in active_pids {
                 if p > 0 && is_pid_alive(p) { next_active.push(p) }
@@ -500,9 +607,8 @@ pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
             if active_pids.len().to_i64() >= max_par { sleep_s(2) }
         }
         let t = tracks[idx].clone()
-        let rid = "${wave_id}-${t.name}"
+        let rid = planned_ids[idx].clone()
         run_ids.push(rid.clone())
-        wm.run_ids.push(rid.clone())
         let log_p = ledger_log_path(rid)
         ensure_dir(ledger_run_dir(rid))
         let h_use = if t.harnesses != "" { t.harnesses.clone() } else { harnesses_csv.clone() }
@@ -513,22 +619,26 @@ pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
         cmd.push(" >> ${shell_quote(log_p)} 2>&1 </dev/null & echo $$!")
         let sp = sh(cmd)
         let pid = if sp.ok { parse_i64_or(sp.stdout.trim(), 0) } else { 0 }
+        // Pre-seed run metadata with spawned PID if child has not written meta yet
+        let (_, has_rm) = load_run_meta(rid)
+        if !has_rm && pid > 0 {
+            let tm = empty_run_meta(rid)
+            tm.pid = pid
+            tm.status = "starting"
+            tm.workspace = t.workspace.clone()
+            tm.prompt_file = t.prompt_file.clone()
+            tm.verify_cmd = t.verify_cmd.clone()
+            tm.harnesses = if h_use != "" { h_use.clone() } else { "codex".clone() }
+            tm.idempotency_key = "wave-${rid}"
+            tm.started_at = now_utc()
+            tm.updated_at = tm.started_at.clone()
+            let _ = save_run_meta(tm)
+        }
         active_pids.push(pid)
         all_pids.push(pid)
         let _ = save_wave_meta(wm)
         idx += 1
         if idx < tracks.len() && stagger_s > 0 { sleep_s(stagger_s) }
-    }
-
-    if detach {
-        if as_json {
-            out("{\"ok\": true, \"wave_id\": ${json_quote(wave_id)}, \"status\": \"running\", \"detached\": true, \"stagger_s\": ${stagger_s}, \"run_ids\": [${str_list_json(run_ids)}]}\n")
-        } else {
-            out("Launched wave ${wave_id} in background (${run_ids.len()} tracks, stagger=${stagger_s}s).\n")
-            out("  Check status: boatfactory status\n")
-            out("  List runs:    boatfactory ps\n")
-        }
-        return 0
     }
 
     // Wait for all tracks to complete (fan-in)
@@ -544,8 +654,13 @@ pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
         elapsed += 2
     }
 
-    for p in all_pids {
-        if p > 0 && is_pid_alive(p) { let _ = kill_pid(p) }
+    let fi: u64 = 0
+    while fi < all_pids.len() {
+        let p = all_pids[fi]
+        if p > 0 && is_pid_alive(p) {
+            let _ = stop_and_clean_run(run_ids[fi], p, "wave deadline exceeded")
+        }
+        fi += 1
     }
     let verified_n: i64 = 0
     let failed_n: i64 = 0
@@ -594,4 +709,19 @@ test "parse_fanout_spec validates tracks array" {
     let dup = "{\"tracks\": [{\"name\": \"a\", \"workspace\": \".\", \"prompt\": \"p.md\", \"verify_cmd\": \"true\"}, {\"name\": \"a\", \"workspace\": \".\", \"prompt\": \"p.md\", \"verify_cmd\": \"true\"}]}"
     let (_, err3) = parse_fanout_spec(dup)
     assert err3.contains("duplicate")
+}
+
+test "make_track_run_id avoids 64-char truncation collisions and leaves race suffix headroom" {
+    let long_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+    let long_b = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa2"
+    let id1 = make_track_run_id("wave-1700000000-123456", 0, long_a)
+    let id2 = make_track_run_id("wave-1700000000-123456", 1, long_b)
+    assert id1 != id2
+    assert id1.len() <= 48 && id2.len() <= 48
+}
+
+test "compute_fanout_slots accounts for multi-harness tracks" {
+    assert compute_fanout_slots([2, 2], 2) == 8
+    assert compute_fanout_slots([1, 3, 2], 2) == 10
+    assert compute_fanout_slots([1], 4) == 2
 }

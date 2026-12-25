@@ -26,7 +26,7 @@ Terms used below:
    - Honestly reports when a run has already finished and its Boats have been cleaned up.
 
 2. **Idempotent Launches and Safe Retries**
-   - Deterministic `Idempotency-Key` headers on every Boat creation request (`POST /sandboxes`), with automatic retry on transient `429` / `5xx` errors using the same key so retries never leak orphan Boats.
+   - Deterministic `Idempotency-Key` headers on scoped Boat creation requests (`POST /sandboxes` carrying a run ID or explicit key), with automatic retry on transient `429`, `502`, `503`, and `504` responses using the same key so retries never leak orphan Boats (unscoped one-off `run` calls make a single unkeyed attempt).
    - Ledger-level deduplication in `spawn` and `loop`: reusing `--idempotency-key <key>` (or `--idempotency-key auto`, hashed from workspace, base commit, prompt, verify command, and harnesses) returns an active or already-verified run instead of launching duplicate sandboxes.
 
 3. **Limits-Aware Staggered Starts and Pacing**

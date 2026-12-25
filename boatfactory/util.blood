@@ -285,6 +285,11 @@ pub fn kill_pid(pid: i64) -> bool needs { std.sys.Process } {
     run("sh", ["-c", "kill -TERM ${pid} 2>/dev/null || true"], "").ok
 }
 
+pub fn force_kill_pid(pid: i64) -> bool needs { std.sys.Process } {
+    if pid <= 0 { return false }
+    run("sh", ["-c", "kill -KILL ${pid} 2>/dev/null || true"], "").ok
+}
+
 test "sha256_text matches NIST vectors" {
     provide { std.sys.Host } {
         assert sha256_text("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
