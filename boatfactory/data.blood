@@ -977,3 +977,94 @@ scripted replay 175e7784: passed
 - `proof/PROOF.json`
 - `proof/boat-only-report.json`
 "#
+
+pub const AGENTS_RULES: str = r#"# Boat factory rules
+
+Read this file before changing the repository.
+
+## Engine
+
+- CrystalFab is the default factory engine. The pin is in `engine.lock.json`.
+- Do not invent a second lifecycle. CrystalFab owns intent, spec, plan, build, review, and deliver.
+- A human approves real gates and decides whether to merge.
+
+## Setup
+
+- The CLI `boatfactory` is written in the Blood language (https://blood-lang.org/). Sources are in `boatfactory/`.
+- Install Blood and Clang 16+. Then `cd boatfactory && blood build --release -o boatfactory`.
+- The product path has no Python on your machine.
+
+## Tests
+
+- `cd boatfactory && blood test`
+- `./boatfactory/boatfactory factory`
+
+## Pull requests
+
+- Do not change the 20 upstream repositories or CrystalFab.
+- Record licenses and commit pins when a source changes.
+- Do not commit API keys or built binaries (releases hold the binaries).
+"#
+
+pub const SKILL_BOATFACTORY: str = r#"---
+name: boatfactory
+description: Run the Boat factory end to end from any coding harness. One compute+inference Boat writes a small program for your task, a separate compute-only Boat checks it, a receipt is saved, and a person decides whether to allow it.
+---
+
+# Boat factory harness skill
+
+**Boat factory is your low-maintenance, affordable BFF.**
+
+Use `boatfactory` when you want a cloud Linux machine (a **Boat**, from boat.dev) to write a small verifiable program for a clear task, have a separate compute-only Boat check it, and leave a receipt for a person to review.
+
+## Main command
+
+```bash
+boatfactory run --task "the sum of cubes from 1 to 5" --expect "225"
+```
+
+Options:
+
+- `--task "..."` — what the program should compute and print (required).
+- `--expect "..."` — exact printed output the compute Boat checks against (required; missing `--expect` fails closed).
+- `--out path` — where to save the checked program (default: `out/program.py`). Receipts are written beside it as `<out>.receipt.md` and `<out>.receipt.json`.
+- `--model codex|opus` — writer model on the inference Boat (default: Codex `gpt-6.3-astra`; `opus` uses Opus 5.6 `opus-5-6`).
+- `--human-ok` — pass only after a person has reviewed the saved program and receipt and explicitly approved it.
+
+## Built-in demo (no key needed)
+
+```bash
+boatfactory factory
+```
+
+Inspect the loaded rules and contracts at any time:
+
+```bash
+boatfactory context
+boatfactory check
+```
+
+## Enforced rules
+
+1. **Pre-run audit fails closed.** `boatfactory run` checks the pinned CrystalFab commit (`ce48e61502e5e88cb57483df5eacae41c02d31fb`), all 20 pinned source repos, and scans for leaked keys before starting any Boat.
+2. **CrystalFab is the default engine.** Do not add a second lifecycle scheduler. `boatfactory` verifies the CrystalFab pin and runs `swf phase` (search-only reporting) when `swf` is built.
+3. **Context is loaded into the writer.** The writer Boat receives the factory rules (`AGENTS.md`), the short CrystalFab contract, and the five OpenAI stage rules (`rules -> split -> build -> review -> ship`).
+4. **Separate compute check is enforced, not requested.** The writer Boat (`noEnv=false`) never checks its own code, and model-written code never runs on your machine. A separate compute-only Boat (`noEnv=true`, zero model credentials) runs the program and verifies the output. A missing, skipped, or same-Boat check cannot pass the gate.
+5. **Post-write security scan.** Generated code and output are scanned for leaked keys before saving.
+6. **Receipt on every stop.** Even if a run stops early, fails, or is held, `<out>.receipt.md` and `<out>.receipt.json` record the task, loaded context, what was written, what the compute Boat printed, Boat cleanup counts, and what is still held for a person.
+7. **A person decides.** Correct programs without `--human-ok` are saved and **held** (exit code 1). Wrong answers are **rejected** even with `--human-ok`. Never pass `--human-ok` on a person's behalf.
+"#
+
+pub const CRYSTALFAB_CONTRACT: str = r#"CrystalFab contract (pinned ce48e61502e5e88cb57483df5eacae41c02d31fb):
+- Read-only first: understand the task and rules before writing code.
+- Bounded sandbox work: writer runs in a disposable Boat; never touch host files or external services.
+- Fail closed on missing, failed, or skipped evidence. Fix code, not the gate.
+- Receipt is the proof: record the task, program, compute output, and gate state.
+- A person decides whether the result moves forward. Do not add a second scheduler."#
+
+pub const OPENAI_STAGE_RULES: str = r#"OpenAI 5-stage rules (from the 10 pinned openai/* repos):
+1. Rules (openai-cookbook, plugins): follow fixed recipes and packaged skills instead of improvising.
+2. Split (symphony, openai-agents-python, openai-agents-js): one isolated run per task, explicit guardrails, return proof of work.
+3. Build (codex, codex-universal): produce a small, verifiable program from a clear task in a reproducible runtime.
+4. Review (codex-security, openai-cua-sample-app): inspect-act-check real output on a separate compute node and run a security scan before human review.
+5. Ship (codex-action): least-privilege gate (noEnv=true compute Boat, no raw secrets) and a person decides."#

@@ -27,9 +27,9 @@
   <a href="#engine-and-sources">Engine and sources</a>
 </p>
 
-One Boat writes a small program. Separate compute Boats check it. A person decides whether the result moves forward.
+One Boat writes a small program for your task. A separate compute-only Boat checks it. A receipt is saved, and a person decides whether the result moves forward.
 
-A **Boat** is a cloud Linux machine from [boat.dev](https://boat.dev). A **software factory** is a fixed path from a task to a reviewed change: agents may write and test, and a person still decides.
+A **Boat** is a cloud Linux machine from [boat.dev](https://boat.dev). A **software factory** is a fixed path from a task to a reviewed result: agents write and check in isolated machines, and a person still decides.
 
 The whole factory is one command, `boatfactory`. It is written in the [Blood language](https://blood-lang.org/) and builds to one native program. It needs no Python on your machine.
 
@@ -41,20 +41,30 @@ The whole factory is one command, `boatfactory`. It is written in the [Blood lan
 
 ## Run it
 
+Give `boatfactory` your own task and the printed answer to check (needs `BOAT_API_KEY` and `curl`):
+
 ```bash
-boatfactory factory
+boatfactory run --task "the sum of cubes from 1 to 5" --expect "225"
 ```
 
-One command runs the factory end to end:
+One command runs the full holistic path:
 
 | Step | What happens |
 | --- | --- |
-| 1. Pre-run check | Checks the CrystalFab pin, the 20 pinned source repos, and scans for leaked keys. |
-| 2. Pinned CrystalFab engine | Clones CrystalFab at the pinned commit, builds CrystalFab's own native `swf` program from it, and runs `swf phase`. `swf phase` is CrystalFab's offline check that reads how the search is going. It only reports; it does not schedule. |
-| 3. Search and check | Tries 4 candidate answers, keeps only the ones whose output is exactly right, and narrows to the simplest one. |
-| 4. Closed loop (optional) | With `--live-loop`, a writer Boat writes a program and compute-only Boats check it. |
-| 5. Promotion gate | A correct result is held until a person says OK. A wrong result is rejected. |
-| 6. Proof | Prints the record. `--write-proof` writes `proof/FACTORY.md` and `proof/FACTORY.json`. |
+| 1. Context | Loads the factory rules (`AGENTS.md`), the short CrystalFab contract, the five OpenAI stage rules (`rules -> split -> build -> review -> ship`), and the Boat separation rule into the writer prompt. Run `boatfactory context` to inspect it. |
+| 2. Pre-run audit | Checks the pinned CrystalFab commit, all 20 pinned source repos, and scans for leaked keys. Fails closed if any check fails. |
+| 3. Pinned CrystalFab engine | Clones CrystalFab at the pinned commit, builds its native `swf` program when `cargo` is available, and runs `swf phase` (search-only reporting; no second scheduler). |
+| 4. Writer Boat | Starts a compute+inference Boat (`noEnv=false`) with Codex `gpt-6.3-astra` (or `--model opus` for Opus 5.6 `opus-5-6`) to write a small Python 3 program. Stops the Boat right after. |
+| 5. Separate compute check | Enforces a second, separate compute-only Boat (`noEnv=true`, zero model credentials) to run the program and compare its output with `--expect`. The writer never checks its own work, and model-written code never runs on your machine. |
+| 6. Security scan & save | Scans the program and output for leaked keys, then saves the checked program to `out/program.py` (or `--out path`). |
+| 7. Promotion gate & receipt | Writes `<out>.receipt.md` and `<out>.receipt.json` (even if work stops early). A correct result is **held** (exit 1) until a person passes `--human-ok`. A wrong answer is **rejected** even with `--human-ok`. |
+
+```bash
+boatfactory run --task "the sum of cubes from 1 to 5" --expect "225" --out out/cubes.py
+boatfactory run --task "the sum of cubes from 1 to 5" --expect "225" --model opus --human-ok
+```
+
+**Built-in demo (no API key needed).** Run `boatfactory factory` to try the fixed demo tasks locally:
 
 ```bash
 boatfactory factory                                   # local checks, no Boats
@@ -62,7 +72,9 @@ boatfactory factory --live                            # search checks on one com
 boatfactory factory --live --live-loop --write-proof  # adds the live closed loop and writes the proof
 ```
 
-Step 2 needs `git`. Building `swf` needs `cargo` (Rust 1.88 or newer). Without `cargo`, the pinned checkout is still verified and the run says `swf` was not built. Live runs need `BOAT_API_KEY` and `curl`.
+**For coding agents and harnesses.** Read [`skills/boatfactory/SKILL.md`](skills/boatfactory/SKILL.md) (or run `boatfactory context --skill`) for the short harness contract.
+
+Step 3 needs `git`. Building `swf` needs `cargo` (Rust 1.88 or newer). Without `cargo`, the pinned checkout is still verified and the run says `swf` was not built.
 
 ## Install
 
@@ -92,10 +104,12 @@ blood build --release -o boatfactory
 | Command | What it does | Needs a key |
 | --- | --- | :---: |
 | `boatfactory` | Open the command center. | |
-| `boatfactory factory` | Run the factory end to end (see above). | only with `--live` or `--live-loop` |
+| `boatfactory run` | Run your own task end to end (`--task`, `--expect`, `--out`, `--model`, `--human-ok`). | yes |
+| `boatfactory context` | Print the rules, CrystalFab contract, and OpenAI 5-stage context (`--skill` prints the harness skill). | |
+| `boatfactory factory` | Run the built-in demo end to end (see above). | only with `--live` or `--live-loop` |
 | `boatfactory check` | Check the CrystalFab pin, the 20 pinned sources, and scan for leaked keys. | |
 | `boatfactory anneal` | Search demo. `--live` runs the checks on one compute-only Boat. | only with `--live` |
-| `boatfactory final` | Closed loop on live Boats: write, check, gate. `--model opus` uses Opus 5.6. | yes |
+| `boatfactory final` | Closed loop on live Boats for the fixed demo tasks (`--model opus` uses Opus 5.6). | yes |
 | `boatfactory promote` | Run the promotion gate. Exit 0 means allowed, 1 means held or rejected. | |
 | `boatfactory crystalfab` | Show the pinned CrystalFab engine. `crystalfab install` clones that commit. | |
 | `boatfactory sources` | List the 20 pinned repos (`--stage`). | |
@@ -110,10 +124,10 @@ blood build --release -o boatfactory
   <img src="assets/loop.png" alt="Closed loop: an inference Boat writes a program, a compute Boat checks it, and the promotion gate holds it until a person says OK" width="900">
 </p>
 
-1. A **compute+inference Boat** may run a model, so it can write a program. The writer models are Codex `gpt-6.3-astra` and Opus 5.6 `opus-5-6`.
-2. The program is taken out of the reply. It is never run on your machine.
-3. A **compute-only Boat** is created with `noEnv` true, which means it gets no model credentials. It runs the program and compares the output with the known answer.
-4. The **promotion gate** decides whether a result may move forward. It needs a passed compute check, a proof, a real passing test result, and a human OK.
+1. **Holistic context first.** `boatfactory run` loads the factory rules (`AGENTS.md`), the short CrystalFab contract, and the five OpenAI stage rules into the writer prompt.
+2. **A compute+inference Boat writes.** It runs Codex `gpt-6.3-astra` or Opus 5.6 `opus-5-6`. The program is extracted from the reply and never run on your machine.
+3. **A separate compute-only Boat checks (enforced).** Created with `noEnv` true (zero model credentials) and verified to be a different Boat from the writer. A missing, skipped, or same-Boat check cannot pass the gate.
+4. **Receipt and promotion gate.** Every run writes a Markdown and JSON receipt with the task, program, compute output, and what is still held for a person. The gate allows only when the compute check passed, the security scan is clean, the receipt is present, and a person passed `--human-ok`.
 
 ## Recorded run
 
@@ -139,15 +153,15 @@ Earlier recorded runs are in [`proof/`](proof/): [`FINAL.md`](proof/FINAL.md) (c
 
 **CrystalFab** is the default engine. It turns a GitHub issue into a reviewed pull request, and a person decides whether to merge. It is pinned at commit `ce48e61502e5e88cb57483df5eacae41c02d31fb` in [`engine.lock.json`](engine.lock.json). The pin is built into `boatfactory`. The CrystalFab code is not copied into this repo, and `boatfactory` does not add a second scheduler.
 
-The factory follows 20 public repos from [this X post](https://x.com/0xMovez/status/2136121766472827077), pinned by commit and license in [`sources.lock.json`](sources.lock.json). Ten of them are OpenAI repos. Their ideas are kept as short notes and checks inside `boatfactory`, in five stages:
+The factory follows 20 public repos from [this X post](https://x.com/0xMovez/status/2136121766472827077), pinned by commit and license in [`sources.lock.json`](sources.lock.json). Ten of them are OpenAI repos. Their ideas are kept as short rules, checks, and writer context inside `boatfactory`, in five stages:
 
 | Stage | OpenAI repos | Used by |
 | --- | --- | --- |
-| Rules | `openai-cookbook`, `plugins` | `boatfactory check` |
-| Split | `symphony`, `openai-agents-python`, `openai-agents-js` | command center |
-| Build | `codex`, `codex-universal` | `boatfactory final`, `--live-loop` |
-| Review | `codex-security`, `openai-cua-sample-app` | `boatfactory check` |
-| Ship | `codex-action` | `boatfactory promote` |
+| Rules | `openai-cookbook`, `plugins` | `boatfactory check`, `boatfactory context`, `skills/boatfactory/SKILL.md` |
+| Split | `symphony`, `openai-agents-python`, `openai-agents-js` | `boatfactory run` (isolated run + receipt), command center |
+| Build | `codex`, `codex-universal` | `boatfactory run`, `boatfactory final`, `--live-loop` |
+| Review | `codex-security`, `openai-cua-sample-app` | `boatfactory check`, `boatfactory run` (separate compute check + leak scan) |
+| Ship | `codex-action` | `boatfactory promote`, `boatfactory run` (`noEnv=true` + human gate) |
 
 Read the notes in [INSIGHTS.md](INSIGHTS.md). The short theory is in [THEORY.md](THEORY.md).
 

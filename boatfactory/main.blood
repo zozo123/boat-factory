@@ -29,7 +29,11 @@ pub fn center() needs { std.sys.Stdio } {
     out("| RUN         boatfactory factory: check -> engine -> search -> gate -> proof    |\n")
     out("${bar}\n\n")
     out("Commands (one Blood binary, no Python):\n")
-    out("  boatfactory factory     Run the factory end to end: pre-run check, pinned CrystalFab engine,\n")
+    out("  boatfactory run         Run your own task end to end: --task \"...\" --expect \"...\" [--out out/program.py]\n")
+    out("                          Loads rules + CrystalFab + OpenAI context, writes on a writer Boat, checks on\n")
+    out("                          a separate compute-only Boat, saves the program + receipt, holds for --human-ok.\n")
+    out("  boatfactory context     Print the holistic context loaded into runs (--skill prints the harness skill)\n")
+    out("  boatfactory factory     Run the built-in demo end to end: pre-run check, pinned CrystalFab engine,\n")
     out("                          search and check, promotion gate, proof.\n")
     out("                          --live checks on one compute-only Boat; --live-loop adds the live\n")
     out("                          closed loop (writer Boat + compute Boats); --write-proof writes proof/.\n")
@@ -141,6 +145,8 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let rest = args.slice(1, args.len())
     match cmd {
         "center" | "help" | "-h" | "--help" => { center(); 0 },
+        "run" => cmd_run(rest),
+        "context" => cmd_context(rest),
         "factory" | "e2e" => cmd_factory(rest),
         "check" => cmd_check(rest),
         "anneal" | "demo" => cmd_anneal(rest),
@@ -160,8 +166,8 @@ pub fn main() -> u8 needs { std.sys.Host } {
     dispatch(std.os.args())
 }
 
-test "version is v1.0.2" {
-    assert VERSION == "v1.0.2"
+test "version is v1.1.0" {
+    assert VERSION == "v1.1.0"
 }
 
 test "sources lock has 20 repos, 10 from OpenAI" {
@@ -181,6 +187,8 @@ test "built-in copies match the repo files" {
         assert read_or(std.path.join(root, "engine.lock.json"), "") == ENGINE_LOCK
         assert read_or(std.path.join(root, "INSIGHTS.md"), "") == INSIGHTS
         assert read_or(std.path.join(root, "THEORY.md"), "") == THEORY
+        assert read_or(std.path.join(root, "AGENTS.md"), "") == AGENTS_RULES
+        assert read_or(std.path.join(root, "skills/boatfactory/SKILL.md"), "") == SKILL_BOATFACTORY
         let proof = std.path.join(root, "proof")
         assert read_or(std.path.join(proof, "FINAL.md"), "") == PROOF_FINAL
         assert read_or(std.path.join(proof, "GRID.md"), "") == PROOF_GRID

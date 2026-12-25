@@ -1,0 +1,450 @@
+namespace boatfactory
+
+pub const BOAT_SEPARATION_RULE: str = "Enforced Boat separation:
+- Writer Boat (noEnv=false) writes the program and never checks its own work.
+- A separate compute-only Boat (noEnv=true, zero model credentials) is enforced by the factory to run and check the program.
+- Model-written code never runs on the host machine.
+- A missing, skipped, or same-Boat compute check cannot pass the gate."
+
+pub fn context_bundle(root: str) -> str needs { std.sys.Fs } {
+    let rules = if root != "" { read_or(std.path.join(root, "AGENTS.md"), AGENTS_RULES) } else { AGENTS_RULES.clone() }
+    "=== Factory rules (AGENTS.md) ===
+${rules.trim()}
+
+=== CrystalFab contract ===
+${CRYSTALFAB_CONTRACT}
+
+=== OpenAI 5-stage rules ===
+${OPENAI_STAGE_RULES}
+
+=== Boat separation ===
+${BOAT_SEPARATION_RULE}
+"
+}
+
+pub fn holistic_prompt(task: str, root: str) -> str needs { std.sys.Fs } {
+    let f = fence()
+    let ctx = context_bundle(root)
+    "You are the writer Boat inside boatfactory.
+
+Follow this factory context:
+${ctx}
+Task:
+Write a small Python 3 program that prints only this value: ${task}.
+
+Constraints:
+- Use only the Python standard library.
+- Do not read or write files, do not use the network, and do not print secrets.
+- Reply with only the program inside one fenced block that starts with ${f}python and ends with ${f}. Do not add any other text."
+}
+
+pub fn check_separate_enforced(writer_id: str, check: Check, sec_ok: bool) -> bool {
+    let distinct = check.sandbox_id != "" && check.sandbox_id != writer_id
+    check.compute_ok && check.executed && check.no_credentials && distinct && sec_ok
+}
+
+pub fn ensure_parent(path: str) needs { std.sys.Fs } {
+    let p = std.path.parent(path) ?? ""
+    if p != "" && p != "." {
+        try { std.sys.Fs.make_dir_all(p)? } catch { std.sys.IoError { .. } => () }
+    }
+}
+
+pub fn receipt_md(
+    started: str,
+    finished: str,
+    task: str,
+    expect: str,
+    model_name: str,
+    out_path: str,
+    saved: bool,
+    program: str,
+    precheck_ok: bool,
+    engine: EngineResult,
+    writer_id: str,
+    writer_cleanup: str,
+    check: Check,
+    distinct_checker: bool,
+    sec_hits: Vec<str>,
+    gate: Gate,
+    decision: str,
+    stopped_early: str,
+    created: Vec<str>,
+    stopped: Vec<str>,
+) -> str {
+    let f = fence()
+    let hold_note = if decision == "promoted" {
+        "Allowed by human OK."
+    } else if decision == "held" {
+        "Held for human review. Inspect the saved program and this receipt, then re-run with --human-ok to allow."
+    } else {
+        "Not allowed. Fix the task, program, or failing check before asking a person to approve."
+    }
+    let s = "# Boat factory run receipt
+
+"
+    s.push("- **Command:** ${code("boatfactory run")}
+")
+    s.push("- **Version:** ${VERSION}
+")
+    s.push("- **Started:** ${started}
+")
+    s.push("- **Finished:** ${finished}
+")
+    s.push("- **Task:** ${task}
+")
+    s.push("- **Expected output:** ${code(expect)}
+")
+    s.push("- **Writer model:** ${code(model_name)}
+")
+    s.push("- **Context loaded:** AGENTS.md factory rules, CrystalFab contract (pin ${short(engine_commit(), 12)}), OpenAI 5-stage rules (10 pinned openai/* repos), enforced Boat separation
+")
+    s.push("- **Pre-run audit:** ${mark(precheck_ok)}
+")
+    s.push("- **CrystalFab engine:** pin_ok=${yes_no(engine.pin_ok)}, swf_built=${yes_no(engine.swf_built)}, phase=${if engine.phase == "" { "none" } else { engine.phase.clone() }}, mode=${if engine.mode == "" { "none" } else { engine.mode.clone() }}
+")
+    s.push("- **Writer Boat (noEnv=false):** ${if writer_id == "" { "none" } else { "${writer_id} (${writer_cleanup})" }}
+")
+    s.push("- **Compute Boat (noEnv=true):** ${if check.sandbox_id == "" { "none" } else { "${check.sandbox_id} (${check.cleanup})" }}
+")
+    s.push("- **Separate checker enforced:** ${yes_no(distinct_checker && check.executed && check.no_credentials)}
+")
+    s.push("- **Compute Boat printed:** ${code(check.stdout)} (exit=${check.exit_code}, matches=${yes_no(check.matches)})
+")
+    s.push("- **Post-write security scan:** ${if sec_hits.len() == 0 { "clean" } else { std.text.join(sec_hits, ", ") }}
+")
+    s.push("- **Saved program:** ${if saved { code(out_path) } else { "not saved" }}
+")
+    s.push("- **Gate decision:** **${decision}** (allowed=${gate.allowed}, reasons=${reasons_text(gate)})
+")
+    if stopped_early != "" { s.push("- **Stopped at:** ${stopped_early}
+") }
+    s.push("- **Boats:** created ${created.len()}, stopped ${stopped.len()}
+")
+    s.push("- **Human next step:** ${hold_note}
+")
+    if program != "" && sec_hits.len() == 0 {
+        s.push("
+## Program checked on compute Boat
+
+${f}python
+${program}
+${f}
+")
+    }
+    s
+}
+
+pub fn receipt_json(
+    started: str,
+    finished: str,
+    task: str,
+    expect: str,
+    model_name: str,
+    out_path: str,
+    saved: bool,
+    program: str,
+    precheck_ok: bool,
+    engine: EngineResult,
+    writer_id: str,
+    writer_cleanup: str,
+    check: Check,
+    distinct_checker: bool,
+    sec_hits: Vec<str>,
+    gate: Gate,
+    decision: str,
+    stopped_early: str,
+    created: Vec<str>,
+    stopped: Vec<str>,
+) -> str {
+    let safe_prog = if sec_hits.len() == 0 { program.clone() } else { "" }
+    let j = "{
+"
+    j.push("  \"command\": \"boatfactory run\",
+")
+    j.push("  \"version\": ${json_quote(VERSION)},
+")
+    j.push("  \"started_at\": ${json_quote(started)},
+")
+    j.push("  \"finished_at\": ${json_quote(finished)},
+")
+    j.push("  \"task\": ${json_quote(task)},
+")
+    j.push("  \"expected\": ${json_quote(expect)},
+")
+    j.push("  \"model\": ${json_quote(model_name)},
+")
+    j.push("  \"context\": {\"factory_rules\": true, \"crystalfab_contract\": true, \"openai_stages\": 5, \"separate_checker_enforced\": true},
+")
+    j.push("  \"pre_run_check\": ${precheck_ok},
+")
+    j.push("  \"engine\": {\"pin\": ${json_quote(engine_commit())}, \"pin_ok\": ${engine.pin_ok}, \"swf_built\": ${engine.swf_built}, \"swf_version\": ${json_quote(engine.swf_version)}, \"phase\": ${json_quote(engine.phase)}, \"mode\": ${json_quote(engine.mode)}, \"authority\": ${json_quote(engine.authority)}},
+")
+    j.push("  \"writer_boat\": {\"id\": ${json_quote(writer_id)}, \"cleanup\": ${json_quote(writer_cleanup)}},
+")
+    j.push("  \"compute_boat\": {\"id\": ${json_quote(check.sandbox_id)}, \"no_env\": true, \"no_credentials\": ${check.no_credentials}, \"executed\": ${check.executed}, \"distinct_from_writer\": ${distinct_checker}, \"exit_code\": ${check.exit_code}, \"stdout\": ${json_quote(check.stdout)}, \"matches\": ${check.matches}, \"cleanup\": ${json_quote(check.cleanup)}},
+")
+    j.push("  \"security_scan\": {\"clean\": ${sec_hits.len() == 0}, \"hits\": ${ids_json(sec_hits)}},
+")
+    j.push("  \"output\": {\"path\": ${json_quote(out_path)}, \"saved\": ${saved}, \"program\": ${json_quote(safe_prog)}},
+")
+    j.push("  \"gate\": {\"allowed\": ${gate.allowed}, \"decision\": ${json_quote(decision)}, \"reasons\": ${json_quote(reasons_text(gate))}, \"test_result\": ${json_quote(gate.test_result)}},
+")
+    j.push("  \"stopped_early\": ${json_quote(stopped_early)},
+")
+    j.push("  \"boats_created\": ${ids_json(created)},
+")
+    j.push("  \"boats_stopped\": ${ids_json(stopped)}
+")
+    j.push("}
+")
+    j
+}
+
+pub fn write_receipts(out_path: str, md: str, js: str) -> bool needs { std.sys.Fs } {
+    ensure_parent(out_path)
+    try {
+        std.sys.write_text("${out_path}.receipt.md", md)?
+        std.sys.write_text("${out_path}.receipt.json", js)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
+
+pub fn cmd_context(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    if args.contains("--skill") {
+        out(SKILL_BOATFACTORY)
+        return 0
+    }
+    out(context_bundle(find_root()))
+    0
+}
+
+pub fn run_usage() needs { std.sys.Stdio } {
+    err("usage: boatfactory run --task \"<task>\" --expect \"<expected stdout>\" [--out out/program.py] [--model codex|opus] [--human-ok]
+")
+}
+
+pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let task = flag_value(args, "--task").trim().clone()
+    let expect = flag_value(args, "--expect").trim().clone()
+    let out_path = flag_value(args, "--out").trim().clone()
+    if out_path == "" { out_path = "out/program.py".clone() }
+    let model_preset = flag_value(args, "--model")
+    let human_ok = args.contains("--human-ok")
+
+    if task == "" {
+        run_usage()
+        return 2
+    }
+    if expect == "" {
+        err("missing --expect: cannot verify the program without an expected printed answer; refusing to pretend the check passed
+")
+        run_usage()
+        return 2
+    }
+
+    let started = now_utc()
+    let root = find_root()
+    let resolved = resolve_model(model_preset)
+    let provider = resolved.0
+    let model = resolved.1
+    let created: Vec<str> = []
+    let stopped: Vec<str> = []
+    let empty_engine = EngineResult {
+        installed: false, checkout: "", head: "", pin_ok: false, swf_built: false, swf_path: "", swf_version: "",
+        phase_ran: false, phase: "", mode: "", authority: "", phase_json: "", note: "", ok: false,
+    }
+    let empty_check = Check {
+        sandbox_id: "", no_env: true, exit_code: -1, stdout: "", expected: expect.clone(),
+        no_credentials: false, matches: false, compute_ok: false, executed: false, error: "", cleanup: "",
+    }
+    let empty_hits: Vec<str> = []
+
+    out("boatfactory ${VERSION} // holistic run
+")
+    out("  task:     ${task}
+")
+    out("  expect:   ${expect}
+")
+    out("  writer:   ${model} (${provider})
+")
+    out("  output:   ${out_path}
+")
+
+    out("
+1. Context
+")
+    let prompt = holistic_prompt(task, root)
+    out("  loaded factory rules (AGENTS.md), CrystalFab contract (${short(engine_commit(), 12)}), OpenAI 5-stage rules, and enforced Boat separation (${prompt.len()} chars)
+")
+
+    out("
+2. Pre-run audit
+")
+    let pre = run_checks(root)
+    print_checks(pre)
+    if !pre.passed {
+        let g = decide(false, true, human_ok, "empty")
+        let md = receipt_md(started, now_utc(), task, expect, model, out_path, false, "", false, empty_engine, "", "", empty_check, false, empty_hits, g, "rejected", "pre-run audit failed", created, stopped)
+        let js = receipt_json(started, now_utc(), task, expect, model, out_path, false, "", false, empty_engine, "", "", empty_check, false, empty_hits, g, "rejected", "pre-run audit failed", created, stopped)
+        let _ = write_receipts(out_path, md, js)
+        err("stopped: pre-run audit failed; receipt written to ${out_path}.receipt.md
+")
+        return 1
+    }
+
+    out("
+3. Pinned CrystalFab engine
+")
+    let engine = run_engine(root, 1, 0, false)
+    if engine.pin_ok { out("  [PASS] checkout HEAD matches ${short(engine.head, 12)}
+") }
+    else { out("  [FAIL] ${engine.note}
+") }
+    if engine.swf_built {
+        out("  [PASS] built ${engine.swf_version}
+")
+        if engine.phase_ran { out("  [PASS] swf phase: phase=${engine.phase} mode=${engine.mode} authority=${engine.authority}
+") }
+        else { out("  [FAIL] ${engine.note}
+") }
+    } else if engine.pin_ok {
+        out("  [NOTE] ${engine.note}
+")
+    }
+    if !engine.ok {
+        let g = decide(false, true, human_ok, "empty")
+        let md = receipt_md(started, now_utc(), task, expect, model, out_path, false, "", true, engine, "", "", empty_check, false, empty_hits, g, "rejected", "CrystalFab engine check failed", created, stopped)
+        let js = receipt_json(started, now_utc(), task, expect, model, out_path, false, "", true, engine, "", "", empty_check, false, empty_hits, g, "rejected", "CrystalFab engine check failed", created, stopped)
+        let _ = write_receipts(out_path, md, js)
+        err("stopped: CrystalFab engine check failed; receipt written to ${out_path}.receipt.md
+")
+        return 1
+    }
+
+    if boat_key() == "" {
+        let g = decide(false, true, human_ok, "empty")
+        let md = receipt_md(started, now_utc(), task, expect, model, out_path, false, "", true, engine, "", "", empty_check, false, empty_hits, g, "rejected", "BOAT_API_KEY is not set", created, stopped)
+        let js = receipt_json(started, now_utc(), task, expect, model, out_path, false, "", true, engine, "", "", empty_check, false, empty_hits, g, "rejected", "BOAT_API_KEY is not set", created, stopped)
+        let _ = write_receipts(out_path, md, js)
+        err("stopped: BOAT_API_KEY is not set; receipt written to ${out_path}.receipt.md
+")
+        return 1
+    }
+
+    out("
+4. Writer Boat (compute+inference, noEnv=false)
+")
+    let ask = ask_model_with_prompt(prompt, provider, model)
+    if ask.sandbox_id != "" {
+        created.push(ask.sandbox_id.clone())
+        if ask.cleanup == "stopped" { stopped.push(ask.sandbox_id.clone()) }
+    }
+    if ask.error != "" || ask.program == "" {
+        let reason = if ask.error != "" { ask.error.clone() } else { "writer returned no program".clone() }
+        out("  [FAIL] writer Boat ${ask.sandbox_id}: ${reason} (cleanup=${ask.cleanup})
+")
+        let g = decide(false, true, human_ok, "empty")
+        let md = receipt_md(started, now_utc(), task, expect, model, out_path, false, "", true, engine, ask.sandbox_id, ask.cleanup, empty_check, false, empty_hits, g, "rejected", reason, created, stopped)
+        let js = receipt_json(started, now_utc(), task, expect, model, out_path, false, "", true, engine, ask.sandbox_id, ask.cleanup, empty_check, false, empty_hits, g, "rejected", reason, created, stopped)
+        let _ = write_receipts(out_path, md, js)
+        out("  Boats created ${created.len()}, stopped ${stopped.len()}
+")
+        return 1
+    }
+    out("  [PASS] writer Boat ${ask.sandbox_id} returned program (${ask.program.len()} bytes, cleanup=${ask.cleanup})
+")
+
+    out("
+5. Separate compute-only Boat check (noEnv=true, enforced)
+")
+    let chk = check_on_compute(ask.program, expect)
+    if chk.sandbox_id != "" {
+        created.push(chk.sandbox_id.clone())
+        if chk.cleanup == "stopped" { stopped.push(chk.sandbox_id.clone()) }
+    }
+    let distinct = chk.sandbox_id != "" && chk.sandbox_id != ask.sandbox_id
+    out("  [${mark(chk.compute_ok && distinct)}] compute Boat ${chk.sandbox_id} (distinct=${yes_no(distinct)}, no_creds=${yes_no(chk.no_credentials)}, exit=${chk.exit_code}, out=${chk.stdout}, expected=${expect}, cleanup=${chk.cleanup})
+")
+    if chk.error != "" { out("  [NOTE] compute error: ${chk.error}
+") }
+
+    out("
+6. Post-write security scan & save
+")
+    let sec_hits = scan_text(ask.program, "program")
+    for h in scan_text(chk.stdout, "stdout") { sec_hits.push(h.clone()) }
+    let sec_ok = sec_hits.len() == 0
+    let saved = false
+    if !sec_ok {
+        out("  [FAIL] security scan flagged: ${std.text.join(sec_hits, ", ")} (program not saved)
+")
+    } else {
+        ensure_parent(out_path)
+        try {
+            std.sys.write_text(out_path, "${ask.program}
+")?
+            saved = true
+            out("  [PASS] security scan clean; saved program to ${out_path}
+")
+        } catch {
+            std.sys.IoError { .. } => { out("  [FAIL] could not save program to ${out_path}
+") },
+        }
+    }
+
+    let effective_ok = check_separate_enforced(ask.sandbox_id, chk, sec_ok) && saved
+    let gate_preview = decide_check(effective_ok, true, human_ok, chk.exit_code, chk.stdout)
+    let decision = decision_word(gate_preview, effective_ok)
+    let finished = now_utc()
+    let md = receipt_md(started, finished, task, expect, model, out_path, saved, ask.program, true, engine, ask.sandbox_id, ask.cleanup, chk, distinct, sec_hits, gate_preview, decision, "", created, stopped)
+    let js = receipt_json(started, finished, task, expect, model, out_path, saved, ask.program, true, engine, ask.sandbox_id, ask.cleanup, chk, distinct, sec_hits, gate_preview, decision, "", created, stopped)
+    let receipt_ok = write_receipts(out_path, md, js)
+    let gate = decide_check(effective_ok, receipt_ok, human_ok, chk.exit_code, chk.stdout)
+    let final_decision = decision_word(gate, effective_ok)
+
+    out("
+7. Promotion gate & receipt
+")
+    out("  decision: ${final_decision} (allowed=${gate.allowed}, reasons=${reasons_text(gate)})
+")
+    if receipt_ok {
+        out("  receipt:  ${out_path}.receipt.md and ${out_path}.receipt.json
+")
+    } else {
+        out("  receipt:  failed to write
+")
+    }
+    out("  Boats:    created ${created.len()}, stopped ${stopped.len()}
+")
+
+    if gate.allowed && created.len() == stopped.len() { 0 } else { 1 }
+}
+
+test "holistic prompt includes CrystalFab contract, OpenAI stages, and task" {
+    provide { std.sys.Host } {
+        let p = holistic_prompt("the sum of cubes from 1 to 5", find_root())
+        assert p.contains("CrystalFab contract")
+        assert p.contains("OpenAI 5-stage rules")
+        assert p.contains("Enforced Boat separation")
+        assert p.contains("the sum of cubes from 1 to 5")
+    }
+}
+
+test "enforced separate checker blocks same-boat or skipped check" {
+    let good = Check { sandbox_id: "bx_compute", no_env: true, exit_code: 0, stdout: "225", expected: "225", no_credentials: true, matches: true, compute_ok: true, executed: true, error: "", cleanup: "stopped" }
+    assert check_separate_enforced("bx_writer", good, true)
+    assert !check_separate_enforced("bx_compute", good, true)
+    assert !check_separate_enforced("bx_writer", good, false)
+    let skipped = Check { sandbox_id: "bx_compute", no_env: true, exit_code: 0, stdout: "225", expected: "225", no_credentials: true, matches: true, compute_ok: true, executed: false, error: "", cleanup: "stopped" }
+    assert !check_separate_enforced("bx_writer", skipped, true)
+}
+
+test "missing task or expect exits nonzero" {
+    provide { std.sys.Host } {
+        assert cmd_run([]) == 2
+        assert cmd_run(["--task", "sum of 1 to 3"]) == 2
+    }
+}

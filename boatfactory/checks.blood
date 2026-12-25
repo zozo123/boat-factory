@@ -88,7 +88,7 @@ pub fn run_checks(root: str) -> CheckReport needs { std.sys.Fs, std.sys.Env } {
     let key = env_var("BOAT_API_KEY").trim().clone()
     let forbidden = "${"is"}${"lo"}"
     if root != "" {
-        for rel in ["README.md", "THEORY.md", "INSIGHTS.md", "sources.lock.json", "engine.lock.json", "AGENTS.md"] {
+        for rel in ["README.md", "THEORY.md", "INSIGHTS.md", "sources.lock.json", "engine.lock.json", "AGENTS.md", "skills/boatfactory/SKILL.md"] {
             let text = read_or(std.path.join(root, rel), "")
             if key.len() >= 8 && text.contains(key) { hits.push("${rel}:BOAT_API_KEY") }
             if std.text.ascii_lower_str(text).contains(forbidden) { hits.push("${rel}:forbidden-term") }
@@ -152,4 +152,13 @@ pub fn cmd_sources(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
         out("${pad_left(std.text.show(r.n), 2)}  ${pad(r.stage, 14)}  ${pad(r.full_name, 32)}  ${short(r.commit, 12)}  ${r.license}\n")
     }
     0
+}
+
+pub fn scan_text(text: str, label: str) -> Vec<str> needs { std.sys.Env } {
+    let hits: Vec<str> = []
+    let key = env_var("BOAT_API_KEY").trim().clone()
+    let forbidden = "${"is"}${"lo"}"
+    if key.len() >= 8 && text.contains(key) { hits.push("${label}:BOAT_API_KEY") }
+    if std.text.ascii_lower_str(text).contains(forbidden) { hits.push("${label}:forbidden-term") }
+    hits
 }

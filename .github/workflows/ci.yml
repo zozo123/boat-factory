@@ -25,8 +25,12 @@ jobs:
       - name: boatfactory commands (no live Boats)
         run: |
           ./bin/boatfactory > /dev/null
-          ./bin/boatfactory version | grep -x "boatfactory v1.0.2"
+          ./bin/boatfactory version | grep -x "boatfactory v1.1.0"
           ./bin/boatfactory check
+          ./bin/boatfactory context > /dev/null
+          ./bin/boatfactory context --skill > /dev/null
+          ./bin/boatfactory run && exit 1 || true
+          ./bin/boatfactory run --task "sum of 1 to 3" && exit 1 || true
           ./bin/boatfactory anneal
           ./bin/boatfactory sources > /dev/null
           ./bin/boatfactory insights > /dev/null
