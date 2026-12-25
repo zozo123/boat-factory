@@ -275,18 +275,124 @@ pub fn sha256_file(path: str) -> str needs { std.sys.Process, std.sys.Fs } {
     sha256_text(content)
 }
 
+/// Cross-platform signal to a pid through Blood's own process API (POSIX kill / Windows OpenProcess).
+pub fn native_signal(pid: i64, sig: i32) -> bool needs { std.sys.Process } {
+    if pid <= 0 { return false }
+    try {
+        std.sys.Process.kill(pid.to_u64(), sig)?
+        true
+    } catch {
+        std.os.Errno { .. } => false,
+    }
+}
+
 pub fn is_pid_alive(pid: i64) -> bool needs { std.sys.Process } {
     if pid <= 0 { return false }
+    if std.os.target() is .Windows { return native_signal(pid, 0) }
     run("sh", ["-c", "kill -0 ${pid} 2>/dev/null"], "").ok
+}
+
+// Detached background launch (Linux, macOS, Windows) without nohup or a shell.
+//
+// A short-lived helper (this same binary, hidden command __detach-launch) starts the
+// real child with Blood's spawn_io(detached) and File streams for the log, prints the
+// child PID, and exits. Because the helper exits right away, the child is re-parented
+// to init on POSIX instead of becoming a zombie of a long-lived race/fanout parent,
+// which keeps is_pid_alive / --max-parallel / cleanup checks honest.
+
+pub const DETACH_HELPER_CMD: str = "__detach-launch"
+
+pub struct Detached { ok: bool, pid: i64, error: str }
+
+/// Arguments the helper receives: <append|truncate> <log> -- <program> [args...]
+pub fn detach_helper_args(program: str, args: Vec<str>, log_path: str, append: bool) -> Vec<str> {
+    let v: Vec<str> = [DETACH_HELPER_CMD, if append { "append" } else { "truncate" }, log_path.clone(), "--", program.clone()]
+    for a in args { v.push(a.clone()) }
+    v
+}
+
+/// Starts program with args detached, stdout and stderr going to log_path
+/// (appended when append is true, otherwise truncated) and stdin from the null device.
+/// Returns the detached child's PID. Works on Linux, macOS, and Windows.
+pub fn spawn_detached(program: str, args: Vec<str>, log_path: str, append: bool) -> Detached needs { std.sys.Process, std.sys.Env } {
+    let helper = resolve_self_bin()
+    let hargs = detach_helper_args(program, args, log_path, append)
+    let sp = run(helper, hargs, "")
+    if !sp.ok {
+        let msg = sp.stderr.trim().clone()
+        if msg == "" { msg = "detach helper ${helper} exited with code ${sp.code}" }
+        return Detached { ok: false, pid: 0, error: msg }
+    }
+    let pid = parse_i64_or(sp.stdout.trim(), 0)
+    if pid <= 0 {
+        return Detached { ok: false, pid: 0, error: "detach helper did not report a pid: ${sp.stdout.trim()} ${sp.stderr.trim()}" }
+    }
+    Detached { ok: true, pid: pid, error: "" }
+}
+
+/// Hidden helper: __detach-launch <append|truncate> <log> -- <program> [args...].
+/// Prints the detached child's PID on stdout.
+pub fn cmd_detach_launch(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    if args.len() < 4 || args[2] != "--" || (args[0] != "append" && args[0] != "truncate") {
+        err("usage: boatfactory ${DETACH_HELPER_CMD} <append|truncate> <log> -- <program> [args...]\n")
+        return 2
+    }
+    let append = args[0] == "append"
+    let log_path = args[1].clone()
+    let program = args[3].clone()
+    let child_args = args.slice(4, args.len())
+    let c = std.sys.Command {
+        program: program.clone(),
+        args: child_args,
+        cwd: "",
+        env: .None,
+        stdout: std.sys.Stream.File { path: log_path.clone(), append: append },
+        stderr: std.sys.Stream.File { path: log_path.clone(), append: append },
+        timeout_ns: 0,
+    }
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Null,
+        stdout: std.sys.Stream.File { path: log_path.clone(), append: append },
+        stderr: std.sys.Stream.File { path: log_path.clone(), append: append },
+        own_group: false,
+        reset_sigpipe: true,
+        detached: true,
+    }
+    try {
+        let child = std.sys.spawn_io(c, opts)?
+        match std.sys.IoChild.detach(move child) {
+            std.Result.Ok { value } => {
+                if value == 0u32 {
+                    err("detach: child exited before it could be detached\n")
+                    1
+                } else {
+                    out("${value}\n")
+                    0
+                }
+            },
+            std.Result.Err { error: std.sys.IoDetachError { child: leftover, error: _ } } => {
+                std.sys.IoChild.abort(move leftover)
+                err("detach: could not release ${program}\n")
+                1
+            },
+        }
+    } catch {
+        std.sys.IoError { .. } => {
+            err("detach: could not start ${program}\n")
+            1
+        },
+    }
 }
 
 pub fn kill_pid(pid: i64) -> bool needs { std.sys.Process } {
     if pid <= 0 { return false }
+    if std.os.target() is .Windows { return native_signal(pid, 15) }
     run("sh", ["-c", "kill -TERM ${pid} 2>/dev/null || true"], "").ok
 }
 
 pub fn force_kill_pid(pid: i64) -> bool needs { std.sys.Process } {
     if pid <= 0 { return false }
+    if std.os.target() is .Windows { return native_signal(pid, 9) }
     run("sh", ["-c", "kill -KILL ${pid} 2>/dev/null || true"], "").ok
 }
 
@@ -301,4 +407,55 @@ test "sanitize_id and shell_quote handle edge cases" {
     assert sanitize_id("my/worktree v4.0") == "my-worktree-v4-0"
     assert sanitize_id("   ") == "run"
     assert shell_quote("echo 'hi'") == "'echo '\"'\"'hi'\"'\"''"
+}
+
+test "detach helper args describe append and truncate launches on every platform" {
+    let a = detach_helper_args("/opt/boat factory/boatfactory", ["loop", "--run-id", "r1"], "/tmp/run log/run.log", true)
+    assert a.len() == 8
+    assert a[0] == "__detach-launch"
+    assert a[1] == "append"
+    assert a[2] == "/tmp/run log/run.log"
+    assert a[3] == "--"
+    assert a[4] == "/opt/boat factory/boatfactory"
+    assert a[5] == "loop"
+    assert a[6] == "--run-id"
+    assert a[7] == "r1"
+    let t = detach_helper_args("C:\\bf\\boatfactory.exe", ["fanout", "--coordinator"], "C:\\logs\\coordinator.log", false)
+    assert t[1] == "truncate"
+    assert t[2] == "C:\\logs\\coordinator.log"
+    assert t[4] == "C:\\bf\\boatfactory.exe"
+    assert t[5] == "fanout"
+    // No shell, nohup, or POSIX redirection is involved in the launch description.
+    for x in a { assert !x.contains("nohup") && x != "sh" }
+}
+
+test "detach helper rejects malformed requests" {
+    provide { std.sys.Host } {
+        assert cmd_detach_launch([]) == 2
+        assert cmd_detach_launch(["append", "x.log", "--"]) == 2
+        assert cmd_detach_launch(["weird", "x.log", "--", "/bin/true"]) == 2
+        assert cmd_detach_launch(["append", "x.log", "/bin/true", "/bin/true"]) == 2
+    }
+}
+
+test "detach helper starts a background child and redirects its log" {
+    provide { std.sys.Host } {
+        if !(std.os.target() is .Windows) {
+            let dir = "/tmp/bf-detach-test-${std.sys.Process.pid()}"
+            ensure_dir(dir)
+            let log_p = std.path.join(dir, "child.log")
+            try { std.sys.write_text(log_p, "before\n")? } catch { std.sys.IoError { .. } => () }
+            assert cmd_detach_launch(["append", log_p.clone(), "--", "/bin/sh", "-c", "echo detached-line"]) == 0
+            sleep_s(1)
+            let text = read_or(log_p, "")
+            assert text.contains("before")
+            assert text.contains("detached-line")
+            assert cmd_detach_launch(["truncate", log_p.clone(), "--", "/bin/sh", "-c", "echo truncated-line"]) == 0
+            sleep_s(1)
+            let text2 = read_or(log_p, "")
+            assert !text2.contains("before")
+            assert text2.contains("truncated-line")
+            assert cmd_detach_launch(["append", log_p.clone(), "--", "/nonexistent-bf-binary"]) == 1
+        }
+    }
 }

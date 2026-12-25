@@ -168,13 +168,12 @@ pub fn run_harness_race(
         let child_id = sanitize_id("${short(sanitize_id(run_id), 50)}-${sanitize_id(h)}")
         child_ids.push(child_id.clone())
         let child_log = std.path.join(adir, "child.log")
-        let cmd = "nohup ${shell_quote(exe)} loop --run-id ${shell_quote(child_id)} --workspace ${shell_quote(ws.path)} --prompt ${shell_quote(prompt_file)} --verify-cmd ${shell_quote(verify_cmd)} --harness ${shell_quote(h)} --size ${shell_quote(size)} --ttl ${ttl} --max-iters ${max_iters} --out ${shell_quote(adir)} --json"
-        if from_snap != "" { cmd.push(" --from ${shell_quote(from_snap)}") }
-        if idem_key != "" { cmd.push(" --idempotency-key ${shell_quote("${idem_key}-${h}")}") }
-        if review_h != "" { cmd.push(" --review ${shell_quote(review_h)}") }
-        cmd.push(" > ${shell_quote(child_log)} 2>&1 </dev/null & echo $$!")
-        let sp = sh(cmd)
-        let cpid = if sp.ok { parse_i64_or(sp.stdout.trim(), 0) } else { 0 }
+        let largs: Vec<str> = ["loop", "--run-id", child_id.clone(), "--workspace", ws.path.clone(), "--prompt", prompt_file.clone(), "--verify-cmd", verify_cmd.clone(), "--harness", h.clone(), "--size", size.clone(), "--ttl", "${ttl}", "--max-iters", "${max_iters}", "--out", adir.clone(), "--json"]
+        if from_snap != "" { largs.push("--from"); largs.push(from_snap.clone()) }
+        if idem_key != "" { largs.push("--idempotency-key"); largs.push("${idem_key}-${h}") }
+        if review_h != "" { largs.push("--review"); largs.push(review_h.clone()) }
+        let sp = spawn_detached(exe, largs, child_log, false)
+        let cpid = if sp.ok { sp.pid } else { 0 }
         pids.push(cpid)
         ledger_append_log(run_id, "launched harness=${h} child_run=${child_id} pid=${cpid}")
         h_idx += 1
@@ -561,26 +560,27 @@ pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
     // Detached mode spawns a background coordinator that enforces --max-parallel and writes the final wave receipt
     if detach && !is_coord {
         let coord_log = std.path.join(wdir, "coordinator.log")
-        let ccmd = "nohup ${shell_quote(exe)} fanout --coordinator --wave-id ${shell_quote(wave_id)} --size ${shell_quote(size)} --ttl ${ttl} --max-iters ${max_iters} --max-parallel ${max_par} --stagger ${stagger_s}"
+        let cargs: Vec<str> = ["fanout", "--coordinator", "--wave-id", wave_id.clone(), "--size", size.clone(), "--ttl", "${ttl}", "--max-iters", "${max_iters}", "--max-parallel", "${max_par}", "--stagger", "${stagger_s}"]
         if spec_file != "" {
-            ccmd.push(" --spec ${shell_quote(spec_file)}")
+            cargs.push("--spec"); cargs.push(spec_file.clone())
         } else {
-            ccmd.push(" --workspaces ${shell_quote(ws_csv)} --prompt ${shell_quote(prompt_file)} --verify-cmd ${shell_quote(verify_cmd)}")
+            cargs.push("--workspaces"); cargs.push(ws_csv.clone())
+            cargs.push("--prompt"); cargs.push(prompt_file.clone())
+            cargs.push("--verify-cmd"); cargs.push(verify_cmd.clone())
         }
-        if harnesses_csv != "" { ccmd.push(" --harnesses ${shell_quote(harnesses_csv)}") }
-        if from_snap != "" { ccmd.push(" --from ${shell_quote(from_snap)}") }
-        if review_h != "" { ccmd.push(" --review ${shell_quote(review_h)}") }
-        ccmd.push(" >> ${shell_quote(coord_log)} 2>&1 </dev/null & echo $$!")
-        let csp = sh(ccmd)
+        if harnesses_csv != "" { cargs.push("--harnesses"); cargs.push(harnesses_csv.clone()) }
+        if from_snap != "" { cargs.push("--from"); cargs.push(from_snap.clone()) }
+        if review_h != "" { cargs.push("--review"); cargs.push(review_h.clone()) }
+        let csp = spawn_detached(exe, cargs, coord_log, true)
         if !csp.ok {
-            let msg = "failed to spawn background wave coordinator: ${csp.stderr.trim()}"
+            let msg = "failed to spawn background wave coordinator: ${csp.error}"
             wm.status = "failed"
             wm.finished_at = now_utc()
             let _ = save_wave_meta(wm)
             if as_json { out("{\"ok\": false, \"wave_id\": ${json_quote(wave_id)}, \"error\": ${json_quote(msg)}}\n") } else { err("fanout: ${msg}\n") }
             return 1
         }
-        let cpid = parse_i64_or(csp.stdout.trim(), 0)
+        let cpid = csp.pid
         if as_json {
             out("{\"ok\": true, \"wave_id\": ${json_quote(wave_id)}, \"status\": \"running\", \"detached\": true, \"coordinator_pid\": ${cpid}, \"max_parallel\": ${max_par}, \"stagger_s\": ${stagger_s}, \"receipt_path\": ${json_quote(wm.receipt_path)}, \"run_ids\": [${str_list_json(planned_ids)}]}\n")
         } else {
@@ -612,13 +612,12 @@ pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
         let log_p = ledger_log_path(rid)
         ensure_dir(ledger_run_dir(rid))
         let h_use = if t.harnesses != "" { t.harnesses.clone() } else { harnesses_csv.clone() }
-        let cmd = "nohup ${shell_quote(exe)} loop --run-id ${shell_quote(rid)} --workspace ${shell_quote(t.workspace)} --prompt ${shell_quote(t.prompt_file)} --verify-cmd ${shell_quote(t.verify_cmd)} --size ${shell_quote(size)} --ttl ${ttl} --max-iters ${max_iters} --idempotency-key ${shell_quote("wave-${rid}")}"
-        if h_use != "" { cmd.push(" --harnesses ${shell_quote(h_use)}") }
-        if from_snap != "" { cmd.push(" --from ${shell_quote(from_snap)}") }
-        if review_h != "" { cmd.push(" --review ${shell_quote(review_h)}") }
-        cmd.push(" >> ${shell_quote(log_p)} 2>&1 </dev/null & echo $$!")
-        let sp = sh(cmd)
-        let pid = if sp.ok { parse_i64_or(sp.stdout.trim(), 0) } else { 0 }
+        let largs: Vec<str> = ["loop", "--run-id", rid.clone(), "--workspace", t.workspace.clone(), "--prompt", t.prompt_file.clone(), "--verify-cmd", t.verify_cmd.clone(), "--size", size.clone(), "--ttl", "${ttl}", "--max-iters", "${max_iters}", "--idempotency-key", "wave-${rid}"]
+        if h_use != "" { largs.push("--harnesses"); largs.push(h_use.clone()) }
+        if from_snap != "" { largs.push("--from"); largs.push(from_snap.clone()) }
+        if review_h != "" { largs.push("--review"); largs.push(review_h.clone()) }
+        let sp = spawn_detached(exe, largs, log_p, true)
+        let pid = if sp.ok { sp.pid } else { 0 }
         // Pre-seed run metadata with spawned PID if child has not written meta yet
         let (_, has_rm) = load_run_meta(rid)
         if !has_rm && pid > 0 {

@@ -131,6 +131,7 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
         "loop" => cmd_loop(rest),
         "base" => cmd_base(rest),
         "spawn" => cmd_spawn(rest),
+        "__detach-launch" => cmd_detach_launch(rest),
         "apply" => cmd_apply(rest),
         "run" => cmd_run(rest),
         "context" => cmd_context(rest),
