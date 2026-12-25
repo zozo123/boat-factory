@@ -530,12 +530,57 @@ sput('compute/verify.json', json.dumps(ver, indent=2))
 print(json.dumps(ver))
 "
 
-pub fn parse_fleet_mode(raw: str, scenario: str) -> str {
+pub fn normalize_fleet_mode(raw: str) -> str {
     let m = raw.trim().clone()
     if m == "compute" || m == "compute-only" { return "compute".clone() }
     if m == "hybrid" || m == "intelligence" || m == "compute+intelligence" { return "hybrid".clone() }
+    "".clone()
+}
+
+pub fn parse_fleet_mode(raw: str, scenario: str) -> str {
+    let m = raw.trim().clone()
+    if m != "" { return normalize_fleet_mode(m) }
     if scenario == "compute" || scenario == "verify" { return "compute".clone() }
     "hybrid".clone()
+}
+
+pub fn resolve_fleet_args(args: Vec<str>) -> (str, str, str) {
+    let (has_mode, raw_mode, mode_err) = parse_flag(args, "--mode")
+    if mode_err != "" { return ("", "", "fleet: ${mode_err}") }
+    let (has_scen, raw_scen, scen_err) = parse_flag(args, "--scenario")
+    if scen_err != "" { return ("", "", "fleet: ${scen_err}") }
+
+    let mode = ""
+    if has_mode {
+        mode = normalize_fleet_mode(raw_mode)
+        if mode == "" {
+            return ("", "", "fleet: unknown --mode '${raw_mode}' (expected compute or hybrid)")
+        }
+    }
+
+    let scenario = ""
+    if has_scen {
+        let sc = raw_scen.trim().clone()
+        if sc == "verify" { sc = "compute".clone() }
+        if sc != "compute" && sc != "logo" && sc != "evolution" && sc != "math" {
+            return ("", "", "fleet: unknown --scenario '${raw_scen}' (expected compute, logo, evolution, or math)")
+        }
+        scenario = sc
+    }
+
+    if mode == "compute" && scenario != "" && scenario != "compute" {
+        return ("", "", "fleet: --mode compute conflicts with --scenario ${scenario} (compute mode only runs scenario compute)")
+    }
+    if mode == "hybrid" && scenario == "compute" {
+        return ("", "", "fleet: --mode hybrid conflicts with --scenario compute (hybrid mode runs logo, evolution, or math)")
+    }
+
+    if mode == "" && scenario == "" { return ("hybrid", "logo", "") }
+    if mode == "compute" && scenario == "" { return ("compute", "compute", "") }
+    if mode == "hybrid" && scenario == "" { return ("hybrid", "logo", "") }
+    if mode == "" && scenario == "compute" { return ("compute", "compute", "") }
+    if mode == "" { return ("hybrid", scenario, "") }
+    (mode, scenario, "")
 }
 
 pub fn print_fleet_plan(scenario: str) needs { std.sys.Stdio } {
@@ -545,7 +590,7 @@ pub fn print_fleet_plan(scenario: str) needs { std.sys.Stdio } {
     if scenario == "compute" {
         out("  Mode:     compute-only (noEnv=true on EVERY Boat; zero model credentials; zero inference cost)\n")
         out("  Compute1: 1 Compute Boat (noEnv=true) runs deterministic Pell + prime sieve + SHA-256 suite -> Store Boat\n")
-        out("  Compute2: 1 Compute Boat (noEnv=true) pulls results.json from Store Boat and independently cross-checks -> Store Boat\n")
+        out("  Compute2: 1 Compute Boat (noEnv=true) pulls results.json from Store Boat and checks the result again -> Store Boat\n")
         out("  Gate:     Held until a person reviews the verified receipt and passes --human-ok\n")
     } else if scenario == "logo" {
         out("  Writer:   1 Writer Boat (noEnv=false) proposes 3 distinct warm SVG brand marks\n")
@@ -559,7 +604,7 @@ pub fn print_fleet_plan(scenario: str) needs { std.sys.Stdio } {
     } else {
         out("  Writer:   1 Writer Boat (noEnv=false) writes 3 distinct Python solvers for Pell's equation x^2 - 61*y^2 = 1\n")
         out("  Compute1: 1 Compute Boat (noEnv=true) pulls all 3 solvers from Store Boat, runs them, checks agreement -> Store Boat\n")
-        out("  Compute2: 1 Compute Boat (noEnv=true) pulls results.json from Store Boat and independently cross-checks arithmetic -> Store Boat\n")
+        out("  Compute2: 1 Compute Boat (noEnv=true) pulls results.json from Store Boat and checks the arithmetic again -> Store Boat\n")
         out("  Gate:     Held until a person reviews the verified solution and passes --human-ok (classical math check)\n")
     }
 }
@@ -576,12 +621,13 @@ pub fn write_fleet_receipt(
     compute_ids: Vec<str>,
     summary: str,
     compute_ok: bool,
+    sec_scanned: bool,
     sec_ok: bool,
     human_ok: bool,
     created: Vec<str>,
     stopped: Vec<str>,
 ) -> (Gate, str) needs { std.sys.Fs } {
-    let eff_ok = compute_ok && sec_ok && created.len() == stopped.len()
+    let eff_ok = compute_ok && sec_scanned && sec_ok && created.len() == stopped.len()
     let gate = decide_check(eff_ok, true, human_ok, if eff_ok { 0 } else { 1 }, summary)
     let decision = decision_word(gate, eff_ok)
     let md = "# Boatfactory Fleet Receipt: ${scenario} (${VERSION})\n\n"
@@ -593,11 +639,15 @@ pub fn write_fleet_receipt(
     md.push("- **Writer Boat (noEnv=false):** ${code(writer_id)} (${writer_cleanup})\n")
     md.push("- **Compute Boats (noEnv=true):** ${std.text.join(compute_ids, ", ")}\n")
     md.push("- **Compute check passed:** ${yes_no(compute_ok)}\n")
-    md.push("- **Security scan clean:** ${yes_no(sec_ok)}\n")
+    if sec_scanned {
+        md.push("- **Security scan clean:** ${yes_no(sec_ok)}\n")
+    } else {
+        md.push("- **Security scan:** not run\n")
+    }
     md.push("- **Summary:** ${summary}\n")
     md.push("- **Boats:** created ${created.len()}, stopped ${stopped.len()}\n")
     md.push("- **Gate decision:** **${decision}** (allowed=${gate.allowed}, reasons=${reasons_text(gate)})\n")
-    let js = "{\"version\":${json_quote(VERSION)},\"scenario\":${json_quote(scenario)},\"started\":${json_quote(started)},\"finished\":${json_quote(finished)},\"model\":${json_quote(model_name)},\"store_boat\":${json_quote(store.sandbox_id)},\"writer_boat\":${json_quote(writer_id)},\"compute_boats\":${json_quote(std.text.join(compute_ids, ","))},\"compute_ok\":${compute_ok},\"sec_ok\":${sec_ok},\"summary\":${json_quote(summary)},\"boats_created\":${created.len()},\"boats_stopped\":${stopped.len()},\"decision\":${json_quote(decision)},\"allowed\":${gate.allowed}}\n"
+    let js = "{\"version\":${json_quote(VERSION)},\"scenario\":${json_quote(scenario)},\"started\":${json_quote(started)},\"finished\":${json_quote(finished)},\"model\":${json_quote(model_name)},\"store_boat\":${json_quote(store.sandbox_id)},\"writer_boat\":${json_quote(writer_id)},\"compute_boats\":${json_quote(std.text.join(compute_ids, ","))},\"compute_ok\":${compute_ok},\"sec_scanned\":${sec_scanned},\"sec_ok\":${sec_ok},\"summary\":${json_quote(summary)},\"boats_created\":${created.len()},\"boats_stopped\":${stopped.len()},\"decision\":${json_quote(decision)},\"allowed\":${gate.allowed}}\n"
     ensure_parent(std.path.join(out_dir, "receipt.md"))
     try {
         std.sys.write_text(std.path.join(out_dir, "receipt.md"), md)?
@@ -607,15 +657,9 @@ pub fn write_fleet_receipt(
 }
 
 pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
-    let raw_mode = flag_value(args, "--mode")
-    let scenario = flag_value(args, "--scenario")
-    let mode = parse_fleet_mode(raw_mode, scenario)
-    if mode == "compute" && scenario == "" { scenario = "compute".clone() }
-    if scenario == "" { scenario = "logo".clone() }
-    if scenario == "verify" { scenario = "compute".clone() }
-    if mode == "compute" { scenario = "compute".clone() }
-    if scenario != "compute" && scenario != "logo" && scenario != "evolution" && scenario != "math" {
-        err("fleet: --scenario must be compute, logo, evolution, or math (or pass --mode compute|hybrid)\n")
+    let (mode, scenario, arg_err) = resolve_fleet_args(args)
+    if arg_err != "" {
+        err("${arg_err}\n")
         return 2
     }
     let live = args.contains("--live")
@@ -665,7 +709,8 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let writer_id = ""
     let writer_cleanup = ""
     let compute_ok = false
-    let sec_ok = true
+    let sec_scanned = false
+    let sec_ok = false
     let summary = ""
 
     if scenario == "compute" {
@@ -680,7 +725,7 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
         }
         out("  [${mark(c1.exit_code == 0 && c1.no_credentials)}] compute1 ${c1.sandbox_id} (no_creds=${yes_no(c1.no_credentials)}) ${c1.stdout} ${c1.stderr}\n")
 
-        out("\n4. Compute Boat 2 (noEnv=true, zero credentials): independent cross-check via Store Boat\n")
+        out("\n4. Compute Boat 2 (noEnv=true, zero credentials): second compute check via Store Boat\n")
         let c2 = run_compute_script(COMPUTE_WORKER2_PY, st.url, st.token, 45)
         if c2.sandbox_id != "" {
             created.push(c2.sandbox_id.clone())
@@ -691,6 +736,9 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
         let (ver_j, vok, _) = store_get(st, "compute/verify.json")
         let ind_ok = false
         try { ind_ok = std.json.Cursor.new(std.bytes.of_str(ver_j)).bool_or("independent_ok", false)? } catch { std.json.Bad { .. } => () }
+        let hits = scan_text("${res_j}\n${ver_j}\n${c1.stdout}\n${c2.stdout}", "compute_output")
+        sec_scanned = true
+        sec_ok = hits.len() == 0
         let distinct = c1.sandbox_id != "" && c2.sandbox_id != "" && c1.sandbox_id != c2.sandbox_id && c1.sandbox_id != st.sandbox_id && c2.sandbox_id != st.sandbox_id
         compute_ok = distinct && c1.no_credentials && c2.no_credentials && c1.exit_code == 0 && c2.exit_code == 0 && rok && vok && ind_ok
         summary = "mode=compute | ${c2.stdout}"
@@ -716,6 +764,7 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
         } else {
             out("  [PASS] writer ${writer_id} proposed ${secs.len()} SVG candidates (${writer_cleanup})\n")
             let hits = scan_text(ask.reply, "logo_reply")
+            sec_scanned = true
             sec_ok = hits.len() == 0
             if sec_ok {
                 let idx: u64 = 1
@@ -766,6 +815,7 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
             out("  [FAIL] ${summary}\n")
         } else {
             let hits = scan_text(founders_json, "founders")
+            sec_scanned = true
             sec_ok = hits.len() == 0
             if sec_ok {
                 let (pok, pms) = store_put(st, "evo/gen0/founders.json", founders_json)
@@ -815,6 +865,7 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
         } else {
             out("  [PASS] writer ${writer_id} wrote ${secs.len()} approaches (${writer_cleanup})\n")
             let hits = scan_text(ask.reply, "math_reply")
+            sec_scanned = true
             sec_ok = hits.len() == 0
             if sec_ok {
                 let idx: u64 = 1
@@ -831,7 +882,7 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
                     if c1.cleanup == "stopped" { stopped.push(c1.sandbox_id.clone()) }
                 }
                 out("  [${mark(c1.exit_code == 0 && c1.no_credentials)}] compute1 ${c1.sandbox_id} ${c1.stdout}\n")
-                out("\n5. Compute Boat 2 (noEnv=true): independent arithmetic cross-check\n")
+                out("\n5. Compute Boat 2 (noEnv=true): second compute arithmetic check\n")
                 let c2 = run_compute_script(MATH_VERIFY_PY, st.url, st.token, 45)
                 if c2.sandbox_id != "" {
                     created.push(c2.sandbox_id.clone())
@@ -873,7 +924,7 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let (gate, decision) = write_fleet_receipt(
         out_dir, scenario, started, finished, model_name, st,
         writer_id, writer_cleanup, compute_ids, summary,
-        compute_ok, sec_ok, human_ok, created, stopped,
+        compute_ok, sec_scanned, sec_ok, human_ok, created, stopped,
     )
     out("\n6. Promotion gate & cleanup\n")
     out("  Decision: ${decision} (allowed=${gate.allowed}, reasons=${reasons_text(gate)})\n")

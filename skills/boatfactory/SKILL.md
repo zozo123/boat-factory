@@ -3,7 +3,7 @@ name: boatfactory
 description: Run Boat ensembles on boat.dev in two modes: compute-only fleets (noEnv=true, zero model credentials) or compute+intelligence fleets (writers propose, separate compute Boats verify), with a shared no-S3 Store Boat and a human promotion gate.
 ---
 
-# Boat factory harness skill (v3.0.0)
+# Boat factory harness skill (v3.0.1)
 
 **Boat factory is your low-maintenance, affordable BFF**
 

@@ -21,6 +21,76 @@ pub fn parse_lanes(raw: str) -> Vec<str> {
     out_v
 }
 
+pub fn resolve_autocaptain_args(args: Vec<str>) -> (str, Vec<str>, str) {
+    let empty: Vec<str> = []
+    let (has_mode, raw_mode, mode_err) = parse_flag(args, "--mode")
+    if mode_err != "" { return ("", empty, "autocaptain: ${mode_err}") }
+    let (has_lanes, raw_lanes, lanes_err) = parse_flag(args, "--lanes")
+    if lanes_err != "" { return ("", empty, "autocaptain: ${lanes_err}") }
+
+    let mode = ""
+    if has_mode {
+        mode = normalize_fleet_mode(raw_mode)
+        if mode == "" {
+            return ("", empty, "autocaptain: unknown --mode '${raw_mode}' (expected compute or hybrid)")
+        }
+    }
+
+    let lanes: Vec<str> = []
+    let has_compute_lane = false
+    let has_hybrid_lane = false
+    if has_lanes {
+        for part in raw_lanes.split(",") {
+            let s = part.trim().clone()
+            if s == "verify" { s = "compute".clone() }
+            if s == "compute" {
+                has_compute_lane = true
+                if !lanes.contains(s) { lanes.push(s) }
+            } else if s == "logo" || s == "evolution" || s == "math" {
+                has_hybrid_lane = true
+                if !lanes.contains(s) { lanes.push(s) }
+            } else {
+                return ("", empty, "autocaptain: unknown lane '${s}' in --lanes (expected compute, logo, evolution, or math)")
+            }
+        }
+        if lanes.len() == 0 {
+            return ("", empty, "autocaptain: --lanes requires at least one valid lane")
+        }
+    }
+
+    if mode == "compute" {
+        if has_hybrid_lane {
+            return ("", empty, "autocaptain: --mode compute conflicts with --lanes ${raw_lanes} (compute mode only runs the compute lane)")
+        }
+        let v: Vec<str> = []
+        v.push("compute")
+        return ("compute", v, "")
+    }
+    if mode == "hybrid" {
+        if has_compute_lane {
+            return ("", empty, "autocaptain: --mode hybrid conflicts with --lanes ${raw_lanes} (hybrid mode runs logo, evolution, or math)")
+        }
+        if lanes.len() == 0 {
+            lanes.push("logo")
+            lanes.push("math")
+        }
+        return ("hybrid", lanes, "")
+    }
+
+    if !has_lanes {
+        lanes.push("logo")
+        lanes.push("math")
+        return ("hybrid", lanes, "")
+    }
+    if has_compute_lane && has_hybrid_lane {
+        return ("", empty, "autocaptain: cannot mix compute lane with hybrid lanes (${raw_lanes})")
+    }
+    if has_compute_lane {
+        return ("compute", lanes, "")
+    }
+    ("hybrid", lanes, "")
+}
+
 pub fn print_autocaptain_plan(lanes: Vec<str>, grid_spec: str, mode: str) needs { std.sys.Stdio } {
     let g = if grid_spec == "" { "4x4".clone() } else { grid_spec.clone() }
     out("Boatfactory ${VERSION} — AutoCaptain Grid Fleet Manager (offline plan)\n\n")
@@ -64,8 +134,9 @@ pub fn run_lane_shared(
         let (ver, vok, _) = store_get(st, "compute/verify.json")
         let ind_ok = false
         try { ind_ok = std.json.Cursor.new(std.bytes.of_str(ver)).bool_or("independent_ok", false)? } catch { std.json.Bad { .. } => () }
+        let sec_hits = scan_text("${ver}\n${c1.stdout}\n${c2.stdout}", "compute")
         let distinct = c1.sandbox_id != "" && c2.sandbox_id != "" && c1.sandbox_id != c2.sandbox_id && c1.sandbox_id != st.sandbox_id && c2.sandbox_id != st.sandbox_id
-        res.ok = distinct && c1.no_credentials && c2.no_credentials && c1.exit_code == 0 && c2.exit_code == 0 && vok && ind_ok
+        res.ok = distinct && c1.no_credentials && c2.no_credentials && c1.exit_code == 0 && c2.exit_code == 0 && vok && ind_ok && sec_hits.len() == 0
         res.summary = "${c2.stdout}"
         if vok {
             ensure_parent(std.path.join(lane_dir, "verify.json"))
@@ -159,8 +230,11 @@ pub fn run_lane_shared(
 }
 
 pub fn cmd_autocaptain(args: Vec<str>) -> u8 needs { std.sys.Host } {
-    let mode = parse_fleet_mode(flag_value(args, "--mode"), "")
-    let lanes: Vec<str> = if mode == "compute" { let v: Vec<str> = []; v.push("compute"); v } else { parse_lanes(flag_value(args, "--lanes")) }
+    let (mode, lanes, arg_err) = resolve_autocaptain_args(args)
+    if arg_err != "" {
+        err("${arg_err}\n")
+        return 2
+    }
     let grid_spec = flag_value(args, "--grid")
     let live = args.contains("--live")
     let human_ok = args.contains("--human-ok")
@@ -256,4 +330,19 @@ test "parse_lanes defaults and filters valid scenarios" {
     assert d.len() == 2 && d[0] == "logo" && d[1] == "math"
     let c = parse_lanes("evolution,invalid,logo,logo")
     assert c.len() == 2 && c[0] == "evolution" && c[1] == "logo"
+}
+
+test "resolve_autocaptain_args rejects conflicts and unknown values" {
+    let (m1, l1, e1) = resolve_autocaptain_args(["--mode", "compute"])
+    assert e1 == "" && m1 == "compute" && l1.len() == 1 && l1[0] == "compute"
+    let (_, _, e2) = resolve_autocaptain_args(["--mode", "compute", "--lanes", "logo"])
+    assert e2 != ""
+    let (_, _, e3) = resolve_autocaptain_args(["--mode", "hybrid", "--lanes", "compute"])
+    assert e3 != ""
+    let (_, _, e4) = resolve_autocaptain_args(["--mode", "nonsense"])
+    assert e4 != ""
+    let (_, _, e5) = resolve_autocaptain_args(["--lanes", "logo,bogus"])
+    assert e5 != ""
+    let (m6, l6, e6) = resolve_autocaptain_args(["--lanes", "compute"])
+    assert e6 == "" && m6 == "compute" && l6.len() == 1 && l6[0] == "compute"
 }

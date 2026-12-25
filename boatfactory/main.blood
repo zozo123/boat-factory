@@ -117,16 +117,29 @@ pub fn main() -> u8 needs { std.sys.Host } {
     dispatch(std.os.args())
 }
 
-test "version is v3.0.0" {
-    assert VERSION == "v3.0.0"
+test "version is v3.0.1" {
+    assert VERSION == "v3.0.1"
 }
 
-test "parse_fleet_mode handles compute and hybrid" {
+test "parse_fleet_mode and resolve_fleet_args enforce valid non-conflicting targets" {
     assert parse_fleet_mode("compute", "") == "compute"
-    assert parse_fleet_mode("compute-only", "logo") == "compute"
+    assert parse_fleet_mode("nonsense", "") == ""
     assert parse_fleet_mode("", "compute") == "compute"
     assert parse_fleet_mode("", "logo") == "hybrid"
     assert parse_fleet_mode("hybrid", "math") == "hybrid"
+
+    let (m1, s1, e1) = resolve_fleet_args(["--mode", "compute"])
+    assert e1 == "" && m1 == "compute" && s1 == "compute"
+    let (m2, s2, e2) = resolve_fleet_args(["--mode", "hybrid", "--scenario", "math"])
+    assert e2 == "" && m2 == "hybrid" && s2 == "math"
+    let (_, _, e3) = resolve_fleet_args(["--mode", "compute", "--scenario", "logo"])
+    assert e3 != ""
+    let (_, _, e4) = resolve_fleet_args(["--mode", "hybrid", "--scenario", "compute"])
+    assert e4 != ""
+    let (_, _, e5) = resolve_fleet_args(["--mode", "nonsense"])
+    assert e5 != ""
+    let (_, _, e6) = resolve_fleet_args(["--scenario", "bogus"])
+    assert e6 != ""
 }
 
 test "sources lock has 20 repos, 10 from OpenAI" {

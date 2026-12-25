@@ -9,6 +9,22 @@ pub fn flag_value(args: Vec<str>, name: str) -> str {
     ""
 }
 
+pub fn parse_flag(args: Vec<str>, name: str) -> (bool, str, str) {
+    for i in 0..args.len() {
+        if args[i] == name {
+            if i + 1 >= args.len() {
+                return (true, "", "${name} requires a value")
+            }
+            let v = args[i + 1].trim().clone()
+            if v == "" || v.starts_with("--") {
+                return (true, "", "${name} requires a value")
+            }
+            return (true, v, "")
+        }
+    }
+    (false, "", "")
+}
+
 pub fn loop_case(label: str, kind: str, expected: str, program: str, writer: str, writer_cleanup: str, writer_model: str, err_text: str) -> LoopCase needs { std.sys.Host } {
     let check = if program == "" {
         Check { sandbox_id: "", no_env: true, exit_code: -1, stdout: "", expected: expected.clone(), no_credentials: false, matches: false, compute_ok: false, executed: false, error: "no program", cleanup: "" }

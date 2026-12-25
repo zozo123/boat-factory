@@ -232,7 +232,7 @@ jobs:
           cat > notes.md <<'EOF'
           **Boat factory is your low-maintenance, affordable BFF**
 
-          Standalone CLI binaries for **macOS** (Apple Silicon & Intel), **Windows** (x64 & ARM64), and **Linux** (amd64 & arm64, GLIBC <= 2.34). Written in [Blood 0.0.23](https://blood-lang.org/).
+          Standalone CLI binaries for **macOS** (Apple Silicon & Intel), **Windows** (x64 & ARM64), and **Linux** (amd64 & arm64, glibc 2.34+). Written in [Blood 0.0.23](https://blood-lang.org/).
 
           ### What you need on your machine
           - **No Boat CLI, no Blood toolchain, no Python, no AWS/S3 account required.**
@@ -243,8 +243,8 @@ jobs:
           - `boatfactory-darwin-amd64` — macOS Intel x64 (tested on `macos-15-intel`)
           - `boatfactory-windows-amd64.exe` — Windows x64 (tested on `windows-2025`)
           - `boatfactory-windows-arm64.exe` — Windows ARM64 (tested on `windows-11-arm`)
-          - `boatfactory-linux-amd64` — Linux x86_64, GLIBC <= 2.34 (tested on `ubuntu-24.04`)
-          - `boatfactory-linux-arm64` — Linux ARM64, GLIBC <= 2.34 (tested on `ubuntu-24.04-arm`)
+          - `boatfactory-linux-amd64` — Linux x86_64, glibc 2.34+ (tested on `ubuntu-24.04`)
+          - `boatfactory-linux-arm64` — Linux ARM64, glibc 2.34+ (tested on `ubuntu-24.04-arm`)
           - `checksums.txt` — SHA-256 checksums for every binary
           EOF
           gh release create "$GITHUB_REF_NAME" boatfactory-* checksums.txt \
