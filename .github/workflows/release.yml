@@ -4,13 +4,16 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   linux:
+    name: Build & verify Linux (${{ matrix.asset }})
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
@@ -22,61 +25,231 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install the Blood language and Clang
+      - name: Install Blood 0.0.23 and Clang
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q clang lld
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
           sh /tmp/install-blood.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Build
+      - name: Build and verify standalone CLI
         working-directory: boatfactory
         run: |
+          blood check
+          blood test
           blood build --release --target ${{ matrix.target }} -o ../${{ matrix.asset }}
-          ../${{ matrix.asset }} version
-      - name: Require portable glibc (highest GLIBC symbol at most 2.34)
+      - name: Require portable glibc (highest GLIBC symbol <= 2.34)
         run: |
           top=$(objdump -T ${{ matrix.asset }} | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -1)
           echo "highest GLIBC symbol: $top"
           if [ "$(printf '%s\n%s\n' "$top" 2.34 | sort -V | tail -1)" != "2.34" ]; then
             echo "${{ matrix.asset }} needs GLIBC_$top, above 2.34"; exit 1
           fi
+      - name: Smoke-test standalone binary
+        run: |
+          ver="boatfactory v$(grep 'version:' boatfactory/package.blood | awk -F'"' '{print $2}')"
+          cp ./${{ matrix.asset }} /tmp/bf-rel
+          chmod +x /tmp/bf-rel
+          (cd /tmp && /tmp/bf-rel > /dev/null && /tmp/bf-rel version | grep -x "$ver" && /tmp/bf-rel check && /tmp/bf-rel autocaptain > /dev/null && /tmp/bf-rel factory > /dev/null)
+          rm -f /tmp/bf-rel
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
+
   macos:
+    name: Build & verify macOS (arm64 + Intel x64)
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Install the Blood language
+      - name: Install Blood 0.0.23
         run: |
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
           sh /tmp/install-blood.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Build Apple Silicon
+      - name: Build Apple Silicon and Intel Mac
         working-directory: boatfactory
         run: |
+          blood check
+          blood test
           blood build --release --target macos-arm64 -o ../boatfactory-darwin-arm64
-          ../boatfactory-darwin-arm64 version
+          blood build --release --lto full --target macos-x64 -o ../boatfactory-darwin-amd64
+      - name: Verify Mach-O architectures and smoke-test Apple Silicon
+        run: |
+          file boatfactory-darwin-arm64 | grep -q "arm64"
+          file boatfactory-darwin-amd64 | grep -q "x86_64"
+          ver="boatfactory v$(grep 'version:' boatfactory/package.blood | awk -F'"' '{print $2}')"
+          cp ./boatfactory-darwin-arm64 /tmp/bf-rel
+          chmod +x /tmp/bf-rel
+          (cd /tmp && /tmp/bf-rel > /dev/null && /tmp/bf-rel version | grep -x "$ver" && /tmp/bf-rel check && /tmp/bf-rel autocaptain > /dev/null && /tmp/bf-rel factory > /dev/null)
+          rm -f /tmp/bf-rel
       - uses: actions/upload-artifact@v4
         with:
-          name: boatfactory-darwin
+          name: boatfactory-darwin-arm64
           path: boatfactory-darwin-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boatfactory-darwin-amd64
+          path: boatfactory-darwin-amd64
+
+  macos-intel-smoke:
+    name: Smoke-test Intel Mac (macos-15-intel)
+    needs: [macos]
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: boatfactory-darwin-amd64
+          path: /tmp/bf-intel
+      - name: Smoke-test standalone Intel Mac binary
+        run: |
+          ver="boatfactory v$(grep 'version:' boatfactory/package.blood | awk -F'"' '{print $2}')"
+          uname -m
+          chmod +x /tmp/bf-intel/boatfactory-darwin-amd64
+          (cd /tmp && /tmp/bf-intel/boatfactory-darwin-amd64 > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 version | grep -x "$ver" && /tmp/bf-intel/boatfactory-darwin-amd64 check && /tmp/bf-intel/boatfactory-darwin-amd64 autocaptain > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 factory > /dev/null)
+
+  windows:
+    name: Build & verify Windows (x64 + arm64)
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.23
+        run: |
+          $llvmBin = Join-Path $env:ProgramFiles "LLVM\bin"
+          if (Test-Path "$llvmBin\clang.exe") {
+            $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            $env:PATH = "$llvmBin;$env:PATH"
+          }
+          curl.exe -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.ps1 -o "$env:RUNNER_TEMP\install-blood.ps1"
+          pwsh -File "$env:RUNNER_TEMP\install-blood.ps1" -Version 0.0.23 -InstallRoot "$env:RUNNER_TEMP\blood" -NoPathUpdate
+          "$env:RUNNER_TEMP\blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Build Windows x64 and ARM64
+        working-directory: boatfactory
+        run: |
+          blood check
+          blood test
+          blood build --release --target windows-x64 -o ..\boatfactory-windows-amd64.exe
+          blood build --release --target windows-arm64 -o ..\boatfactory-windows-arm64.exe
+      - name: Smoke-test standalone Windows x64 binary
+        run: |
+          $pkg = Get-Content boatfactory/package.blood -Raw
+          $pkgVer = ([regex]::Match($pkg, 'version:\s*"([^"]+)"')).Groups[1].Value
+          $want = "boatfactory v$pkgVer"
+          $tmp = Join-Path $env:TEMP "bf-rel-x64"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          $exe = Join-Path $tmp "boatfactory.exe"
+          Copy-Item .\boatfactory-windows-amd64.exe $exe -Force
+          Push-Location $tmp
+          try {
+            & $exe | Out-Null; if ($LASTEXITCODE -ne 0) { throw "help failed" }
+            $got = (& $exe version).Trim(); if ($got -ne $want) { throw "version mismatch: $got != $want" }
+            & $exe check; if ($LASTEXITCODE -ne 0) { throw "check failed" }
+            & $exe autocaptain; if ($LASTEXITCODE -ne 0) { throw "autocaptain failed" }
+            & $exe factory; if ($LASTEXITCODE -ne 0) { throw "factory failed" }
+          } finally {
+            Pop-Location
+            Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boatfactory-windows-amd64.exe
+          path: boatfactory-windows-amd64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boatfactory-windows-arm64.exe
+          path: boatfactory-windows-arm64.exe
+
+  windows-arm64-smoke:
+    name: Smoke-test Windows ARM64 (windows-11-arm)
+    needs: [windows]
+    runs-on: windows-11-arm
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: boatfactory-windows-arm64.exe
+          path: ${{ runner.temp }}\bf-rel-arm64
+      - name: Smoke-test standalone Windows ARM64 binary
+        run: |
+          $pkg = Get-Content boatfactory/package.blood -Raw
+          $pkgVer = ([regex]::Match($pkg, 'version:\s*"([^"]+)"')).Groups[1].Value
+          $want = "boatfactory v$pkgVer"
+          $exe = Join-Path $env:RUNNER_TEMP "bf-rel-arm64\boatfactory-windows-arm64.exe"
+          Push-Location $env:TEMP
+          try {
+            & $exe | Out-Null; if ($LASTEXITCODE -ne 0) { throw "help failed" }
+            $got = (& $exe version).Trim(); if ($got -ne $want) { throw "version mismatch: $got != $want" }
+            & $exe check; if ($LASTEXITCODE -ne 0) { throw "check failed" }
+            & $exe autocaptain; if ($LASTEXITCODE -ne 0) { throw "autocaptain failed" }
+            & $exe factory; if ($LASTEXITCODE -ne 0) { throw "factory failed" }
+          } finally {
+            Pop-Location
+          }
+
   publish:
-    needs: [linux, macos]
-    runs-on: ubuntu-latest
+    name: Verify all 6 binaries & publish release
+    needs: [linux, macos, macos-intel-smoke, windows, windows-arm64-smoke]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-      - name: Checksums and release
+      - name: Require all 6 platform binaries and verify checksums
+        run: |
+          cd dist
+          expected=(
+            boatfactory-darwin-amd64
+            boatfactory-darwin-arm64
+            boatfactory-linux-amd64
+            boatfactory-linux-arm64
+            boatfactory-windows-amd64.exe
+            boatfactory-windows-arm64.exe
+          )
+          for f in "${expected[@]}"; do
+            if [ ! -s "$f" ]; then
+              echo "MISSING OR EMPTY REQUIRED BINARY: $f"
+              exit 1
+            fi
+          done
+          chmod +x boatfactory-darwin-* boatfactory-linux-*
+          ls -lh "${expected[@]}"
+          sha256sum "${expected[@]}" > checksums.txt
+          sha256sum -c checksums.txt
+          cat checksums.txt
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
-          ls -la
-          chmod +x boatfactory-*
-          sha256sum boatfactory-* > checksums.txt
-          cat checksums.txt
-          gh release create "$GITHUB_REF_NAME" boatfactory-* checksums.txt --repo "$GITHUB_REPOSITORY" --title "boatfactory $GITHUB_REF_NAME" --notes "boatfactory $GITHUB_REF_NAME, written in the Blood language (blood-lang.org). Run: boatfactory factory" || gh release upload "$GITHUB_REF_NAME" boatfactory-* checksums.txt --repo "$GITHUB_REPOSITORY" --clobber
+          cat > notes.md <<'EOF'
+          **Boat factory is your low-maintenance, affordable BFF**
+
+          Standalone CLI binaries for **macOS** (Apple Silicon & Intel), **Windows** (x64 & ARM64), and **Linux** (amd64 & arm64, GLIBC <= 2.34). Written in [Blood 0.0.23](https://blood-lang.org/).
+
+          ### What you need on your machine
+          - **No Boat CLI, no Blood toolchain, no Python, no AWS/S3 account required.**
+          - Only `BOAT_API_KEY` (from [boat.dev](https://boat.dev)) and your OS's built-in `curl` (`curl.exe` on Windows 10/11).
+
+          ### Included assets (all 6 smoke-tested on native GitHub Actions runners)
+          - `boatfactory-darwin-arm64` — macOS Apple Silicon (tested on `macos-15`)
+          - `boatfactory-darwin-amd64` — macOS Intel x64 (tested on `macos-15-intel`)
+          - `boatfactory-windows-amd64.exe` — Windows x64 (tested on `windows-2025`)
+          - `boatfactory-windows-arm64.exe` — Windows ARM64 (tested on `windows-11-arm`)
+          - `boatfactory-linux-amd64` — Linux x86_64, GLIBC <= 2.34 (tested on `ubuntu-24.04`)
+          - `boatfactory-linux-arm64` — Linux ARM64, GLIBC <= 2.34 (tested on `ubuntu-24.04-arm`)
+          - `checksums.txt` — SHA-256 checksums for every binary
+          EOF
+          gh release create "$GITHUB_REF_NAME" boatfactory-* checksums.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "boatfactory $GITHUB_REF_NAME" \
+            --notes-file notes.md \
+          || gh release upload "$GITHUB_REF_NAME" boatfactory-* checksums.txt \
+            --repo "$GITHUB_REPOSITORY" --clobber

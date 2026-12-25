@@ -2,35 +2,86 @@
   <img src="assets/banner.jpg" alt="Boat factory harbor workshop" width="100%" />
 </p>
 
-<h1 align="center">boatfactory v2.5</h1>
+<h1 align="center">boatfactory v2.5.3</h1>
 
 <p align="center">
   <strong>Boat factory is your low-maintenance, affordable BFF</strong>
 </p>
 
 <p align="center">
-  One binary, written in the <a href="https://blood-lang.org/">Blood language</a>. No Python on your machine.<br/>
-  Run a multi-Boat ensemble on <a href="https://boat.dev">boat.dev</a> with an in-RAM Store Boat (no Amazon S3 needed), separate compute-only verifiers, and a human promotion gate.
+  <a href="https://github.com/zozo123/boat-factory/actions/workflows/ci.yml"><img src="https://github.com/zozo123/boat-factory/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/zozo123/boat-factory/releases/latest"><img src="https://img.shields.io/github/v/release/zozo123/boat-factory?color=1F7A8C&label=release" alt="Latest Release" /></a>
+  <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-C97A36" alt="macOS, Windows, Linux" />
+  <img src="https://img.shields.io/badge/language-Blood%200.0.23-3A2618" alt="Blood 0.0.23" />
+</p>
+
+<p align="center">
+  One standalone CLI binary for <strong>Mac, Windows, and Linux</strong> — no Boat CLI, no Blood toolchain, and no Python on your machine.<br/>
+  Run multi-Boat ensembles on <a href="https://boat.dev">boat.dev</a> with an in-RAM Store Boat (no Amazon S3 needed), separate compute-only verifiers, and a human promotion gate.
 </p>
 
 ---
 
-## Quick start (for any Boat user)
+## Install & quick start (Mac, Windows, Linux)
 
-Download a prebuilt binary from the [latest release](https://github.com/zozo123/boat-factory/releases/latest) (`linux-amd64`, `linux-arm64`, or `darwin-arm64`). You only need **`BOAT_API_KEY`** and **`curl`** — no repo checkout, no Blood toolchain, no AWS/S3 account, and no Python on your machine.
+<p align="center">
+  <img src="assets/platforms.png" alt="One standalone CLI across Mac, Windows, and Linux" width="100%" />
+</p>
+
+You only need **`BOAT_API_KEY`** (from [boat.dev](https://boat.dev)) and your OS's built-in **`curl`** (`curl.exe` on Windows 10/11). No repo checkout, no Boat CLI, no Blood, no Python, and no AWS/S3 account required.
+
+### macOS (Apple Silicon & Intel)
 
 ```bash
-export BOAT_API_KEY="your-boat-api-key"
+# Apple Silicon (M1/M2/M3/M4):
+curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-darwin-arm64
+# Intel Mac:
+# curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-darwin-amd64
 
-# 1. Run a single custom task (writer Boat -> separate compute Boat -> human gate)
+chmod +x boatfactory
+./boatfactory version
+./boatfactory autocaptain   # offline plan (no API key needed)
+```
+
+### Windows (x64 & ARM64 — PowerShell)
+
+```powershell
+# Windows x64:
+curl.exe -fsSL -o boatfactory.exe https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-windows-amd64.exe
+# Windows ARM64:
+# curl.exe -fsSL -o boatfactory.exe https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-windows-arm64.exe
+
+.\boatfactory.exe version
+.\boatfactory.exe autocaptain   # offline plan (no API key needed)
+```
+
+### Linux (amd64 & arm64 — portable GLIBC &le; 2.34)
+
+```bash
+# Linux x86_64:
+curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-amd64
+# Linux ARM64:
+# curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-arm64
+
+chmod +x boatfactory
+./boatfactory version
+./boatfactory autocaptain   # offline plan (no API key needed)
+```
+
+### Run live ensembles on boat.dev
+
+Set `BOAT_API_KEY` (`export BOAT_API_KEY="..."` on macOS/Linux, or `$env:BOAT_API_KEY="..."` in PowerShell):
+
+```bash
+# 1. Single custom task: writer Boat -> separate compute Boat -> human gate
 ./boatfactory run --task "sum of squares of 1 to 10" --expect "385"
 
-# 2. Run a fleet ensemble (logo, evolution, or math) using the no-S3 Boat Store
+# 2. Fleet ensemble (logo, evolution, or math) using the no-S3 Boat Store
 ./boatfactory fleet --scenario logo --live
 ./boatfactory fleet --scenario evolution --live
 ./boatfactory fleet --scenario math --live
 
-# 3. Run AutoCaptain: a multi-lane grid sharing ONE Store Boat
+# 3. AutoCaptain: multi-lane grid sharing ONE Store Boat
 ./boatfactory autocaptain --live --lanes logo,math
 
 # 4. Benchmark the indie no-S3 Boat Store directly
@@ -42,7 +93,7 @@ export BOAT_API_KEY="your-boat-api-key"
 ## How the fleet works (and how indies skip Amazon S3)
 
 <p align="center">
-  <img src="assets/fleet-architecture.png" alt="boatfactory v2.5 AutoCaptain Fleet and Indie Boat Store architecture" width="100%" />
+  <img src="assets/fleet-architecture.png" alt="boatfactory v2.5.3 AutoCaptain Fleet and Indie Boat Store architecture" width="100%" />
 </p>
 
 - **Writer Boats (`noEnv=false`)** propose programs, SVG designs, or founder populations using Boat's built-in inference providers: **Codex** (`gpt-6.3-astra`, default) or **Claude Code** (`opus-5-6`, via `--model opus`). They never receive the Store Boat token and never check their own work.
@@ -89,6 +140,19 @@ Classical number-theory verification (not a new proof). Writer Boat `bx_h3zw52a2
 
 Read [POSSIBILITIES.md](POSSIBILITIES.md) (or run `boatfactory possibilities`) for the plain-language guide to what you can build with ensembles, how the fleet communicates, and how Boat Store works without S3.
 
+## Platform & GitHub Actions matrix
+
+Every push and every release tag is built and smoke-tested on 6 native OS runners. Releases fail closed if any binary is missing, if a Linux binary needs GLIBC above 2.34, or if SHA-256 checksum verification fails.
+
+| OS | Architecture | Release binary | Runtime needs | Smoke-tested runner |
+| --- | --- | --- | --- | --- |
+| macOS | Apple Silicon (`arm64`) | `boatfactory-darwin-arm64` | `BOAT_API_KEY` + built-in `curl` | `macos-15` |
+| macOS | Intel (`x86_64`) | `boatfactory-darwin-amd64` | `BOAT_API_KEY` + built-in `curl` | `macos-15-intel` |
+| Windows | x64 (`amd64`) | `boatfactory-windows-amd64.exe` | `BOAT_API_KEY` + built-in `curl.exe` | `windows-2025` |
+| Windows | ARM64 | `boatfactory-windows-arm64.exe` | `BOAT_API_KEY` + built-in `curl.exe` | `windows-11-arm` |
+| Linux | x86_64 (`amd64`) | `boatfactory-linux-amd64` | `BOAT_API_KEY` + `curl` (GLIBC &le; 2.34) | `ubuntu-24.04` |
+| Linux | ARM64 | `boatfactory-linux-arm64` | `BOAT_API_KEY` + `curl` (GLIBC &le; 2.34) | `ubuntu-24.04-arm` |
+
 ## Commands
 
 | Command | What it does |
@@ -107,8 +171,8 @@ Read [POSSIBILITIES.md](POSSIBILITIES.md) (or run `boatfactory possibilities`) f
 
 ## Dependencies
 
-- **Runtime (prebuilt release binary)**: `BOAT_API_KEY` (from [boat.dev](https://boat.dev)) and `curl`. Works from any folder, no repo checkout required.
-- **Model providers**: Uses Boat's built-in `codex` (`gpt-6.3-astra`, default) and `claude-code` (`opus-5-6`, `--model opus`) via the writer Boat.
+- **Runtime (prebuilt release binary)**: `BOAT_API_KEY` (from [boat.dev](https://boat.dev)) and `curl` (preinstalled on macOS, Windows 10/11, and standard Linux). No Boat CLI, no Blood, no Python, no repo checkout required.
+- **Model providers**: Uses Boat's built-in `codex` (`gpt-6.3-astra`, default) and `claude-code` (`opus-5-6`, via `--model opus`) via the writer Boat.
 - **Building from source**: [Blood 0.0.23](https://blood-lang.org/) and Clang 16+ (`cd boatfactory && blood build --release -o ../bin/boatfactory`).
 - **Default engine**: [CrystalFab](https://github.com/zozo123/crystalfab) (pinned `ce48e61502e5e88cb57483df5eacae41c02d31fb`, Apache-2.0). Never vendored; no second scheduler is added.
 

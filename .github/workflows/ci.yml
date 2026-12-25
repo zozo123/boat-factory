@@ -83,10 +83,8 @@ jobs:
           rm -f /tmp/boatfactory-standalone
 
   macos:
-    name: macOS (arm64 + Intel x64 LTO probe)
+    name: macOS (Apple Silicon + Intel x64)
     runs-on: macos-15
-    outputs:
-      has_x64: ${{ steps.x64.outputs.built }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Blood 0.0.23
@@ -94,33 +92,25 @@ jobs:
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
           sh /tmp/install-blood.sh
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Check, test, and build Apple Silicon (arm64)
+      - name: Check, test, and build arm64 + x64
         working-directory: boatfactory
         run: |
           blood --version
           blood check
           blood test
           blood build --release --target macos-arm64 -o ../boatfactory-darwin-arm64
-      - name: Smoke-test standalone Apple Silicon binary
+          blood build --release --lto full --target macos-x64 -o ../boatfactory-darwin-amd64
+      - name: Verify Mach-O architectures and smoke-test arm64
         run: |
+          file boatfactory-darwin-arm64 boatfactory-darwin-amd64
           file boatfactory-darwin-arm64 | grep -q "arm64"
+          file boatfactory-darwin-amd64 | grep -q "x86_64"
           ver="boatfactory v$(grep 'version:' boatfactory/package.blood | awk -F'"' '{print $2}')"
           cp ./boatfactory-darwin-arm64 /tmp/boatfactory-standalone
           chmod +x /tmp/boatfactory-standalone
           (cd /tmp && ./boatfactory-standalone > /dev/null && ./boatfactory-standalone version | grep -x "$ver" && ./boatfactory-standalone check && ./boatfactory-standalone autocaptain > /dev/null && ./boatfactory-standalone fleet --scenario logo > /dev/null && ./boatfactory-standalone factory > /dev/null)
           rm -f /tmp/boatfactory-standalone
-      - name: Probe Intel Mac (macos-x64) with --lto full
-        id: x64
-        working-directory: boatfactory
-        run: |
-          if blood build --release --lto full --target macos-x64 -o ../boatfactory-darwin-amd64; then
-            file ../boatfactory-darwin-amd64
-            echo "built=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "built=false" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/upload-artifact@v4
-        if: steps.x64.outputs.built == 'true'
         with:
           name: boatfactory-darwin-amd64-ci
           path: boatfactory-darwin-amd64
@@ -128,7 +118,6 @@ jobs:
   macos-intel-smoke:
     name: macOS Intel smoke test (macos-15-intel)
     needs: [macos]
-    if: needs.macos.outputs.has_x64 == 'true'
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
