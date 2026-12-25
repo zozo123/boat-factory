@@ -47,6 +47,8 @@ A **Boat** is a cloud Linux virtual machine from [boat.dev](https://boat.dev). C
 
 The local demo is a scripted CrystalFab replay. It uses fixtures, not a live model. Demo approvals are replay approvals, not Yossi's.
 
+The short theory is in [THEORY.md](THEORY.md): what we offer, the simplest unit, and how it scales to many grids.
+
 ## Demo
 
 The main demo is one command, the closed loop:
