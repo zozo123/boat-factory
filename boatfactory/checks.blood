@@ -40,17 +40,40 @@ pub fn source_rows() -> Vec<SourceRow> {
     rows
 }
 
+pub fn parent_path_any(path: str) -> str {
+    let p = std.path.parent(path) ?? ""
+    if p != "" && p != path { return p }
+    let s = path.trim().clone()
+    while s.len() > 1 && (s.ends_with("/") || s.ends_with("\\")) {
+        s = s[0..s.len() - 1].clone()
+    }
+    let b = std.bytes.of_str(s)
+    let i = b.len()
+    while i > 0 {
+        i -= 1
+        if b[i] == 47 || b[i] == 92 {
+            if i == 0 { return s[0..1].clone() }
+            return s[0..i].clone()
+        }
+    }
+    ""
+}
+
 pub fn find_root() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let home = env_var("BOAT_FACTORY_HOME").trim().clone()
     if home != "" && exists(std.path.join(home, "sources.lock.json")) { return home }
     let start = current_dir()
-    if start == "" { return "" }
+    if start == "" {
+        if exists("sources.lock.json") && exists("engine.lock.json") { return ".".clone() }
+        if exists("../sources.lock.json") && exists("../engine.lock.json") { return "..".clone() }
+        return ""
+    }
     let d = start.clone()
     loop {
         if exists(std.path.join(d, "sources.lock.json")) && exists(std.path.join(d, "engine.lock.json")) {
             return d.clone()
         }
-        let p = std.path.parent(d) ?? ""
+        let p = parent_path_any(d)
         if p == "" || p == d { break }
         d = p.clone()
     }
