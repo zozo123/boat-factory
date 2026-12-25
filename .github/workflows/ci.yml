@@ -12,15 +12,21 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
-      - name: Go tests and standalone binary build
+      - name: Go tests and standalone blood CLI build
         run: |
           go test -v ./...
-          go build -o bin/boat-factory ./cmd/boat-factory
-          ./bin/boat-factory help > /dev/null
-          ./bin/boat-factory theory > /dev/null
-          ./bin/boat-factory sources > /dev/null
-          ./bin/boat-factory crystalfab > /dev/null
-          ./bin/boat-factory plan --grids 10000 > /dev/null
+          CGO_ENABLED=0 go build -o bin/blood ./cmd/blood
+          CGO_ENABLED=0 go build -o bin/boat-factory ./cmd/boat-factory
+          ./bin/blood > /dev/null
+          ./bin/blood center > /dev/null
+          ./bin/blood insights > /dev/null
+          ./bin/blood theory > /dev/null
+          ./bin/blood sources > /dev/null
+          ./bin/blood crystalfab > /dev/null
+          ./bin/blood check > /dev/null
+          ./bin/blood anneal > /dev/null
+          ./bin/blood proof > /dev/null
+          ./bin/blood plan --grids 10000 > /dev/null
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

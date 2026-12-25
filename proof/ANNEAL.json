@@ -1,0 +1,108 @@
+{
+  "mode": "live-boat-compute",
+  "task": "sum of squares 1..10",
+  "expected": "385",
+  "timestamp_utc": "2026-12-25T01:30:40Z",
+  "sandbox_id": "bx_4g3249kx",
+  "cleanup": "stopped",
+  "round1_genomics_fold": [
+    {
+      "name": "formula_exact",
+      "round": 1,
+      "flow": "liquid:fast-small",
+      "command": "awk 'BEGIN{n=10; print n*(n+1)*(2*n+1)/6}'",
+      "runner": "live-boat-compute",
+      "output": "385",
+      "expected": "385",
+      "exit_code": 0,
+      "valid_shape": true,
+      "kept": true,
+      "duration_ms": 229
+    },
+    {
+      "name": "loop_exact",
+      "round": 1,
+      "flow": "liquid:escalated-loop",
+      "command": "awk 'BEGIN{s=0; for(i=1;i\u003c=10;i++) s+=i*i; print s}'",
+      "runner": "live-boat-compute",
+      "output": "385",
+      "expected": "385",
+      "exit_code": 0,
+      "valid_shape": true,
+      "kept": true,
+      "duration_ms": 176
+    },
+    {
+      "name": "off_by_one",
+      "round": 1,
+      "flow": "liquid:fast-small",
+      "command": "awk 'BEGIN{s=0; for(i=1;i\u003c10;i++) s+=i*i; print s}'",
+      "runner": "live-boat-compute",
+      "output": "285",
+      "expected": "385",
+      "exit_code": 0,
+      "valid_shape": false,
+      "kept": false,
+      "duration_ms": 220
+    },
+    {
+      "name": "linear_sum_bug",
+      "round": 1,
+      "flow": "liquid:fast-small",
+      "command": "awk 'BEGIN{s=0; for(i=1;i\u003c=10;i++) s+=i; print s}'",
+      "runner": "live-boat-compute",
+      "output": "55",
+      "expected": "385",
+      "exit_code": 0,
+      "valid_shape": false,
+      "kept": false,
+      "duration_ms": 189
+    }
+  ],
+  "round2_anneal_consensus": [
+    {
+      "name": "formula_exact#read1",
+      "round": 2,
+      "flow": "anneal:narrow-consensus",
+      "command": "awk 'BEGIN{n=10; print n*(n+1)*(2*n+1)/6}'",
+      "runner": "live-boat-compute",
+      "output": "385",
+      "expected": "385",
+      "exit_code": 0,
+      "valid_shape": true,
+      "kept": true,
+      "duration_ms": 172
+    },
+    {
+      "name": "formula_exact#read2",
+      "round": 2,
+      "flow": "anneal:narrow-consensus",
+      "command": "awk 'BEGIN{n=10; print n*(n+1)*(2*n+1)/6}'",
+      "runner": "live-boat-compute",
+      "output": "385",
+      "expected": "385",
+      "exit_code": 0,
+      "valid_shape": true,
+      "kept": true,
+      "duration_ms": 180
+    }
+  ],
+  "winner": "formula_exact",
+  "winner_gate": {
+    "allowed": false,
+    "reasons": [
+      "missing human OK"
+    ],
+    "test_result": "pass"
+  },
+  "rejected_candidate": "off_by_one",
+  "rejected_gate": {
+    "allowed": false,
+    "reasons": [
+      "failed compute check",
+      "missing human OK",
+      "failed test result"
+    ],
+    "test_result": "fail"
+  }
+}

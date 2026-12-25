@@ -28,7 +28,7 @@
 
 Boat factory is your low-maintenance, affordable BFF
 
-This private repository is a software factory for Yossi Eliaz.
+This repository is a software factory for Yossi Eliaz.
 It takes in 20 public GitHub repositories from [this X post](https://x.com/0xMovez/status/2136121766472827077) and runs work through [CrystalFab](https://github.com/zozo123/crystalfab), Yossi's evidence-gated factory.
 
 A **software factory** here means a fixed path from a work order to a reviewed change: agents may propose and test, and a person still decides whether to merge.
@@ -51,39 +51,43 @@ The local demo is a scripted CrystalFab replay. It uses fixtures, not a live mod
 
 The short theory is in [THEORY.md](THEORY.md): what we offer, the simplest unit, and how it scales to many grids.
 
-## Standalone CLI
+## Standalone CLI (`blood`)
 
-`boat-factory` is a single standalone Go binary that packs the factory context, theory, pinned sources, CrystalFab pin, promotion gate, grid planner, and live Boat runner behind one command line.
+`blood` is one standalone Go binary (also built as `boat-factory`) that packs the Boat factory command center, warm ASCII art, theory, OpenAI repo insights ([INSIGHTS.md](INSIGHTS.md)), CrystalFab pin, pre-run rules/security check, genomics/Liquid/protein-folding/annealing search demo, promotion gate, grid planner, and live Boat runner behind one command line.
 
 Build it from the repository root (requires Go 1.22+):
 
 ```bash
-CGO_ENABLED=0 go build -o bin/boat-factory ./cmd/boat-factory
-./bin/boat-factory
+CGO_ENABLED=0 go build -o bin/blood ./cmd/blood
+./bin/blood
 ```
 
-Running `boat-factory` with no arguments (or `boat-factory help`) prints the ASCII Boat logo, tagline, node kinds, default models, and command list.
+Running `blood` with no arguments (or `blood center`) opens the Blood Command Center: ASCII Boat art, tagline, both Boat node kinds, pinned CrystalFab engine, the 5 OpenAI-derived stages, the search demo, and all commands.
 
 ### Commands
 
-Built into the binary (no Python needed):
+Built into the binary (pure Go, no Python needed):
 
 | Command | What it does |
 | --- | --- |
-| `boat-factory help` | Print the logo, tagline, plain-words overview, two node kinds, and commands. |
-| `boat-factory theory` | Print the embedded `THEORY.md` (simplest unit, ensembles, grids, 10k scale plan). |
-| `boat-factory sources` | List the 20 pinned repos from the embedded `sources.lock.json` (`--stage`, `--json`). |
-| `boat-factory crystalfab` | Show the pinned CrystalFab repo (`zozo123/crystalfab` @ `ce48e61502e5`, Apache-2.0). Run `boat-factory crystalfab install` to clone that exact commit into `.cache/crystalfab`. |
-| `boat-factory models` | Show the default inference models: latest Codex (`codex` / `gpt-6.3-astra`) and Opus 5.6 (`claude-code` / `opus-5-6`). Pass `--live` to check Boat's live catalog. |
-| `boat-factory plan` | Plan an ensemble grid layout without starting live Boats (for example `boat-factory plan --grids 10000`). |
-| `boat-factory promote` | Run the promotion gate (`--compute-ok`, `--proof-present`, `--human-ok`, `--test-result`, `--test-result-file`). Exits 0 if allowed, 1 if rejected. |
-| `boat-factory run` | Run one live Boat node (`--mode compute` for `noEnv=true` compute-only, or `--mode inference --model codex|opus` for compute+inference; needs `BOAT_API_KEY`). Always stops the Boat it creates. |
+| `blood` / `blood center` | Print the Blood Command Center (ASCII art, tagline, nodes, CrystalFab, stages, commands). |
+| `blood anneal` | Run the genomics + Liquid + protein-folding + annealing search demo. Checks candidates locally by default, or on a live `noEnv=true` Boat compute VM with `--live`. Always holds passing winners until human OK. |
+| `blood check` | Run the pre-run OpenAI-derived rules and security review check (pinned engine, 20 pinned sources, secret/term scan). |
+| `blood insights` | Print the embedded [INSIGHTS.md](INSIGHTS.md) with one-line takeaways from all 10 pinned OpenAI repos. |
+| `blood theory` | Print the embedded [THEORY.md](THEORY.md) (simplest unit, search model, ensembles, grids, 10k scale plan). |
+| `blood sources` | List the 20 pinned repos from the embedded `sources.lock.json` (`--stage`, `--json`). |
+| `blood crystalfab` | Show the pinned CrystalFab repo (`zozo123/crystalfab` @ `ce48e61502e5`, Apache-2.0). Run `blood crystalfab install` to clone that exact commit into `.cache/crystalfab`. |
+| `blood models` | Show default inference models: latest Codex (`codex` / `gpt-6.3-astra`) and Opus 5.6 (`claude-code` / `opus-5-6`). Pass `--live` to check Boat's live catalog. |
+| `blood plan` | Plan an ensemble grid layout without starting live Boats (for example `blood plan --grids 10000`). |
+| `blood promote` | Run the promotion gate (`--compute-ok`, `--proof-present`, `--human-ok`, `--test-result`, `--test-result-file`). Exits 0 if allowed, 1 if held/rejected. |
+| `blood proof` | Print recorded proof (`--kind demo|final|grid|stress|anneal`, falls back to embedded demo proof). |
+| `blood run` | Run one live Boat node (`--mode compute` for `noEnv=true` compute-only, or `--mode inference --model codex|opus` for compute+inference; needs `BOAT_API_KEY`). Always stops the Boat it creates. |
 
-Wrapped Python factory commands (requires `python3` and this repository's `factory/` package):
+Optional Python-wrapped legacy replays (requires `python3` and this repository's `factory/` package):
 
-`boat-factory demo`, `boat-factory final`, `boat-factory grid`, `boat-factory stress`, `boat-factory proof`.
+`blood demo`, `blood final`, `blood grid`, `blood stress`.
 
-CrystalFab is packed as a pinned reference (`engine.lock.json` embedded in the binary) plus `boat-factory crystalfab install` rather than vendoring the full 23 MB upstream tree.
+CrystalFab is packed as a pinned reference (`engine.lock.json` embedded in the binary) plus `blood crystalfab install` rather than vendoring the full upstream tree.
 
 ## Demo
 

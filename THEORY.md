@@ -20,6 +20,15 @@ The **promotion gate** is the rule that decides whether a change may move forwar
 
 This unit is self-contained. It does not need the rest of the factory to run.
 
+## Search: genomics, Liquid, protein folding, annealing
+
+When a task has more than one way to solve it, the factory searches in small rounds (`blood anneal`):
+
+- **Genomics:** Split work into many small candidate pieces, read and compare their outputs, and keep only exact matches.
+- **Liquid:** Adapt the model and check flow to the task — start with a fast, small pass and escalate only when a candidate needs deeper work.
+- **Protein folding:** Judge a candidate only by whether it settles into a valid shape, meaning it passes the isolated compute check.
+- **Annealing:** Try several candidates in an early round, keep the better survivors, and narrow the search over rounds until one verified winner reaches the promotion gate.
+
 ## From one unit to ensembles and grids
 
 An **ensemble** is a small group of Boats working on one task. In this repo, one ensemble is 3 nodes: one compute+inference node writes, and two compute nodes check the same program.

@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"encoding/json"
@@ -11,8 +11,8 @@ type GateDecision struct {
 	TestResult string   `json:"test_result"`
 }
 
-// classifyTestResult mirrors factory/promotion.py: pass, fail, empty, or forged.
-func classifyTestResult(raw any) string {
+// ClassifyTestResult mirrors factory/promotion.py: pass, fail, empty, or forged.
+func ClassifyTestResult(raw any) string {
 	if raw == nil {
 		return "empty"
 	}
@@ -38,7 +38,6 @@ func classifyTestResult(raw any) string {
 		if !ok || exitRaw == nil {
 			return "forged"
 		}
-		// JSON numbers unmarshal as float64 (or json.Number if UseNumber).
 		exitZero := false
 		switch ec := exitRaw.(type) {
 		case float64:
@@ -66,7 +65,7 @@ func classifyTestResult(raw any) string {
 	}
 }
 
-func decidePromotion(computeOK, proofPresent, humanOK bool, testResult any) GateDecision {
+func DecidePromotion(computeOK, proofPresent, humanOK bool, testResult any) GateDecision {
 	reasons := make([]string, 0)
 	if !computeOK {
 		reasons = append(reasons, "failed compute check")
@@ -77,7 +76,7 @@ func decidePromotion(computeOK, proofPresent, humanOK bool, testResult any) Gate
 	if !humanOK {
 		reasons = append(reasons, "missing human OK")
 	}
-	status := classifyTestResult(testResult)
+	status := ClassifyTestResult(testResult)
 	switch status {
 	case "empty":
 		reasons = append(reasons, "empty test result")
