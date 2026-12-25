@@ -25,7 +25,7 @@ jobs:
       - name: boatfactory commands (repo & standalone /tmp check, no live Boats)
         run: |
           ./bin/boatfactory > /dev/null
-          ./bin/boatfactory version | grep -x "boatfactory v2.5.1"
+          ./bin/boatfactory version | grep -x "boatfactory v2.5.2"
           ./bin/boatfactory check
           ./bin/boatfactory context > /dev/null
           ./bin/boatfactory context --skill > /dev/null
@@ -45,7 +45,7 @@ jobs:
           ./bin/boatfactory factory
           # Verify standalone binary works outside the repo checkout (for all Boat users)
           cp ./bin/boatfactory /tmp/boatfactory-standalone
-          (cd /tmp && ./boatfactory-standalone version | grep -x "boatfactory v2.5.1" && ./boatfactory-standalone check && ./boatfactory-standalone fleet --scenario logo > /dev/null)
+          (cd /tmp && ./boatfactory-standalone version | grep -x "boatfactory v2.5.2" && ./boatfactory-standalone check && ./boatfactory-standalone fleet --scenario logo > /dev/null)
           rm -f /tmp/boatfactory-standalone
       - name: No Python in the product path
         run: |

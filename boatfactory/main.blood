@@ -115,8 +115,8 @@ pub fn main() -> u8 needs { std.sys.Host } {
     dispatch(std.os.args())
 }
 
-test "version is v2.5.1" {
-    assert VERSION == "v2.5.1"
+test "version is v2.5.2" {
+    assert VERSION == "v2.5.2"
 }
 
 test "sources lock has 20 repos, 10 from OpenAI" {

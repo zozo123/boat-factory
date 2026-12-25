@@ -13,7 +13,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: linux-x64
             asset: boatfactory-linux-amd64
           - os: ubuntu-24.04-arm
@@ -33,6 +33,13 @@ jobs:
         run: |
           blood build --release --target ${{ matrix.target }} -o ../${{ matrix.asset }}
           ../${{ matrix.asset }} version
+      - name: Require portable glibc (highest GLIBC symbol at most 2.34)
+        run: |
+          top=$(objdump -T ${{ matrix.asset }} | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -1)
+          echo "highest GLIBC symbol: $top"
+          if [ "$(printf '%s\n%s\n' "$top" 2.34 | sort -V | tail -1)" != "2.34" ]; then
+            echo "${{ matrix.asset }} needs GLIBC_$top, above 2.34"; exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
