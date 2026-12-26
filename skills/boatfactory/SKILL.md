@@ -3,7 +3,7 @@ name: boatfactory
 description: Run verified local repo/worktree dev loops, multi-track fan-out waves, parallel harness races (auto, claude, codex, pi, opencode, prime, kimi, mistral, antigravity), cross-family reviews, interactive attach, and safe managed cleanup on boat.dev with a local ledger (~/.boatfactory) and a human approval gate.
 ---
 
-# Boat factory skill (v5.0.1)
+# Boat factory skill (v5.1.0)
 
 **Boat factory is your low-maintenance, affordable BFF**
 

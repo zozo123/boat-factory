@@ -18,10 +18,10 @@ pub fn engine_commit() -> str {
 
 pub struct SourceRow { n: u64, stage: str, full_name: str, commit: str, license: str }
 
-pub fn source_rows() -> Vec<SourceRow> {
+pub fn source_rows_from(text: str) -> Vec<SourceRow> {
     let rows: Vec<SourceRow> = []
     try {
-        let top = std.json.Cursor.new(std.bytes.of_str(SOURCES_LOCK))
+        let top = std.json.Cursor.new(std.bytes.of_str(text))
         let repos = top.field("repos")?
         let i = 0
         while repos.next_elem()? is .Some(r) {
@@ -38,6 +38,10 @@ pub fn source_rows() -> Vec<SourceRow> {
         std.json.Bad { .. } => (),
     }
     rows
+}
+
+pub fn source_rows() -> Vec<SourceRow> {
+    source_rows_from(SOURCES_LOCK)
 }
 
 pub fn parent_path_any(path: str) -> str {
@@ -95,7 +99,7 @@ pub fn run_checks(root: str) -> CheckReport needs { std.sys.Fs, std.sys.Env } {
     let engine_ok = pin_name == "zozo123/crystalfab" && pin.len() == 40 && pin == engine_commit()
     checks.push(CheckItem { name: "rules:pinned-engine", passed: engine_ok, detail: "${pin_name} @ ${short(pin, 12)}" })
 
-    let rows = source_rows()
+    let rows = source_rows_from(sources_text)
     let openai: u64 = 0
     let bad_pins: u64 = 0
     for r in rows {
@@ -183,5 +187,37 @@ pub fn scan_text(text: str, label: str) -> Vec<str> needs { std.sys.Env } {
     let forbidden = "${"is"}${"lo"}"
     if key.len() >= 8 && text.contains(key) { hits.push("${label}:BOAT_API_KEY") }
     if std.text.ascii_lower_str(text).contains(forbidden) { hits.push("${label}:forbidden-term") }
+    if text.contains("-----BEGIN ") && text.contains("PRIVATE KEY-----") { hits.push("${label}:private-key") }
+    if text.contains("ghp_") || text.contains("github_pat_") { hits.push("${label}:github-token") }
+    if text.contains("sk-ant-") { hits.push("${label}:anthropic-key") }
+    if text.contains("AKIA") && text.len() >= 20 {
+        let raw = std.bytes.of_str(text)
+        let i: u64 = 0
+        while i + 20 <= text.len() {
+            if text[i..i + 4] == "AKIA" {
+                let all_alnum = true
+                for j in (i + 4)..(i + 20) {
+                    let b = raw[j]
+                    let ok_ch = (b >= 65 && b <= 90) || (b >= 48 && b <= 57)
+                    if !ok_ch { all_alnum = false; break }
+                }
+                if all_alnum { hits.push("${label}:aws-access-key"); break }
+            }
+            i += 1
+        }
+    }
     hits
+}
+
+
+test "scan_text catches common secret formats and source_rows_from parses local text" {
+    provide { std.sys.Host } {
+        assert scan_text("clean code", "t").len() == 0
+        assert scan_text("-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----", "t").contains("t:private-key")
+        assert scan_text("token = ghp_1234567890abcdef", "t").contains("t:github-token")
+        assert scan_text("key = sk-ant-api03-secret", "t").contains("t:anthropic-key")
+        assert scan_text("aws = AKIA1234567890ABCDEF", "t").contains("t:aws-access-key")
+    }
+    assert source_rows_from("{\"repos\":[]}").len() == 0
+    assert source_rows_from(SOURCES_LOCK).len() == 20
 }

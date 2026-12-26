@@ -57,7 +57,10 @@ pub fn ask_fleet_writer(prompt: str, provider: str, model: str) -> Ask needs { s
         a.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
         return a
     }
-    let body = "{\"prompt\": ${json_quote(prompt)}, \"provider\": ${json_quote(provider)}, \"new\": true, \"model\": ${json_quote(model)}}"
+    let body = "{\"prompt\": ${json_quote(prompt)}, \"new\": true"
+    if provider.trim() != "" { body.push(", \"provider\": ${json_quote(provider.trim())}") }
+    if model.trim() != "" && model.trim() != "boat default" { body.push(", \"model\": ${json_quote(model.trim())}") }
+    body.push("}")
     let q = boat_call("POST", "/sandboxes/${id}/prompt", body)
     if q.error != "" {
         a.error = q.error.clone()
@@ -78,6 +81,7 @@ pub fn ask_fleet_writer(prompt: str, provider: str, model: str) -> Ask needs { s
         return a
     }
     let status = ""
+    let completed = false
     for _ in 0..180 {
         let p = boat_call("GET", "/sandboxes/${id}/prompts/${pid}", "")
         if p.error != "" { a.error = p.error.clone(); break }
@@ -89,11 +93,16 @@ pub fn ask_fleet_writer(prompt: str, provider: str, model: str) -> Ask needs { s
             status = run.str_or("status", "")?
             a.model = run.str_or("model", "")?
         } catch { std.json.Bad { .. } => () }
-        if done || status == "finished" || status == "completed" || status == "failed" || status == "error" || status == "cancelled" { break }
+        if done || status == "finished" || status == "completed" || status == "failed" || status == "error" || status == "cancelled" {
+            completed = true
+            break
+        }
         sleep_s(2)
     }
     a.status = status.clone()
-    if a.error == "" && (status == "failed" || status == "error" || status == "cancelled") {
+    if a.error == "" && !completed {
+        a.error = "prompt timed out waiting for completion (last status: ${status})"
+    } else if a.error == "" && (status == "failed" || status == "error" || status == "cancelled") {
         a.error = "prompt ended with status ${status}"
     }
     if a.error == "" {
@@ -125,14 +134,18 @@ pub fn run_compute_script(script_py: str, arg1: str, arg2: str, timeout_s: i64) 
         j.error = ready
     } else {
         let creds = boat_command(id, CRED_CHECK, 30)
-        j.no_credentials = creds.error == "" && creds.stdout.trim() == "no-credentials"
-        let b64 = std.enc.base64_str(std.bytes.of_str(script_py), std.enc.Base64.Standard)
-        let cmd = "echo ${b64} | base64 -d > /tmp/worker.py && python3 /tmp/worker.py ${arg1} ${arg2}"
-        let r = boat_command(id, cmd, timeout_s)
-        j.exit_code = r.exit_code
-        j.stdout = r.stdout.trim().clone()
-        j.stderr = r.stderr.trim().clone()
-        j.error = r.error.clone()
+        j.no_credentials = creds.error == "" && creds.exit_code == 0 && creds.stdout.trim() == "no-credentials"
+        if !j.no_credentials {
+            j.error = if creds.error != "" { "credential isolation check failed: ${creds.error}" } else { "credential isolation check failed on compute Boat" }
+        } else {
+            let b64 = std.enc.base64_str(std.bytes.of_str(script_py), std.enc.Base64.Standard)
+            let cmd = "echo ${b64} | base64 -d > /tmp/worker.py && python3 /tmp/worker.py ${arg1} ${arg2}"
+            let r = boat_command(id, cmd, timeout_s)
+            j.exit_code = r.exit_code
+            j.stdout = r.stdout.trim().clone()
+            j.stderr = r.stderr.trim().clone()
+            j.error = r.error.clone()
+        }
     }
     j.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
     j
@@ -681,7 +694,8 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let started = now_utc()
     let resolved = resolve_model(model_preset)
     let provider = resolved.0
-    let model_name = if mode == "compute" { "none (compute-only)".clone() } else { writer_display(provider, resolved.1) }
+    let model_api = resolved.1
+    let model_name = if mode == "compute" { "none (compute-only)".clone() } else { writer_display(provider, model_api) }
     out("Boatfactory ${VERSION} — Fleet Run (${scenario}, mode: ${mode}, writer: ${model_name})\n\n")
 
     out("1. Pre-run audit & CrystalFab engine\n")
@@ -753,7 +767,7 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
         }
     } else if scenario == "logo" {
         out("\n3. Writer Boat (noEnv=false): proposing 3 SVG logo candidates\n")
-        let ask = ask_fleet_writer(logo_prompt(root), provider, model_name)
+        let ask = ask_fleet_writer(logo_prompt(root), provider, model_api)
         writer_id = ask.sandbox_id.clone()
         writer_cleanup = ask.cleanup.clone()
         if writer_id != "" { created.push(writer_id.clone()); if writer_cleanup == "stopped" { stopped.push(writer_id.clone()) } }
@@ -805,7 +819,7 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
         }
     } else if scenario == "evolution" {
         out("\n3. Writer Boat (noEnv=false): proposing 4 founder clades\n")
-        let ask = ask_fleet_writer(evolution_prompt(root), provider, model_name)
+        let ask = ask_fleet_writer(evolution_prompt(root), provider, model_api)
         writer_id = ask.sandbox_id.clone()
         writer_cleanup = ask.cleanup.clone()
         if writer_id != "" { created.push(writer_id.clone()); if writer_cleanup == "stopped" { stopped.push(writer_id.clone()) } }
@@ -854,7 +868,7 @@ pub fn cmd_fleet(args: Vec<str>) -> u8 needs { std.sys.Host } {
         }
     } else {
         out("\n3. Writer Boat (noEnv=false): writing 3 distinct solvers for x^2 - 61*y^2 = 1\n")
-        let ask = ask_fleet_writer(math_prompt(root), provider, model_name)
+        let ask = ask_fleet_writer(math_prompt(root), provider, model_api)
         writer_id = ask.sandbox_id.clone()
         writer_cleanup = ask.cleanup.clone()
         if writer_id != "" { created.push(writer_id.clone()); if writer_cleanup == "stopped" { stopped.push(writer_id.clone()) } }

@@ -1,6 +1,6 @@
 namespace boatfactory
 
-pub const VERSION: str = "v5.0.1"
+pub const VERSION: str = "v5.1.0"
 pub const TAGLINE: str = "Boat factory is your low-maintenance, affordable BFF"
 
 pub fn out(s: str) needs { std.sys.Stdio } {
@@ -136,6 +136,17 @@ pub fn pad_left(s: str, n: u64) -> str {
 pub fn short(s: str, n: u64) -> str {
     if s.len() <= n { return s.clone() }
     s[0..s.floor_char_boundary(n)].clone()
+}
+
+pub fn head_tail(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes { return s.clone() }
+    let sep = "\n... [truncated] ...\n"
+    if max_bytes <= sep.len() + 16 { return short(s, max_bytes) }
+    let budget = max_bytes - sep.len()
+    let head_len = s.floor_char_boundary(budget / 3)
+    let tail_len = budget - (budget / 3)
+    let tail_start = s.floor_char_boundary(s.len() - tail_len)
+    "${s[0..head_len]}${sep}${s[tail_start..s.len()]}"
 }
 
 pub fn json_quote(s: str) -> str {

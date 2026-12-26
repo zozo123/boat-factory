@@ -558,14 +558,15 @@ pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_con
     let status = ""
     let run_err = ""
     let resolved_model = model.clone()
+    let completed = false
     for _ in 0..240 {
         let p = boat_call("GET", "/sandboxes/${id}/prompts/${pid}", "")
         if p.error != "" {
-            if is_infra_error(p.status, p.error) {
+            if p.status != 401 && p.status != 403 && is_infra_error(p.status, p.error) {
                 sleep_s(3)
                 continue
             }
-            return ("", resolved_model, p.error, true)
+            return ("", resolved_model, add_provider_setup_hint(p.error), true)
         }
         let done = false
         try {
@@ -579,8 +580,14 @@ pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_con
             let m = run.str_or("model", "")?
             if m != "" { resolved_model = m.clone() }
         } catch { std.json.Bad { .. } => () }
-        if done || status == "finished" || status == "completed" || status == "failed" || status == "error" || status == "cancelled" { break }
+        if done || status == "finished" || status == "completed" || status == "failed" || status == "error" || status == "cancelled" {
+            completed = true
+            break
+        }
         sleep_s(3)
+    }
+    if !completed {
+        return ("", resolved_model, "prompt timed out waiting for completion (last status: ${status})", true)
     }
     if status == "failed" || status == "error" || status == "cancelled" {
         let detail = if run_err != "" { "prompt ended with status ${status}: ${run_err}" } else { "prompt ended with status ${status}" }
@@ -634,15 +641,19 @@ pub fn check_on_compute(program: str, expected: str) -> Check needs { std.sys.Pr
     let id = c.body.clone()
     let ready = boat_wait_ready(id)
     if ready != "" { r.error = ready } else {
-        let res = boat_command(id, check_command(program), 40)
-        r.executed = true
-        if res.error != "" { r.error = res.error.clone() } else {
-            let creds = boat_command(id, CRED_CHECK, 40)
-            r.exit_code = res.exit_code
-            r.stdout = res.stdout.trim().clone()
-            r.no_credentials = creds.error == "" && creds.stdout.trim() == "no-credentials"
-            r.matches = r.exit_code == 0 && r.stdout == expected
-            r.compute_ok = r.matches && r.no_credentials
+        let creds = boat_command(id, CRED_CHECK, 40)
+        r.no_credentials = creds.error == "" && creds.exit_code == 0 && creds.stdout.trim() == "no-credentials"
+        if !r.no_credentials {
+            r.error = if creds.error != "" { "credential isolation check failed: ${creds.error}" } else { "credential isolation check failed on compute Boat" }
+        } else {
+            let res = boat_command(id, check_command(program), 40)
+            if res.error != "" { r.error = res.error.clone() } else {
+                r.executed = true
+                r.exit_code = res.exit_code
+                r.stdout = res.stdout.trim().clone()
+                r.matches = r.exit_code == 0 && r.stdout == expected
+                r.compute_ok = r.matches && r.no_credentials
+            }
         }
     }
     r.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
@@ -848,7 +859,7 @@ pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sy
     let matched: Vec<ManagedBoat> = []
     for b in managed {
         if run_filter != "" && b.run_id != run_filter { continue }
-        let is_active = b.state == "running" || b.state == "ready" || b.state == "provisioned" || b.state == "cloning"
+        let is_active = b.state == "running" || b.state == "ready" || b.state == "idle" || b.state == "provisioned" || b.state == "cloning"
         if is_active && !include_running { continue }
         matched.push(b.clone())
     }

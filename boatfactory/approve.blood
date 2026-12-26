@@ -63,6 +63,16 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                 if reason == "" && c.str_or("kind", "")? == "workspace_loop" {
                     if c.str_or("base_sha", "")?.trim() == "" { reason = "workspace_loop receipt missing base_sha" }
                     else if c.str_or("patch_sha256", "")?.trim() == "" { reason = "workspace_loop receipt missing patch_sha256" }
+                    else {
+                        reason = bool_field_reason(c, "no_credentials", "")?
+                        if reason == "" {
+                            if c.get_field("checker_exit_code")? is .Some(ev) {
+                                if !(ev.kind()? is std.json.Kind.Number) || ev.as_i64()? != 0 {
+                                    reason = "workspace_loop receipt recorded non-zero checker_exit_code"
+                                }
+                            }
+                        }
+                    }
                 }
                 if reason == "" { reason = counts_reason(c)? }
             }
@@ -87,9 +97,14 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                     f.has_compute = true
                     f.compute_ok = ok
                     f.source = "compute_boat"
+                    if c.get_field("output")? is .Some(out_obj) {
+                        if out_obj.kind()? is std.json.Kind.Object {
+                            reason = bool_field_reason(out_obj, "saved", "")?
+                        }
+                    }
                     let has_c = c.get_field("boats_created")? is .Some(_)
                     let has_s = c.get_field("boats_stopped")? is .Some(_)
-                    if has_c || has_s { reason = counts_reason(c)? }
+                    if reason == "" && (has_c || has_s) { reason = counts_reason(c)? }
                 }
             }
         } else if c.get_field("all_ok")? is .Some(v) {
@@ -217,4 +232,16 @@ test "receipt approval rejects workspace_loop infra_error or missing SHA binding
     assert !receipt_passes(infra)
     let no_sha = receipt_facts("{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"sec_ok\":true,\"infra_error\":false,\"base_sha\":\"\",\"patch_sha256\":\"def456\",\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}")
     assert !receipt_passes(no_sha)
+}
+
+
+test "receipt_facts rejects workspace_loop with failed checker exit or credentials and unsaved run receipts" {
+    let bad_exit = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":true,\"checker_exit_code\":1,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
+    assert !receipt_passes(receipt_facts(bad_exit))
+    let bad_creds = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":false,\"checker_exit_code\":0,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
+    assert !receipt_passes(receipt_facts(bad_creds))
+    let good_loop = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":true,\"checker_exit_code\":0,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
+    assert receipt_passes(receipt_facts(good_loop))
+    let unsaved_run = "{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true},\"security_scan\":{\"clean\":true},\"output\":{\"saved\":false},\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
+    assert !receipt_passes(receipt_facts(unsaved_run))
 }

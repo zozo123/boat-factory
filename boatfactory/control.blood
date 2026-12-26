@@ -234,7 +234,12 @@ pub fn cmd_apply(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.
     while i < args.len() {
         let a = args[i].clone()
         if a == "--workspace" { i += 2; continue }
-        if a.starts_with("-") { i += 1; continue }
+        if a == "--json" || a == "--human-ok" { i += 1; continue }
+        if a.starts_with("-") {
+            let msg = "unknown flag for apply: ${a} (allowed: --workspace <dir>, --human-ok, --json)"
+            if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("apply: ${msg}\n") }
+            return 2
+        }
         if target == "" { target = a.clone() }
         i += 1
     }
@@ -331,12 +336,17 @@ pub fn cmd_diff(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
     let patch_sha = json_str(text, "patch_sha256")
     let patch_path = json_str(text, "patch_path")
     let rec_ws = json_str(text, "workspace")
+    let verify_cmd = json_str(text, "verify_cmd")
     let review_v = json_str(text, "review_verdict")
+    let rf = receipt_facts(text)
+    let receipt_ok = receipt_passes(rf)
+    let receipt_reason = if !rf.readable { "unreadable receipt".clone() } else if !rf.has_compute || !rf.compute_ok { "compute check did not pass".clone() } else { rf.evidence_reason.clone() }
     let target_ws = if ws_override != "" { ws_override.clone() } else { rec_ws.clone() }
     let patch_body = if patch_path != "" && exists(patch_path) { read_or(patch_path, "") } else { "" }
     let actual_sha = if patch_path != "" && exists(patch_path) { sha256_file(patch_path) } else { "" }
     let hash_ok = patch_sha != "" && actual_sha == patch_sha
     let (paths_ok, paths_err) = validate_patch_paths(patch_body)
+    let (diff_files, diff_added, diff_removed) = patch_diffstat(patch_body)
     let base_ok = false
     let head_sha = ""
     let apply_clean = false
@@ -351,14 +361,16 @@ pub fn cmd_diff(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
             apply_clean = ck.ok
         }
     }
-    let all_ok = hash_ok && paths_ok && base_ok
+    let all_ok = receipt_ok && hash_ok && paths_ok && base_ok && apply_clean
     if as_json {
         out("{\"ok\": ${all_ok}, \"run_id\": ${json_quote(run_id)}, \"workspace\": ${json_quote(target_ws)}, \"base_sha\": ${json_quote(base_sha)}, \"head_sha\": ${json_quote(head_sha)}, \"base_ok\": ${base_ok}, \"patch_sha256\": ${json_quote(patch_sha)}, \"hash_ok\": ${hash_ok}, \"paths_ok\": ${paths_ok}, \"paths_error\": ${json_quote(paths_err)}, \"apply_check_ok\": ${apply_clean}, \"review_verdict\": ${json_quote(review_v)}, \"patch_bytes\": ${patch_body.len()}, \"patch\": ${json_quote(patch_body)}}\n")
         return if all_ok { 0 } else { 1 }
     }
     out("Boatfactory ${VERSION} — Patch Preview (${run_id})\n\n")
     out("  workspace:    ${target_ws} (receipt base ${short(base_sha, 12)}, current HEAD ${short(head_sha, 12)}, match=${yes_no(base_ok)})\n")
-    out("  patch:        ${patch_path} (${patch_body.len()} bytes, sha256=${short(patch_sha, 16)}, match=${yes_no(hash_ok)})\n")
+    out("  receipt:      ${if receipt_ok { "PASS" } else { "FAIL (${receipt_reason})" }}\n")
+    if verify_cmd != "" { out("  verify_cmd:   ${verify_cmd}\n") }
+    out("  patch:        ${patch_path} (${patch_body.len()} bytes, ${diff_files} files, +${diff_added}/-${diff_removed}, sha256=${short(patch_sha, 16)}, match=${yes_no(hash_ok)})\n")
     out("  path safety:  ${yes_no(paths_ok)}${if paths_err != "" { " (${paths_err})" } else { "" }}\n")
     out("  git apply:    ${if apply_clean { "clean (--check passed)" } else { "would not apply cleanly" }}\n")
     if review_v != "" { out("  review:       ${review_v}\n") }
