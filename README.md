@@ -19,16 +19,18 @@
 
 A **Boat** is a small, disposable Linux virtual machine on [boat.dev](https://boat.dev).
 
-The main path is simple:
-
-1. A **writer Boat** writes a small program or a code change.
+1. A **writer Boat** writes a small program or a **patch** (proposed changes to your files).
 2. A separate **compute Boat** checks it. The checker starts with `noEnv=true`, which means it gets no account secrets and no AI keys.
 3. A person decides whether the result moves forward.
 
 The separate check is enforced. If the check is missing, skipped, or runs on the same Boat that wrote the work, the result cannot pass. **CrystalFab** ([zozo123/crystalfab](https://github.com/zozo123/crystalfab), Apache-2.0) is the default engine. It is pinned in `engine.lock.json` and is not copied into this repo.
 
 <p align="center">
-  <img src="assets/overview.png" alt="How a run works: your computer plans the run, Boats on boat.dev do the work and the checking, and a person approves." width="100%" />
+  <a href="#use-cases">Use cases</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#change-a-local-repo">Change a repo</a> ·
+  <a href="#a-person-approves">Approve</a> ·
+  <a href="#all-commands">Commands</a>
 </p>
 
 ## Use cases
@@ -44,7 +46,7 @@ The separate check is enforced. If the check is missing, skipped, or runs on the
 | Let several writers try the same task | `boatfactory loop --workspace . --prompt task.md --verify-cmd "pytest" --harnesses codex,claude,kimi` |
 | Start a run in the background | `boatfactory spawn --detach --workspace . --prompt task.md --verify-cmd "pytest"` |
 | Run one loop per folder | `boatfactory fanout --workspaces ../a,../b --prompt task.md --verify-cmd "pytest"` |
-| Several tries for one job, sharing one Store Boat | `boatfactory fleet --mode hybrid --scenario logo --live` |
+| Several tries for one job, sharing one Store Boat (a Boat that keeps files in memory) | `boatfactory fleet --mode hybrid --scenario logo --live` |
 | Compute only, no model and no AI keys | `boatfactory fleet --mode compute --live` |
 | Several ensembles that share one Store Boat | `boatfactory autocaptain --mode hybrid --lanes logo,math --live` |
 | Approve a result | `boatfactory apply <run-id> --human-ok` or `boatfactory promote --receipt <receipt.json> --human-ok` |
@@ -59,16 +61,16 @@ Download one file from the [latest release](https://github.com/zozo123/boat-fact
 
 | System | File |
 | --- | --- |
-| macOS, Apple Silicon | `boatfactory-darwin-arm64` |
-| macOS, Intel | `boatfactory-darwin-amd64` |
-| Windows x64 | `boatfactory-windows-amd64.exe` |
-| Windows ARM64 | `boatfactory-windows-arm64.exe` |
-| Linux x86_64 | `boatfactory-linux-amd64` |
-| Linux ARM64 | `boatfactory-linux-arm64` |
+| macOS, Apple Silicon | [`boatfactory-darwin-arm64`](https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-darwin-arm64) |
+| macOS, Intel | [`boatfactory-darwin-amd64`](https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-darwin-amd64) |
+| Windows x64 | [`boatfactory-windows-amd64.exe`](https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-windows-amd64.exe) |
+| Windows ARM64 | [`boatfactory-windows-arm64.exe`](https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-windows-arm64.exe) |
+| Linux x86_64 | [`boatfactory-linux-amd64`](https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-amd64) |
+| Linux ARM64 | [`boatfactory-linux-arm64`](https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-arm64) |
 
-Linux binaries need glibc 2.34 or newer.
+Linux binaries need glibc 2.34 or newer. Pick the file for your processor from the table. The commands below download the Apple Silicon build on macOS and Linux, and the Windows x64 build. Change the file name if your processor is different.
 
-macOS and Linux:
+macOS and Linux, Apple Silicon example:
 
 ```bash
 curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-darwin-arm64
@@ -76,12 +78,16 @@ chmod +x boatfactory
 ./boatfactory version
 ```
 
-Windows (PowerShell):
+On Linux x86_64, use `boatfactory-linux-amd64` instead. On an Intel Mac, use `boatfactory-darwin-amd64`.
+
+Windows (PowerShell), x64 example:
 
 ```powershell
 curl.exe -fsSL -o boatfactory.exe https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-windows-amd64.exe
 .\boatfactory.exe version
 ```
+
+On Windows ARM64, use `boatfactory-windows-arm64.exe` instead.
 
 ### Self-update
 
@@ -95,9 +101,9 @@ You do not need OpenAI, Anthropic, or other AI keys on your computer.
 
 Sign in to your existing AI subscriptions (Claude Pro/Max, ChatGPT Plus/Pro, Kimi, Mistral, Google) or add API keys once on boat.dev under **Agents & Proxying**. Locally, `boatfactory` only needs `BOAT_API_KEY`.
 
-- By default (`--harness auto`), writer Boats use whatever default harness and subscription you chose on boat.dev.
+- By default (`--harness auto`), writer Boats use whatever default harness and subscription you chose on boat.dev. A **harness** is the AI coding tool on the writer Boat.
 - You can pick any of Boat's 8 harnesses: `claude`, `codex`, `pi`, `opencode`, `prime`, `kimi`, `mistral`, or `antigravity`.
-- Pass `--model <model>` to pick a specific model (or `--model default` to let Boat choose the harness default).
+- Pass `--model <model>` to pick a specific model, or `--model default` to let Boat choose the harness default.
 - Checker Boats still run with `noEnv=true`, so they never see your subscriptions or keys.
 
 ## Change a local repo
@@ -106,10 +112,12 @@ Sign in to your existing AI subscriptions (Claude Pro/Max, ChatGPT Plus/Pro, Kim
   <img src="assets/workspace-loop.png" alt="Local repo loop: your repo goes to a writer Boat, a separate checker Boat runs your test command, and a person decides whether to apply the patch." width="100%" />
 </p>
 
-`loop` packs your local folder, including uncommitted changes, and sends it to a writer Boat. The writer returns a git patch. A fresh checker Boat applies the patch and runs your `--verify-cmd`. Runs are saved in the local ledger, `~/.boatfactory/runs/<run-id>/`.
+Start in a Git repository with at least one commit, or in a worktree. `loop` packs your local folder, including uncommitted changes and new files Git does not ignore, and sends it to a writer Boat. Keep secrets out of those files.
+
+The writer returns a git patch. A fresh checker Boat applies the patch and runs your `--verify-cmd`. Your local files stay unchanged until you approve the patch. Runs are saved in the local ledger (the folder of run records), `~/.boatfactory/runs/<run-id>/`.
 
 ```bash
-# Write, check, and retry up to 3 times if the check fails
+# Write, check, and allow up to 3 attempts in total if the check fails
 boatfactory loop --workspace . --prompt task.md --verify-cmd "pytest" --max-iters 3
 
 # Race writers in parallel
@@ -118,12 +126,14 @@ boatfactory loop --workspace . --prompt task.md --verify-cmd "pytest" --harnesse
 # Ask another model to review the checked patch
 boatfactory loop --workspace . --prompt task.md --verify-cmd "pytest" --review claude
 
-# Start from a snapshot that already has dependencies installed
+# Start the checker from a snapshot that already has dependencies installed
 boatfactory base build --workspace . --setup-cmd "npm ci" --name myrepo-base
 boatfactory loop --workspace . --prompt task.md --verify-cmd "npm test" --from myrepo-base
 ```
 
-Other options: `--harness auto|claude|codex|pi|opencode|prime|kimi|mistral|antigravity` picks one writer (default `auto`, your boat.dev default), `--model <model>` picks a specific model, `--size small|default|large|xlarge` sets the Boat size, `--ttl <seconds>` sets how long a Boat may live, and `--idempotency-key <key|auto>` stops a retry from starting the same run twice.
+`--max-iters 3` allows three attempts in total. The default is one. A **snapshot** is a saved Boat. `--from` starts the checker from that snapshot. The writer still starts fresh.
+
+Other options: `--harness auto|claude|codex|pi|opencode|prime|kimi|mistral|antigravity` picks one writer (default `auto`, your boat.dev default), `--model <model>` picks a specific model, `--size small|default|large|xlarge` sets the Boat size (default `small`), `--ttl <seconds>` sets how long a Boat may live (default 600), and `--idempotency-key <key|auto>` stops a retry from starting the same run twice.
 
 ### Background runs
 
@@ -144,7 +154,7 @@ boatfactory fanout --workspaces ../a,../b --prompt task.md --verify-cmd "pytest"
 boatfactory fanout --spec tracks.json --detach
 ```
 
-`fanout` runs one loop per folder and writes one combined `wave-receipt.json`. Each checked patch still waits for a person.
+`fanout` runs one loop per folder and writes one combined `wave-receipt.json`. `--max-parallel` limits how many loops run at once (default 4). Each checked patch still waits for a person. Use `--spec` when each folder has its own task.
 
 ### Look inside a running Boat
 
@@ -157,6 +167,10 @@ boatfactory attach <run-id> --follow
 `attach` only connects to Boats labeled `managed-by=boatfactory`.
 
 ## Fleets
+
+<p align="center">
+  <img src="assets/overview.png" alt="How a fleet run works: your computer plans the run, Boats on boat.dev do the work and the checking, and a person approves." width="100%" />
+</p>
 
 <p align="center">
   <img src="assets/unit-ensemble-grid.png" alt="Unit, ensemble, grid: a unit is one task, an ensemble is several candidates for one job, a grid is several ensembles sharing one Store Boat." width="100%" />
@@ -189,7 +203,7 @@ boatfactory limits                               # your boat.dev account limits
   <img src="assets/shared-store-human-gate.png" alt="Where files go, and who approves them: a failed check is rejected, a passed check is held, and a passed check with human OK is promoted." width="100%" />
 </p>
 
-A passing result is saved with a receipt (a JSON and Markdown record of the run) and held. It moves forward only when a person passes `--human-ok`. A failed check is rejected even with `--human-ok`.
+This step is the human gate: a person decides. A passing result is saved with a receipt (a JSON and Markdown record of the run) and held. It moves forward only when a person passes `--human-ok`. A failed check is rejected even with `--human-ok`.
 
 ```bash
 boatfactory diff <run-id>                         # preview the patch before approval
@@ -207,6 +221,8 @@ Every Boat that `boatfactory` creates is labeled `managed-by=boatfactory`. `gc` 
 boatfactory gc --dry-run
 boatfactory gc
 ```
+
+By default, `gc` skips active Boats. Add `--run <run-id>` to limit cleanup to one run.
 
 ## All commands
 
