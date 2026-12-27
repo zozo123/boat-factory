@@ -49,6 +49,7 @@ The separate check is enforced. If the check is missing, skipped, or runs on the
 | Several tries for one job, sharing one Store Boat (a Boat that keeps files in memory) | `boatfactory fleet --mode hybrid --scenario logo --live` |
 | Compute only, no model and no AI keys | `boatfactory fleet --mode compute --live` |
 | Several ensembles that share one Store Boat | `boatfactory autocaptain --mode hybrid --lanes logo,math --live` |
+| Hand a hard scored task from one fresh agent to the next | `boatfactory relay --workspace . --prompt task.md --score-cmd "sh score.sh" --legs 3` |
 | Approve a result | `boatfactory apply <run-id> --human-ok` or `boatfactory promote --receipt <receipt.json> --human-ok` |
 
 ## Install
@@ -213,6 +214,22 @@ boatfactory promote --receipt <receipt.json> --human-ok   # approve a saved rece
 
 `apply` checks that the receipt matches the patch and that your folder is still at the commit the run started from.
 
+## Relay
+
+A **relay** is a sequence of fresh agents. Each fresh agent starts from only the best solution so far. It does not get the previous agent's conversation, notes, or leftover files. It is told the current best score and a target score to beat.
+
+```bash
+boatfactory relay --workspace . --prompt task.md --score-cmd "sh score.sh" --legs 3
+boatfactory relay --workspace . --prompt task.md --score-cmd "sh score.sh" --legs 3 --swarm 2
+boatfactory relay --dry
+```
+
+`--score-cmd` runs on two separate checker Boats. Both start with `noEnv=true`, and both must print the same score. A higher score is better unless you pass `--lower-is-better`. `--swarm K` runs K lanes in each round. Lanes in a round start from the same best solution, and only a better score replaces it.
+
+`--dry` runs the same handoff locally and starts no Boats. The receipt records each leg's score, the solution handed on, and whether the leg improved. A relay result stays held until a person passes `--human-ok`.
+
+This follows the relay idea in [Paradigm's Swarm Scaling Laws](https://www.paradigm.xyz/writing/swarm-scaling-laws). It does not mean relays always win. In one published run, a plain relay scored 877 and one agent that never handed off scored 879. The fresh agents were also told a score to beat, and the solo agent was not, so that target may explain part of the gap.
+
 ## Clean up
 
 Every Boat that `boatfactory` creates is labeled `managed-by=boatfactory`. `gc` and `stop` only touch Boats with that label.
@@ -237,6 +254,7 @@ By default, `gc` skips active Boats. Add `--run <run-id>` to limit cleanup to on
 | `stop`, `gc` | Stop a run, or delete managed Boats. |
 | `base build` | Save a snapshot with dependencies installed. |
 | `run` | One task: writer Boat, separate compute Boat, human gate. |
+| `relay` | Fresh agents in sequence. Each starts from only the best solution so far. |
 | `fleet`, `autocaptain` | One ensemble, or a grid of ensembles. |
 | `store`, `limits` | Store Boat timing test, account limits. |
 | `promote` | Approval gate, or approve a saved receipt offline. |
