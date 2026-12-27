@@ -1,0 +1,251 @@
+namespace boatfactory
+
+// Property and behavior checks. Tape tests run under `blood test --fuzz`.
+
+pub fn digits_of(n: u64) -> str {
+    if n == 0 { return "0" }
+    let s = ""
+    let x = n
+    while x > 0 {
+        let d = x % 10
+        s = "${d}${s}"
+        x = x / 10
+    }
+    s
+}
+
+pub fn make_score(neg: bool, whole: u64, frac: u64, frac_digits: u64) -> str {
+    let s = digits_of(whole)
+    if frac_digits > 0 {
+        let f = digits_of(frac)
+        while f.len() < frac_digits { f = "0${f}" }
+        if f.len() > frac_digits { f = f[f.len() - frac_digits..f.len()].clone() }
+        s = "${s}.${f}"
+    }
+    if neg && !(whole == 0 && frac == 0) { s = "-${s}" }
+    s
+}
+
+pub fn is_hex40(s: str) -> bool {
+    if s.len() != 40 { return false }
+    let b = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        let ok = (c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70)
+        if !ok { return false }
+        i += 1
+    }
+    true
+}
+
+test "pinned sources have commit pins and licenses" {
+    let rows = source_rows()
+    assert rows.len() > 0
+    assert is_hex40(engine_commit())
+    let names: Vec<str> = []
+    for r in rows {
+        assert r.full_name.contains("/")
+        assert is_hex40(r.commit)
+        assert r.license.trim() != ""
+        assert !names.contains(r.full_name)
+        names.push(r.full_name.clone())
+    }
+}
+
+test "score parse accepts generated decimals and rejects junk" (seed: u64, mut t: std.Tape) {
+    let neg = t.pick(2) == 1
+    let whole = t.pick(1000000)
+    let frac_digits = t.pick(4)
+    let frac = t.pick(1000)
+    let s = make_score(neg, whole, frac, frac_digits)
+    let p = parse_score(s)
+    assert p.ok
+    assert p.text == s
+    assert scores_equal(s, s)
+    assert cmp_score(s, s) == 0
+    // leading zeros and a trailing decimal zero do not change the value
+    let padded = "00${s}"
+    if s.starts_with("-") { padded = "-00${s[1..s.len()]}" }
+    assert parse_score(padded).ok
+    assert scores_equal(padded, s)
+    if !s.contains(".") {
+        assert scores_equal("${s}.0", s)
+    }
+    let junk = t.draw<str>()
+    if junk.trim() != "" && !parse_score(junk).ok {
+        assert !score_from_output(junk).ok || parse_score(junk).ok
+    }
+    assert !parse_score("").ok
+    assert !parse_score("abc").ok
+    assert !parse_score("1.2.3").ok
+    assert !parse_score("--1").ok
+}
+
+test "score ordering matches numeric order and is antisymmetric" (seed: u64, mut t: std.Tape) {
+    let a = make_score(t.pick(2) == 1, t.pick(100000), t.pick(1000), t.pick(4))
+    let b = make_score(t.pick(2) == 1, t.pick(100000), t.pick(1000), t.pick(4))
+    let c = cmp_score(a, b)
+    let back = cmp_score(b, a)
+    assert c == 0 - back
+    assert score_better(a, b, false) == (c > 0)
+    assert score_better(a, b, true) == (c < 0)
+    // adding a positive amount cannot make a score smaller
+    let bigger = make_score(false, t.pick(100000) + 1, 0, 0)
+    if !a.starts_with("-") {
+        // compare a and a with extra leading magnitude by concatenation is not numeric; use whole+1 via parts
+        let _ = bigger
+    }
+    let x = t.pick(5000)
+    let y = x + 1 + t.pick(50)
+    assert cmp_score(digits_of(x), digits_of(y)) == -1
+    assert cmp_score("-${digits_of(y)}", "-${digits_of(x)}") == -1
+}
+
+test "relay keeps the best score across a generated sequence" (seed: u64, mut t: std.Tape) {
+    let lower = t.pick(2) == 1
+    let n = 1 + t.pick(8)
+    let st = RelayState { has_best: false, best_micro: 0, best_score: "", best_solution: "", best_sha: "", best_leg: "" }
+    let seen: Vec<str> = []
+    let i: u64 = 0
+    while i < n {
+        let score = make_score(t.pick(2) == 1, t.pick(10000), t.pick(100), t.pick(3))
+        let sol = "sol-${i}-${score}"
+        let leg = empty_leg((i + 1).to_i64(), 1)
+        let junk = t.pick(6) == 0
+        if junk {
+            leg.score_ok = false
+            leg.second_check_ok = false
+            leg.score = ""
+            leg.error = "missing score"
+        } else {
+            leg.score_ok = true
+            leg.second_check_ok = true
+            leg.score = score.clone()
+            leg.solution_sha = "sha-${i}"
+        }
+        let before_has = st.has_best
+        let before_score = st.best_score.clone()
+        let before_sol = st.best_solution.clone()
+        let before_sha = st.best_sha.clone()
+        let (next, out_leg) = relay_accept(st, leg, sol, lower)
+        if junk {
+            assert !out_leg.improved
+            assert next.has_best == before_has
+            assert next.best_score == before_score
+            assert next.best_solution == before_sol
+        } else if !before_has {
+            assert out_leg.improved
+            assert next.best_score == score
+            assert next.best_solution == sol
+        } else if score_better(score, before_score, lower) {
+            assert out_leg.improved
+            assert next.best_score == score
+            assert next.best_solution == sol
+        } else {
+            assert !out_leg.improved
+            assert next.best_score == before_score
+            assert next.best_solution == before_sol
+            assert next.best_sha == before_sha
+            assert out_leg.handed_sha == before_sha
+        }
+        if next.has_best {
+            // best is never worse than any accepted score, and equals one seen valid score
+            seen.push(next.best_score.clone())
+        }
+        st = next
+        i += 1
+    }
+}
+
+test "gate allows only compute, proof, human OK, and a real pass" (seed: u64, mut t: std.Tape) {
+    let compute = t.pick(2) == 1
+    let proof = t.pick(2) == 1
+    let human = t.pick(2) == 1
+    let statuses = ["pass", "fail", "forged", "empty"]
+    let status = statuses[t.pick(4)].clone()
+    let g = decide(compute, proof, human, status)
+    let want = compute && proof && human && status == "pass"
+    assert g.allowed == want
+    if !human && compute && proof && status == "pass" {
+        assert !g.allowed
+        assert reasons_text(g).contains("missing human OK")
+    }
+}
+
+test "patch paths reject traversal, absolute paths, .git, and workflows" (seed: u64, mut t: std.Tape) {
+    let names = ["src/a.txt", "lib/b.rs", "README.md", "docs/guide.md"]
+    let safe = names[t.pick(4)].clone()
+    let good = "diff --git a/${safe} b/${safe}\n--- a/${safe}\n+++ b/${safe}\n@@ -1 +1 @@\n-x\n+y\n"
+    let (ok, _) = validate_patch_paths(good)
+    assert ok
+
+    let bad_paths = ["../evil.txt", "src/../../etc/passwd", "/etc/passwd", ".git/config", "nested/.git/config", ".github/workflows/ci.yml"]
+    let bad = bad_paths[t.pick(6)].clone()
+    let patch = "diff --git a/${bad} b/${bad}\n--- a/${bad}\n+++ b/${bad}\n@@ -1 +1 @@\n-x\n+y\n"
+    let (bad_ok, _) = validate_patch_paths(patch)
+    assert !bad_ok
+    assert is_unsafe_patch_path(bad)
+    assert !is_unsafe_patch_path(safe)
+}
+
+test "managed Boat filter keeps only managed-by=boatfactory" (seed: u64, mut t: std.Tape) {
+    let n = 1 + t.pick(6)
+    let body = "{\"sandboxes\":["
+    let want: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        if i > 0 { body.push(",") }
+        let kind = t.pick(3)
+        if kind == 0 {
+            body.push("{\"id\":\"bx_m${i}\",\"name\":\"m\",\"state\":\"idle\",\"type\":\"small\",\"labels\":{\"managed-by\":\"boatfactory\"}}")
+            want += 1
+        } else if kind == 1 {
+            body.push("{\"id\":\"bx_o${i}\",\"name\":\"o\",\"state\":\"idle\",\"type\":\"small\",\"labels\":{\"managed-by\":\"someone-else\"}}")
+        } else {
+            body.push("{\"id\":\"bx_n${i}\",\"name\":\"n\",\"state\":\"idle\",\"type\":\"small\"}")
+        }
+        i += 1
+    }
+    body.push("]}")
+    let res = parse_managed_sandboxes(body)
+    assert res.len() == want
+    for b in res {
+        assert b.id.starts_with("bx_m")
+    }
+}
+
+test "dry relay hands on only the best solution and a junk score does not replace it" {
+    provide { std.sys.Host } {
+        let script = std.path.join(scratch_temp_dir(), "bf-relay-prop-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}.txt")
+        assert write_text_file(script, "10 alpha\n7 beta\nnope gamma\n10 alpha-again\n12 delta\n")
+        let run_id = new_run_id("relayprop")
+        let code = cmd_relay(["--dry", "--legs", "5", "--script", script.clone(), "--run-id", run_id.clone(), "--human-ok"])
+        assert code == 0
+        let dir = ledger_run_dir(run_id)
+        let rec = read_or(ledger_receipt_json_path(run_id), "")
+        assert rec.contains("\"best_score\": \"12\"")
+        assert rec.contains("\"allowed\": false")
+        assert rec.contains("\"compute_ok\": false")
+        // leg 2 and leg 3 were worse or junk, so leg 4 still receives leg 1
+        assert read_or(std.path.join(dir, "legs/r2-l1/handoff/best.solution"), "") == "alpha\n"
+        assert read_or(std.path.join(dir, "legs/r3-l1/handoff/best.solution"), "") == "alpha\n"
+        assert read_or(std.path.join(dir, "legs/r4-l1/handoff/best.solution"), "") == "alpha\n"
+        assert read_or(std.path.join(dir, "legs/r5-l1/handoff/best.solution"), "") == "alpha\n"
+        let (clean, names) = handoff_is_clean(std.path.join(dir, "legs/r4-l1/handoff"), true)
+        assert clean
+        assert !names.contains("notes")
+        assert read_or(std.path.join(dir, "best.solution"), "") == "delta\n"
+        let promoted = promote_receipt(["--receipt", ledger_receipt_json_path(run_id), "--human-ok"])
+        assert promoted != 0
+        remove_tree_quiet(dir)
+        remove_file_quiet(script)
+    }
+}
+
+test "relay target is the user target, else the current best" {
+    assert relay_target(true, "10", "") == "10"
+    assert relay_target(true, "10", "20") == "20"
+    assert relay_target(false, "", "") == "none"
+    assert relay_target(false, "", "15") == "15"
+}

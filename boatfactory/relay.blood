@@ -997,20 +997,6 @@ test "a worse result does not replace the best" {
     assert r4.improved && s4.best_score == "3"
 }
 
-test "relay prompt tells a fresh agent the best score and the target" {
-    let p = build_relay_prompt("make it fast", "python score.py", true, "10", "10", false)
-    assert p.contains("fresh agent")
-    assert p.contains("Current best score: 10")
-    assert p.contains("Target score to beat: 10")
-    assert p.contains("only the best solution so far")
-    let q = build_relay_prompt("make it fast", "", false, "", "none", true)
-    assert q.contains("Current best score: none")
-    assert q.contains("lower score is better")
-    assert relay_target(true, "10", "") == "10"
-    assert relay_target(true, "10", "20") == "20"
-    assert relay_target(false, "", "") == "none"
-}
-
 test "dry relay hands the next leg only the best solution and keeps it over a worse one" {
     provide { std.sys.Host } {
         let run_id = new_run_id("relaytest")

@@ -5,6 +5,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and publish, without moving it
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -25,11 +30,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
       - name: Install Blood 0.0.23 and Clang
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q clang lld
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
-          sh /tmp/install-blood.sh
+          sh /tmp/install-blood.sh --version 0.0.23
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Build and verify standalone CLI
         working-directory: boatfactory
@@ -61,10 +68,12 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
       - name: Install Blood 0.0.23
         run: |
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
-          sh /tmp/install-blood.sh
+          sh /tmp/install-blood.sh --version 0.0.23
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Build Apple Silicon and Intel Mac
         working-directory: boatfactory
@@ -97,6 +106,8 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           name: boatfactory-darwin-amd64
@@ -116,6 +127,8 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
       - name: Install Blood 0.0.23
         run: |
           $llvmBin = Join-Path $env:ProgramFiles "LLVM\bin"
@@ -171,6 +184,8 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
       - uses: actions/download-artifact@v4
         with:
           name: boatfactory-windows-arm64.exe
@@ -224,9 +239,10 @@ jobs:
           sha256sum -c checksums.txt
           cat checksums.txt
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           cd dist
           cat > notes.md <<'EOF'
@@ -247,9 +263,9 @@ jobs:
           - `boatfactory-linux-arm64` — Linux ARM64, glibc 2.34+ (tested on `ubuntu-24.04-arm`)
           - `checksums.txt` — SHA-256 checksums for every binary
           EOF
-          gh release create "$GITHUB_REF_NAME" boatfactory-* checksums.txt \
+          gh release create "${RELEASE_TAG}" boatfactory-* checksums.txt \
             --repo "$GITHUB_REPOSITORY" \
-            --title "boatfactory $GITHUB_REF_NAME" \
+            --title "boatfactory ${RELEASE_TAG}" \
             --notes-file notes.md \
-          || gh release upload "$GITHUB_REF_NAME" boatfactory-* checksums.txt \
+          || gh release upload "${RELEASE_TAG}" boatfactory-* checksums.txt \
             --repo "$GITHUB_REPOSITORY" --clobber

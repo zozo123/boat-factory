@@ -39,7 +39,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q clang lld
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
-          sh /tmp/install-blood.sh
+          sh /tmp/install-blood.sh --version 0.0.23
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Check, test, and build
         working-directory: boatfactory
@@ -115,7 +115,7 @@ jobs:
       - name: Install Blood 0.0.23
         run: |
           curl -fsSL https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh -o /tmp/install-blood.sh
-          sh /tmp/install-blood.sh
+          sh /tmp/install-blood.sh --version 0.0.23
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Check, test, and build arm64 + x64
         working-directory: boatfactory

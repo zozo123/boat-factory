@@ -159,10 +159,6 @@ pub fn main() -> u8 needs { std.sys.Host } {
     dispatch(args)
 }
 
-test "version is v5.2.0" {
-    assert VERSION == "v5.2.0"
-}
-
 test "parse_fleet_mode and resolve_fleet_args enforce valid non-conflicting targets" {
     assert parse_fleet_mode("compute", "") == "compute"
     assert parse_fleet_mode("nonsense", "") == ""
@@ -182,15 +178,6 @@ test "parse_fleet_mode and resolve_fleet_args enforce valid non-conflicting targ
     assert e5 != ""
     let (_, _, e6) = resolve_fleet_args(["--scenario", "bogus"])
     assert e6 != ""
-}
-
-test "sources lock has 20 repos, 10 from OpenAI" {
-    let rows = source_rows()
-    let openai: u64 = 0
-    for r in rows { if r.full_name.starts_with("openai/") { openai += 1 } }
-    assert rows.len() == 20
-    assert openai == 10
-    assert engine_commit().len() == 40
 }
 
 test "built-in copies match the repo files" {

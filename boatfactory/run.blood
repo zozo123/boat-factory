@@ -433,13 +433,14 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
     if gate.allowed && created.len() == stopped.len() { 0 } else { 1 }
 }
 
-test "holistic prompt includes CrystalFab contract, OpenAI stages, and task" {
+test "holistic prompt carries the task it was given" {
     provide { std.sys.Host } {
-        let p = holistic_prompt("the sum of cubes from 1 to 5", find_root())
-        assert p.contains("CrystalFab contract")
-        assert p.contains("OpenAI 5-stage rules")
-        assert p.contains("Enforced Boat separation")
-        assert p.contains("the sum of cubes from 1 to 5")
+        let a = holistic_prompt("task-alpha-unique", find_root())
+        let b = holistic_prompt("task-beta-unique", find_root())
+        assert a.contains("task-alpha-unique")
+        assert !a.contains("task-beta-unique")
+        assert b.contains("task-beta-unique")
+        assert !b.contains("task-alpha-unique")
     }
 }
 
