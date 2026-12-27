@@ -109,20 +109,36 @@ pub fn run_checks(root: str) -> CheckReport needs { std.sys.Fs, std.sys.Env } {
     let sources_ok = rows.len() == 20 && openai == 10 && bad_pins == 0 && sources_text.contains("\"repos\"")
     checks.push(CheckItem { name: "rules:pinned-sources", passed: sources_ok, detail: "${rows.len()} pinned repos (${openai} openai/*), ${bad_pins} bad pins" })
 
-    checks.push(CheckItem { name: "split:stage-contract", passed: true, detail: "rules -> split -> build -> review -> ship (single engine: CrystalFab)" })
+    let required_stages = ["rules", "split", "build", "isolated-test", "review", "ship"]
+    let missing_stages: Vec<str> = []
+    for st in required_stages {
+        let found = false
+        for r in rows {
+            if r.stage == st { found = true; break }
+        }
+        if !found { missing_stages.push(st.clone()) }
+    }
+    let contract_ok = engine_ok && missing_stages.len() == 0
+    let contract_detail = if contract_ok {
+        "all ${required_stages.len()} stages pinned (rules -> split -> build -> isolated-test -> review -> ship; single engine: CrystalFab)".clone()
+    } else if !engine_ok {
+        "single-engine CrystalFab pin check failed".clone()
+    } else {
+        "missing stages in sources.lock.json: ${std.text.join(missing_stages, ", ")}"
+    }
+    checks.push(CheckItem { name: "split:stage-contract", passed: contract_ok, detail: contract_detail })
 
     let hits: Vec<str> = []
     let key = env_var("BOAT_API_KEY").trim().clone()
     let forbidden = "${"is"}${"lo"}"
     if root != "" {
-        for rel in ["README.md", "sources.lock.json", "engine.lock.json", "AGENTS.md", "skills/boatfactory/SKILL.md"] {
+        for rel in ["README.md", "ROADMAP.md", "sources.lock.json", "engine.lock.json", "AGENTS.md", "skills/boatfactory/SKILL.md"] {
             let text = read_or(std.path.join(root, rel), "")
-            if key.len() >= 8 && text.contains(key) { hits.push("${rel}:BOAT_API_KEY") }
-            if std.text.ascii_lower_str(text).contains(forbidden) { hits.push("${rel}:forbidden-term") }
+            for h in scan_text(text, rel) { hits.push(h.clone()) }
         }
     } else {
         for text in [SOURCES_LOCK, ENGINE_LOCK, AGENTS_RULES, SKILL_BOATFACTORY] {
-            if key.len() >= 8 && text.contains(key) { hits.push("built-in:BOAT_API_KEY") }
+            for h in scan_text(text, "built-in") { hits.push(h.clone()) }
         }
     }
     let scan_dir = if root != "" { std.path.join(root, "boatfactory") } else { "" }
@@ -132,14 +148,18 @@ pub fn run_checks(root: str) -> CheckReport needs { std.sys.Fs, std.sys.Env } {
             let name = e.name.clone()
             if !name.ends_with(".blood") { continue }
             let text = read_or(std.path.join(scan_dir, name), "")
-            if key.len() >= 8 && text.contains(key) { hits.push("boatfactory/${name}:BOAT_API_KEY") }
-            if name != "checks.blood" && text.contains(forbidden) { hits.push("boatfactory/${name}:forbidden-term") }
+            if name == "checks.blood" {
+                if key.len() >= 8 && text.contains(key) { hits.push("boatfactory/${name}:BOAT_API_KEY") }
+            } else {
+                for h in scan_text(text, "boatfactory/${name}") { hits.push(h.clone()) }
+            }
         }
     }
-    let sec_detail = if hits.len() == 0 { "clean (no API keys or forbidden terms found)".clone() } else { "flagged: ${std.text.join(hits, ", ")}" }
+    let sec_detail = if hits.len() == 0 { "clean (no secrets or forbidden terms found)".clone() } else { "flagged: ${std.text.join(hits, ", ")}" }
     checks.push(CheckItem { name: "review:security-scan", passed: hits.len() == 0, detail: sec_detail })
 
-    checks.push(CheckItem { name: "ship:least-privilege-gate", passed: true, detail: "compute-only Boats use noEnv=true; promotion always requires human OK" })
+    let (gate_ok, gate_detail) = verify_least_privilege_gate()
+    checks.push(CheckItem { name: "ship:least-privilege-gate", passed: gate_ok, detail: gate_detail })
 
     let all = true
     for c in checks { if !c.passed { all = false } }
@@ -209,6 +229,124 @@ pub fn scan_text(text: str, label: str) -> Vec<str> needs { std.sys.Env } {
     hits
 }
 
+
+pub fn verify_least_privilege_gate() -> (bool, str) {
+    let payload = build_create_body(default_boat_opts(true, "compute"))
+    let no_env_ok = false
+    let label_ok = false
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(payload))
+        if c.get_field("noEnv")? is .Some(v) {
+            if v.kind()? is std.json.Kind.Bool { no_env_ok = v.as_bool()? }
+        }
+        if c.get_field("labels")? is .Some(l) {
+            if l.kind()? is std.json.Kind.Object {
+                label_ok = l.str_or(MANAGED_LABEL_KEY, "")? == MANAGED_LABEL_VAL
+            }
+        }
+    } catch {
+        std.json.Bad { .. } => (),
+    }
+    let held = decide_check(true, true, false, 0, "ok")
+    let rejected = decide_check(false, true, true, 0, "ok")
+    let forged = decide(true, true, true, "forged")
+    let empty = decide(true, true, true, "empty")
+    let allowed = decide_check(true, true, true, 0, "ok")
+    let gate_ok = !held.allowed && held.reasons.contains("missing human OK") && !rejected.allowed && !forged.allowed && !empty.allowed && allowed.allowed
+    if !no_env_ok { return (false, "compute Boat payload missing noEnv=true") }
+    if !label_ok { return (false, "compute Boat payload missing managed-by=boatfactory label") }
+    if !gate_ok { return (false, "promotion gate self-check failed") }
+    (true, "verified: compute Boats set noEnv=true and managed-by=boatfactory; gate enforces human OK and real compute pass")
+}
+
+pub fn is_trivial_segment(raw: str) -> bool {
+    let s = raw.trim().clone()
+    if s == "" || s.starts_with("#") { return true }
+    let low = std.text.ascii_lower_str(s)
+    if low == "true" || low == ":" || low == "/bin/true" || low == "/usr/bin/true" { return true }
+    if low == "exit 0" || low == "exit" || low == "pwd" || low == "whoami" || low == "date" || low == "uname" || low == "uname -a" { return true }
+    if (low.starts_with("echo ") || low == "echo" || low.starts_with("printf ") || low == "printf") && !s.contains("|") && !s.contains("$(") && !s.contains(tick()) {
+        return true
+    }
+    false
+}
+
+pub fn split_shell_segments(cmd: str) -> Vec<str> {
+    let out_segs: Vec<str> = []
+    let cur = ""
+    let b = std.bytes.of_str(cmd)
+    let i: u64 = 0
+    while i < b.len() {
+        let ch = b[i]
+        if ch == 59 || ch == 10 {
+            out_segs.push(cur.clone())
+            cur = ""
+            i += 1
+            continue
+        }
+        if (ch == 38 && i + 1 < b.len() && b[i + 1] == 38) || (ch == 124 && i + 1 < b.len() && b[i + 1] == 124) {
+            out_segs.push(cur.clone())
+            cur = ""
+            i += 2
+            continue
+        }
+        cur.push(cmd[i..i + 1])
+        i += 1
+    }
+    if cur != "" { out_segs.push(cur) }
+    out_segs
+}
+
+pub fn validate_verify_cmd(cmd: str) -> str {
+    let s = cmd.trim().clone()
+    if s == "" { return "verify command cannot be empty" }
+    let segs = split_shell_segments(s)
+    let has_real = false
+    for seg in segs {
+        if !is_trivial_segment(seg) { has_real = true; break }
+    }
+    if !has_real {
+        return "verify command '${s}' is a trivial no-op; pass a real test or check command (for example 'blood test', 'pytest', or 'npm test')"
+    }
+    ""
+}
+
+test "validate_verify_cmd rejects trivial no-ops and accepts real checks" {
+    assert validate_verify_cmd("") != ""
+    assert validate_verify_cmd("true") != ""
+    assert validate_verify_cmd(":") != ""
+    assert validate_verify_cmd("exit 0") != ""
+    assert validate_verify_cmd("true && : ; echo ok") != ""
+    assert validate_verify_cmd("echo passed") != ""
+    assert validate_verify_cmd("blood test") == ""
+    assert validate_verify_cmd("pytest -q") == ""
+    assert validate_verify_cmd("echo $(${"pytest"})") == ""
+    assert validate_verify_cmd("sh scripts/score.sh") == ""
+}
+
+test "verify_least_privilege_gate confirms noEnv and human-OK invariants" {
+    let (ok, detail) = verify_least_privilege_gate()
+    assert ok && detail.contains("noEnv=true")
+}
+
+test "run_checks fails split:stage-contract when a required stage is missing" {
+    provide { std.sys.Host } {
+        let dir = std.path.join(scratch_temp_dir(), "bf-chk-stage-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
+        ensure_dir(dir)
+        assert write_text_file(std.path.join(dir, "engine.lock.json"), ENGINE_LOCK)
+        assert write_text_file(std.path.join(dir, "sources.lock.json"), "{\"repos\":[{\"n\":1,\"stage\":\"rules\",\"full_name\":\"openai/x\",\"commit\":\"0123456789abcdef0123456789abcdef01234567\",\"license_spdx\":\"MIT\"}]}")
+        let rep = run_checks(dir)
+        assert !rep.passed
+        let stage_failed = false
+        for c in rep.checks {
+            if c.name == "split:stage-contract" && !c.passed && c.detail.contains("missing stages") {
+                stage_failed = true
+            }
+        }
+        assert stage_failed
+        remove_tree_quiet(dir)
+    }
+}
 
 test "scan_text catches common secret formats and source_rows_from parses local text" {
     provide { std.sys.Host } {

@@ -803,6 +803,11 @@ pub fn cmd_loop(args: Vec<str>) -> u8 needs { std.sys.Host } {
         }
         return 2
     }
+    let vc_err = validate_verify_cmd(verify_cmd)
+    if vc_err != "" {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(vc_err)}}\n") } else { err("loop: ${vc_err}\n") }
+        return 2
+    }
     let size = if size_raw == "" { "small".clone() } else { normalize_size(size_raw) }
     if size == "" {
         let msg = "invalid --size '${size_raw}' (use small, default/medium, large, xlarge)"

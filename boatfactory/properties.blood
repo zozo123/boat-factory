@@ -243,6 +243,40 @@ test "dry relay hands on only the best solution and a junk score does not replac
     }
 }
 
+test "verify command check rejects generated trivial chains and accepts real commands" {
+    let trivial_atoms = ["true", ":", "/bin/true", "/usr/bin/true", "exit 0", "echo ok", "printf done", "pwd", "whoami", "date", "uname"]
+    let seps = [" && ", " ; ", " || ", "\n"]
+    let real_cmds = ["blood test", "pytest -q", "npm test", "cargo test", "go test ./...", "./scripts/check.sh", "python3 -m unittest"]
+    for a in trivial_atoms {
+        assert validate_verify_cmd(a) != ""
+        for sep in seps {
+            for b in trivial_atoms {
+                assert validate_verify_cmd("${a}${sep}${b}") != ""
+            }
+        }
+    }
+    for r in real_cmds {
+        assert validate_verify_cmd(r) == ""
+        assert validate_verify_cmd("true && ${r}") == ""
+    }
+}
+
+test "relay receipt approval requires non-dry live evidence, SHA bindings, second check, no creds, and cleanup" {
+    for dry in [false, true] {
+        for sec2 in [false, true] {
+            for nocred in [false, true] {
+                for dist in [false, true] {
+                    for sec in [false, true] {
+                        let rec = "{\"kind\":\"relay\",\"dry\":${dry},\"base_sha\":\"abc123\",\"patch_sha256\":\"def456\",\"compute_ok\":true,\"sec_ok\":${sec},\"second_check_ok\":${sec2},\"no_credentials\":${nocred},\"distinct_checkers\":${dist},\"boats_created\":[\"w\",\"c1\",\"c2\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\"]}"
+                        let want = !dry && sec2 && nocred && dist && sec
+                        assert receipt_passes(receipt_facts(rec)) == want
+                    }
+                }
+            }
+        }
+    }
+}
+
 test "relay target is the user target, else the current best" {
     assert relay_target(true, "10", "") == "10"
     assert relay_target(true, "10", "20") == "20"

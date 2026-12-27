@@ -40,6 +40,11 @@ pub fn cmd_spawn(args: Vec<str>) -> u8 needs { std.sys.Host } {
         if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("spawn: ${msg}\n") }
         return 2
     }
+    let vc_err = validate_verify_cmd(verify_cmd)
+    if vc_err != "" {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(vc_err)}}\n") } else { err("spawn: ${vc_err}\n") }
+        return 2
+    }
     if !exists(prompt_file) {
         let msg = "prompt file not found: ${prompt_file}"
         if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("spawn: ${msg}\n") }
@@ -175,6 +180,7 @@ pub fn apply_patch_verified(
     let base_sha = json_str(text, "base_sha")
     let patch_sha = json_str(text, "patch_sha256")
     let patch_path = json_str(text, "patch_path")
+    if patch_path == "" { patch_path = json_str(text, "best_path") }
     let rec_ws = json_str(text, "workspace")
     let target_ws = if ws_override.trim() != "" { ws_override.trim().clone() } else { rec_ws.clone() }
 
@@ -184,9 +190,14 @@ pub fn apply_patch_verified(
     if patch_path == "" || !exists(patch_path) {
         return (false, "rejected", "patch file not found: ${patch_path}", run_id, target_ws)
     }
-    let (p_ok, p_err) = validate_patch_paths(read_or(patch_path, ""))
+    let patch_text = read_or(patch_path, "")
+    let (p_ok, p_err) = validate_patch_paths(patch_text)
     if !p_ok {
         return (false, "rejected", p_err, run_id, target_ws)
+    }
+    let sec_hits = scan_text(patch_text, "patch")
+    if sec_hits.len() > 0 {
+        return (false, "rejected", "security scan flagged patch: ${std.text.join(sec_hits, "; ")}", run_id, target_ws)
     }
     let actual_hash = sha256_file(patch_path)
     if actual_hash != patch_sha {
@@ -335,8 +346,10 @@ pub fn cmd_diff(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
     let base_sha = json_str(text, "base_sha")
     let patch_sha = json_str(text, "patch_sha256")
     let patch_path = json_str(text, "patch_path")
+    if patch_path == "" { patch_path = json_str(text, "best_path") }
     let rec_ws = json_str(text, "workspace")
     let verify_cmd = json_str(text, "verify_cmd")
+    if verify_cmd == "" { verify_cmd = json_str(text, "score_cmd") }
     let review_v = json_str(text, "review_verdict")
     let rf = receipt_facts(text)
     let receipt_ok = receipt_passes(rf)

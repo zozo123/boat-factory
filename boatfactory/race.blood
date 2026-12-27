@@ -381,6 +381,10 @@ pub fn parse_fanout_spec(text: str) -> (Vec<FanoutTrack>, str) {
             if ws == "" || pf == "" || vc == "" {
                 return (tracks, "track '${clean_name}' missing workspace, prompt, or verify_cmd")
             }
+            let vc_err = validate_verify_cmd(vc)
+            if vc_err != "" {
+                return (tracks, "track '${clean_name}': ${vc_err}")
+            }
             tracks.push(FanoutTrack { name: clean_name, workspace: ws, prompt_file: pf, verify_cmd: vc, harnesses: hs })
             idx += 1
         }
@@ -471,6 +475,11 @@ pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
         if prompt_file == "" || verify_cmd == "" {
             let msg = "--workspaces requires --prompt and --verify-cmd"
             if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("fanout: ${msg}\n") }
+            return 2
+        }
+        let vc_err = validate_verify_cmd(verify_cmd)
+        if vc_err != "" {
+            if as_json { out("{\"ok\": false, \"error\": ${json_quote(vc_err)}}\n") } else { err("fanout: ${vc_err}\n") }
             return 2
         }
         let parts = ws_csv.split(",")
@@ -699,15 +708,18 @@ pub fn cmd_fanout(args: Vec<str>) -> u8 needs { std.sys.Host } {
     if verified_n > 0 && failed_n == 0 { 0 } else { 1 }
 }
 
-test "parse_fanout_spec validates tracks array" {
-    let good = "{\"tracks\": [{\"name\": \"a\", \"workspace\": \".\", \"prompt\": \"p.md\", \"verify_cmd\": \"true\"}]}"
+test "parse_fanout_spec validates tracks array and rejects trivial verify_cmd" {
+    let good = "{\"tracks\": [{\"name\": \"a\", \"workspace\": \".\", \"prompt\": \"p.md\", \"verify_cmd\": \"blood test\"}]}"
     let (ts, err1) = parse_fanout_spec(good)
     assert err1 == "" && ts.len() == 1 && ts[0].name == "a"
     let (_, err2) = parse_fanout_spec("{\"tracks\": []}")
     assert err2 != ""
-    let dup = "{\"tracks\": [{\"name\": \"a\", \"workspace\": \".\", \"prompt\": \"p.md\", \"verify_cmd\": \"true\"}, {\"name\": \"a\", \"workspace\": \".\", \"prompt\": \"p.md\", \"verify_cmd\": \"true\"}]}"
+    let dup = "{\"tracks\": [{\"name\": \"a\", \"workspace\": \".\", \"prompt\": \"p.md\", \"verify_cmd\": \"blood test\"}, {\"name\": \"a\", \"workspace\": \".\", \"prompt\": \"p.md\", \"verify_cmd\": \"blood test\"}]}"
     let (_, err3) = parse_fanout_spec(dup)
     assert err3.contains("duplicate")
+    let trivial = "{\"tracks\": [{\"name\": \"a\", \"workspace\": \".\", \"prompt\": \"p.md\", \"verify_cmd\": \"true\"}]}"
+    let (_, err4) = parse_fanout_spec(trivial)
+    assert err4.contains("trivial no-op")
 }
 
 test "make_track_run_id avoids 64-char truncation collisions and leaves race suffix headroom" {

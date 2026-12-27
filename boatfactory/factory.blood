@@ -67,6 +67,10 @@ pub fn cmd_factory(args: Vec<str>) -> u8 needs { std.sys.Host } {
     out("1. Pre-run check\n")
     let check = run_checks(root)
     print_checks(check)
+    if !check.passed {
+        out("\nBlocked: pre-run check failed. No Boats were started.\n")
+        return 1
+    }
 
     out("\n2. Pinned CrystalFab engine\n")
     let anneal = run_anneal(live)

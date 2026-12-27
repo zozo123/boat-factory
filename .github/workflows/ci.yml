@@ -100,7 +100,7 @@ jobs:
           git -C "$work/repo" add a.txt
           git -C "$work/repo" commit -q -m init
           echo prompt > "$work/prompt.txt"
-          "$bin" spawn --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd true --run-id ci-detach --json
+          "$bin" spawn --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd "git status --short" --run-id ci-detach --json
           log="$BOATFACTORY_HOME/runs/ci-detach/run.log"
           for i in $(seq 1 40); do grep -q "BOAT_API_KEY is not set" "$log" 2>/dev/null && break; sleep 0.25; done
           cat "$log"
@@ -154,7 +154,7 @@ jobs:
           git -C "$work/repo" add a.txt
           git -C "$work/repo" commit -q -m init
           echo prompt > "$work/prompt.txt"
-          "$bin" spawn --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd true --run-id ci-detach --json
+          "$bin" spawn --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd "git status --short" --run-id ci-detach --json
           log="$BOATFACTORY_HOME/runs/ci-detach/run.log"
           for i in $(seq 1 40); do grep -q "BOAT_API_KEY is not set" "$log" 2>/dev/null && break; sleep 0.25; done
           cat "$log"
@@ -200,7 +200,7 @@ jobs:
           git -C "$work/repo" add a.txt
           git -C "$work/repo" commit -q -m init
           echo prompt > "$work/prompt.txt"
-          "$bin" spawn --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd true --run-id ci-detach --json
+          "$bin" spawn --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd "git status --short" --run-id ci-detach --json
           log="$BOATFACTORY_HOME/runs/ci-detach/run.log"
           for i in $(seq 1 40); do grep -q "BOAT_API_KEY is not set" "$log" 2>/dev/null && break; sleep 0.25; done
           cat "$log"
@@ -293,7 +293,7 @@ jobs:
           git -C $repo commit -q -m init
           $prompt = Join-Path $work "prompt.txt"
           Set-Content -Path $prompt -Value "prompt"
-          & $bin spawn --detach --workspace $repo --prompt $prompt --verify-cmd true --run-id ci-detach --json
+          & $bin spawn --detach --workspace $repo --prompt $prompt --verify-cmd "git status --short" --run-id ci-detach --json
           if ($LASTEXITCODE -ne 0) { throw "spawn --detach exited $LASTEXITCODE" }
           $log = Join-Path $env:BOATFACTORY_HOME "runs\ci-detach\run.log"
           $ok = $false
@@ -374,7 +374,7 @@ jobs:
           git -C $repo commit -q -m init
           $prompt = Join-Path $work "prompt.txt"
           Set-Content -Path $prompt -Value "prompt"
-          & $bin spawn --detach --workspace $repo --prompt $prompt --verify-cmd true --run-id ci-detach --json
+          & $bin spawn --detach --workspace $repo --prompt $prompt --verify-cmd "git status --short" --run-id ci-detach --json
           if ($LASTEXITCODE -ne 0) { throw "spawn --detach exited $LASTEXITCODE" }
           $log = Join-Path $env:BOATFACTORY_HOME "runs\ci-detach\run.log"
           $ok = $false

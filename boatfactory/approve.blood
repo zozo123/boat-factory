@@ -74,6 +74,19 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                         }
                     }
                 }
+                if reason == "" && c.str_or("kind", "")? == "relay" {
+                    if c.bool_or("dry", false)? {
+                        reason = "dry relay receipt cannot be promoted"
+                    } else if c.str_or("base_sha", "")?.trim() == "" {
+                        reason = "relay receipt missing base_sha"
+                    } else if c.str_or("patch_sha256", "")?.trim() == "" {
+                        reason = "relay receipt missing patch_sha256"
+                    } else {
+                        reason = bool_field_reason(c, "second_check_ok", "")?
+                        if reason == "" { reason = bool_field_reason(c, "no_credentials", "")? }
+                        if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "")? }
+                    }
+                }
                 if reason == "" { reason = counts_reason(c)? }
             }
         } else if c.get_field("compute_boat")? is .Some(cb) {

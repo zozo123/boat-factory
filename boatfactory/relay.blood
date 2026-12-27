@@ -699,6 +699,13 @@ pub fn cmd_relay(args: Vec<str>) -> u8 needs { std.sys.Host } {
         relay_usage()
         return 2
     }
+    if !dry {
+        let sc_err = validate_verify_cmd(score_cmd)
+        if sc_err != "" {
+            err("relay: --score-cmd: ${sc_err}\n")
+            return 2
+        }
+    }
     if !dry && (agent_cmd != "" || script_file != "") {
         err("relay: --agent-cmd and --script need --dry\n")
         return 2
@@ -848,14 +855,22 @@ pub fn cmd_relay(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
     // The best solution counts as checked only when a live leg produced it and two separate checkers agreed.
     let best_checked = false
-    let best_sec = true
+    let best_sec = false
+    let best_second_check = false
+    let best_no_creds = false
+    let best_distinct = false
     if state.has_best && !dry {
         for l in legs_done {
-            if l.solution_sha == state.best_sha && l.compute_ok && l.second_check_ok && l.no_credentials && l.distinct { best_checked = true }
-            if !l.sec_ok { best_sec = false }
+            if l.solution_sha == state.best_sha && l.error == "" && l.handoff_clean {
+                if l.sec_ok { best_sec = true }
+                if l.second_check_ok { best_second_check = true }
+                if l.no_credentials { best_no_creds = true }
+                if l.distinct { best_distinct = true }
+                if l.compute_ok && l.second_check_ok && l.no_credentials && l.distinct && l.sec_ok { best_checked = true }
+            }
         }
     }
-    let cleaned = created.len() == stopped.len()
+    let cleaned = created.len() == stopped.len() && created.len() > 0
     let compute_ok = best_checked && cleaned && best_sec
     let receipt_path = ledger_receipt_json_path(run_id)
     let g = decide_check(compute_ok, true, human, if compute_ok { 0 } else { 1 }, if compute_ok { "score ${state.best_score}" } else { "" })
@@ -878,6 +893,10 @@ pub fn cmd_relay(args: Vec<str>) -> u8 needs { std.sys.Host } {
     js.push("  \"best_sha256\": ${json_quote(best_sha)},\n")
     js.push("  \"patch_sha256\": ${json_quote(best_sha)},\n")
     js.push("  \"best_path\": ${json_quote(if state.has_best { best_patch_path.clone() } else { "".clone() })},\n")
+    js.push("  \"patch_path\": ${json_quote(if state.has_best { best_patch_path.clone() } else { "".clone() })},\n")
+    js.push("  \"second_check_ok\": ${best_second_check},\n")
+    js.push("  \"no_credentials\": ${best_no_creds},\n")
+    js.push("  \"distinct_checkers\": ${best_distinct},\n")
     js.push("  \"compute_ok\": ${compute_ok},\n")
     js.push("  \"sec_ok\": ${best_sec},\n")
     js.push("  \"sec_scanned\": true,\n")
