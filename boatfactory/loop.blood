@@ -40,6 +40,11 @@ pub struct LoopAttempt {
     checker_exit_code: i64,
     checker_stdout: str,
     checker_stderr: str,
+    checker_boat: str,
+    second_check_ok: bool,
+    distinct_checkers: bool,
+    second_checker_boat: str,
+    second_checker_exit_code: i64,
     failure_kind: str,
     infra_error: bool,
     error: str,
@@ -252,6 +257,11 @@ pub fn loop_receipt_json(a: LoopAttempt) -> str {
     s.push("  \"stripped_scratch_files\": [${str_list_json(a.stripped_files)}],\n")
     s.push("  \"compute_ok\": ${a.compute_ok},\n")
     s.push("  \"no_credentials\": ${a.no_credentials},\n")
+    s.push("  \"checker_boat\": ${json_quote(a.checker_boat)},\n")
+    s.push("  \"second_check_ok\": ${a.second_check_ok},\n")
+    s.push("  \"distinct_checkers\": ${a.distinct_checkers},\n")
+    s.push("  \"second_checker_boat\": ${json_quote(a.second_checker_boat)},\n")
+    s.push("  \"second_checker_exit_code\": ${a.second_checker_exit_code},\n")
     s.push("  \"sec_scanned\": ${a.sec_scanned},\n")
     s.push("  \"sec_ok\": ${a.sec_ok},\n")
     s.push("  \"sec_findings\": [${str_list_json(a.sec_findings)}],\n")
@@ -286,6 +296,7 @@ pub fn loop_receipt_md(a: LoopAttempt) -> str {
     md.push("- **Verify command:** ${code(a.verify_cmd)}\n")
     md.push("- **Iterations:** ${a.iterations_used} / ${a.max_iters}\n")
     md.push("- **Compute check (noEnv=true):** ${mark(a.compute_ok)} (exit=${a.checker_exit_code}, no_credentials=${yes_no(a.no_credentials)})\n")
+    md.push("- **Second check (separate noEnv=true checker Boat):** ${mark(a.second_check_ok)} (exit=${a.second_checker_exit_code}, distinct=${yes_no(a.distinct_checkers)})\n")
     md.push("- **Security scan:** ${mark(a.sec_ok)} (scanned=${yes_no(a.sec_scanned)})\n")
     if a.review_harness != "" {
         md.push("- **Cross-family review:** ${code(a.review_harness)} -> **${a.review_verdict}**\n")
@@ -349,6 +360,11 @@ pub fn run_single_harness_loop(
         checker_exit_code: -1,
         checker_stdout: "",
         checker_stderr: "",
+        checker_boat: "",
+        second_check_ok: false,
+        distinct_checkers: false,
+        second_checker_boat: "",
+        second_checker_exit_code: -1,
         failure_kind: "none",
         infra_error: false,
         error: "",
@@ -457,6 +473,11 @@ pub fn run_single_harness_loop(
                 a.checker_stderr = ""
                 a.compute_ok = false
                 a.no_credentials = false
+                a.checker_boat = ""
+                a.second_check_ok = false
+                a.distinct_checkers = false
+                a.second_checker_boat = ""
+                a.second_checker_exit_code = -1
                 meta.iterations = iter
                 if write_ledger_meta {
                     ledger_append_log(run_id, "iter ${iter}/${max_iters}: prompting ${provider} on ${writer_id}")
@@ -550,6 +571,7 @@ pub fn run_single_harness_loop(
                     }
                 }
                 a.no_credentials = chk.no_credentials
+                a.checker_boat = chk.sandbox_id.clone()
                 a.checker_exit_code = chk.exit_code
                 a.checker_stdout = chk.stdout.clone()
                 a.checker_stderr = chk.stderr.clone()
@@ -560,10 +582,63 @@ pub fn run_single_harness_loop(
                 let iter_err = if chk.compute_ok && a.sec_ok { "" } else if chk.error != "" { chk.error.clone() } else { "verify command exited with code ${chk.exit_code}" }
                 let _ = save_iteration_record(run_id, iter, harness, a.patch_sha256, clean_patch.len().to_i64(), chk.sandbox_id, chk.exit_code, chk.compute_ok, a.sec_ok, chk.infra_error, iter_fk, iter_err, chk.stdout, chk.stderr)
                 if chk.compute_ok && a.sec_ok {
-                    a.failure_kind = "none"
-                    a.error = ""
+                    // Second check: a different fresh noEnv=true checker Boat must pass the same patch.
+                    // One automatic retry only when the second checker hits an infrastructure error.
+                    let c2_idem = boat_create_key(run_id, "c2-${harness}-${iter}-1")
+                    let chk2 = run_checker_once(ws_b64, ws.base_sha, clean_patch, verify_cmd, size, ttl, from_snapshot, run_id, writer_id, c2_idem)
+                    if chk2.sandbox_id != "" {
+                        a.boats_created.push(chk2.sandbox_id.clone())
+                        meta.boats_created.push(chk2.sandbox_id.clone())
+                        if chk2.cleanup == "deleted" {
+                            a.boats_stopped.push(chk2.sandbox_id.clone())
+                            meta.boats_stopped.push(chk2.sandbox_id.clone())
+                        }
+                    }
+                    if chk2.infra_error {
+                        if write_ledger_meta {
+                            ledger_append_log(run_id, "iter ${iter}: second checker hit infra error (${chk2.error}); retrying once on a fresh Boat")
+                        }
+                        let c2_idem2 = boat_create_key(run_id, "c2-${harness}-${iter}-2")
+                        chk2 = run_checker_once(ws_b64, ws.base_sha, clean_patch, verify_cmd, size, ttl, from_snapshot, run_id, writer_id, c2_idem2)
+                        if chk2.sandbox_id != "" {
+                            a.boats_created.push(chk2.sandbox_id.clone())
+                            meta.boats_created.push(chk2.sandbox_id.clone())
+                            if chk2.cleanup == "deleted" {
+                                a.boats_stopped.push(chk2.sandbox_id.clone())
+                                meta.boats_stopped.push(chk2.sandbox_id.clone())
+                            }
+                        }
+                    }
+                    a.second_checker_boat = chk2.sandbox_id.clone()
+                    a.second_checker_exit_code = chk2.exit_code
+                    a.distinct_checkers = chk.sandbox_id != "" && chk2.sandbox_id != "" && chk.sandbox_id != chk2.sandbox_id && chk.sandbox_id != writer_id && chk2.sandbox_id != writer_id
+                    a.second_check_ok = chk2.compute_ok && chk2.no_credentials && a.distinct_checkers
+                    a.no_credentials = a.no_credentials && chk2.no_credentials
+                    let _ = save_iteration_record(run_id, iter, "${harness}-second-check", a.patch_sha256, clean_patch.len().to_i64(), chk2.sandbox_id, chk2.exit_code, a.second_check_ok, a.sec_ok, chk2.infra_error, if a.second_check_ok { "none" } else if chk2.infra_error { "infra_error" } else { "second_check_failed" }, chk2.error, chk2.stdout, chk2.stderr)
+                    if a.second_check_ok {
+                        a.failure_kind = "none"
+                        a.error = ""
+                        if write_ledger_meta {
+                            ledger_append_log(run_id, "iter ${iter}: checker PASSED on ${chk.sandbox_id} and second check PASSED on separate Boat ${chk2.sandbox_id}")
+                        }
+                        break
+                    }
+                    a.compute_ok = false
+                    if chk2.infra_error {
+                        a.failure_kind = "infra_error"
+                        a.infra_error = true
+                        a.error = "second checker: ${chk2.error}"
+                        break
+                    }
+                    a.failure_kind = if !a.distinct_checkers { "second_check_not_distinct" } else if !chk2.patch_applied { "patch_error" } else { "second_check_failed" }
+                    a.error = if !a.distinct_checkers { "second check did not run on a separate checker Boat" } else if chk2.error != "" { "second checker: ${chk2.error}" } else { "second checker exited with code ${chk2.exit_code}" }
                     if write_ledger_meta {
-                        ledger_append_log(run_id, "iter ${iter}: checker PASSED on fresh noEnv=true Boat ${chk.sandbox_id}")
+                        ledger_append_log(run_id, "iter ${iter}: second check FAILED (${a.failure_kind})")
+                    }
+                    if iter < max_iters {
+                        feedback_prompt = build_feedback_prompt(iter, chk2.exit_code, chk2.stdout, chk2.stderr, verify_cmd, "The first checker passed, but a second separate checker did not. The result must pass on two separate checker Boats.")
+                        iter += 1
+                        continue
                     }
                     break
                 }
@@ -646,7 +721,7 @@ pub fn finalize_loop_attempt(a0: LoopAttempt, meta0: RunMeta, out_dir: str, writ
     let meta = meta0.clone()
     let cleaned_all = a.boats_created.len() > 0 && all_boats_cleaned(a.boats_created, a.boats_stopped)
     a.teardown_confirmed = cleaned_all
-    let verified = a.compute_ok && a.sec_ok && a.sec_scanned && !a.infra_error && cleaned_all
+    let verified = a.compute_ok && a.second_check_ok && a.distinct_checkers && a.sec_ok && a.sec_scanned && !a.infra_error && cleaned_all
     a.decision = if verified { "held" } else { "rejected" }
 
     let wrote_ok = write_loop_receipts(a, out_dir)

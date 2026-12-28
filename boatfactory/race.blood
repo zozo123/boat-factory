@@ -5,6 +5,9 @@ pub struct RaceSummary {
     model: str,
     verified: bool,
     compute_ok: bool,
+    second_check_ok: bool,
+    distinct_checkers: bool,
+    no_credentials: bool,
     sec_ok: bool,
     infra_error: bool,
     failure_kind: str,
@@ -38,6 +41,9 @@ pub fn parse_attempt_receipt(harness: str, text: str, fallback_patch: str) -> Ra
         model: "",
         verified: false,
         compute_ok: false,
+        second_check_ok: false,
+        distinct_checkers: false,
+        no_credentials: false,
         sec_ok: false,
         infra_error: false,
         failure_kind: "infra_error",
@@ -54,6 +60,9 @@ pub fn parse_attempt_receipt(harness: str, text: str, fallback_patch: str) -> Ra
         if !(c.kind()? is std.json.Kind.Object) { return s }
         s.model = c.str_or("model", "")?
         s.compute_ok = c.bool_or("compute_ok", false)?
+        s.second_check_ok = c.bool_or("second_check_ok", false)?
+        s.distinct_checkers = c.bool_or("distinct_checkers", false)?
+        s.no_credentials = c.bool_or("no_credentials", false)?
         s.sec_ok = c.bool_or("sec_ok", false)?
         s.infra_error = c.bool_or("infra_error", false)?
         s.failure_kind = c.str_or("failure_kind", "none")?
@@ -66,7 +75,7 @@ pub fn parse_attempt_receipt(harness: str, text: str, fallback_patch: str) -> Ra
         s.boats_created = parse_str_array(c, "boats_created")?
         s.boats_stopped = parse_str_array(c, "boats_stopped")?
         let cleaned = s.boats_created.len() > 0 && s.boats_created.len() == s.boats_stopped.len()
-        s.verified = s.compute_ok && s.sec_ok && !s.infra_error && s.patch_sha256 != "" && cleaned
+        s.verified = s.compute_ok && s.second_check_ok && s.distinct_checkers && s.no_credentials && s.sec_ok && !s.infra_error && s.patch_sha256 != "" && cleaned
     } catch {
         std.json.Bad { .. } => (),
     }
@@ -226,12 +235,18 @@ pub fn run_harness_race(
     let has_winner = win_idx >= 0
     let win_harness = ""
     let win_sha = ""
+    let win_second = false
+    let win_distinct = false
+    let win_nocreds = false
     let win_patch = ""
     let win_iters: i64 = 0
     if has_winner {
         let w = summaries[win_idx.to_u64()].clone()
         win_harness = w.harness.clone()
         win_sha = w.patch_sha256.clone()
+        win_second = w.second_check_ok
+        win_distinct = w.distinct_checkers
+        win_nocreds = w.no_credentials
         win_iters = w.iterations_used
         if w.patch_path != "" && exists(w.patch_path) {
             win_patch = read_or(w.patch_path, "")
@@ -258,6 +273,9 @@ pub fn run_harness_race(
     rj.push("  \"patch_path\": ${json_quote(ledger_patch_path(run_id))},\n")
     rj.push("  \"patch_sha256\": ${json_quote(win_sha)},\n")
     rj.push("  \"compute_ok\": ${compute_ok},\n")
+    rj.push("  \"second_check_ok\": ${win_second},\n")
+    rj.push("  \"distinct_checkers\": ${win_distinct},\n")
+    rj.push("  \"no_credentials\": ${win_nocreds},\n")
     rj.push("  \"sec_scanned\": true,\n")
     rj.push("  \"sec_ok\": ${compute_ok},\n")
     rj.push("  \"infra_error\": false,\n")
@@ -342,9 +360,9 @@ test "parse_harnesses validates and deduplicates codex,claude,kimi" {
 }
 
 test "pick_race_winner prefers verified attempt with fewest iterations then smallest patch" {
-    let a = RaceSummary { harness: "kimi", model: "", verified: false, compute_ok: false, sec_ok: true, infra_error: false, failure_kind: "harness_unavailable", iterations_used: 1, patch_bytes: 0, patch_sha256: "", patch_path: "", error: "not configured", boats_created: ["1"], boats_stopped: ["1"] }
-    let b = RaceSummary { harness: "claude", model: "opus-5-6", verified: true, compute_ok: true, sec_ok: true, infra_error: false, failure_kind: "none", iterations_used: 2, patch_bytes: 120, patch_sha256: "aaa", patch_path: "p1", error: "", boats_created: ["2","3"], boats_stopped: ["2","3"] }
-    let c = RaceSummary { harness: "codex", model: "gpt-6.3-astra", verified: true, compute_ok: true, sec_ok: true, infra_error: false, failure_kind: "none", iterations_used: 1, patch_bytes: 200, patch_sha256: "bbb", patch_path: "p2", error: "", boats_created: ["4","5"], boats_stopped: ["4","5"] }
+    let a = RaceSummary { harness: "kimi", model: "", verified: false, compute_ok: false, second_check_ok: false, distinct_checkers: false, no_credentials: false, sec_ok: true, infra_error: false, failure_kind: "harness_unavailable", iterations_used: 1, patch_bytes: 0, patch_sha256: "", patch_path: "", error: "not configured", boats_created: ["1"], boats_stopped: ["1"] }
+    let b = RaceSummary { harness: "claude", model: "opus-5-6", verified: true, compute_ok: true, second_check_ok: true, distinct_checkers: true, no_credentials: true, sec_ok: true, infra_error: false, failure_kind: "none", iterations_used: 2, patch_bytes: 120, patch_sha256: "aaa", patch_path: "p1", error: "", boats_created: ["2","3"], boats_stopped: ["2","3"] }
+    let c = RaceSummary { harness: "codex", model: "gpt-6.3-astra", verified: true, compute_ok: true, second_check_ok: true, distinct_checkers: true, no_credentials: true, sec_ok: true, infra_error: false, failure_kind: "none", iterations_used: 1, patch_bytes: 200, patch_sha256: "bbb", patch_path: "p2", error: "", boats_created: ["4","5"], boats_stopped: ["4","5"] }
     assert pick_race_winner([a, b, c]) == 2
 }
 

@@ -72,6 +72,8 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                                 }
                             }
                         }
+                        if reason == "" { reason = bool_field_reason(c, "second_check_ok", "workspace_loop receipt has no second check (second_check_ok)")? }
+                        if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "workspace_loop receipt does not confirm distinct checker Boats")? }
                     }
                 }
                 if reason == "" && c.str_or("kind", "")? == "relay" {
@@ -239,22 +241,37 @@ test "a passing receipt is held until a person says OK" {
 }
 
 test "receipt approval rejects workspace_loop infra_error or missing SHA bindings" {
-    let ok_ws = receipt_facts("{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"sec_ok\":true,\"infra_error\":false,\"base_sha\":\"abc123\",\"patch_sha256\":\"def456\",\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}")
+    let ok_ws = receipt_facts("{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"infra_error\":false,\"base_sha\":\"abc123\",\"patch_sha256\":\"def456\",\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}")
     assert receipt_passes(ok_ws)
-    let infra = receipt_facts("{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"sec_ok\":true,\"infra_error\":true,\"base_sha\":\"abc123\",\"patch_sha256\":\"def456\",\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}")
+    let infra = receipt_facts("{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"infra_error\":true,\"base_sha\":\"abc123\",\"patch_sha256\":\"def456\",\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}")
     assert !receipt_passes(infra)
-    let no_sha = receipt_facts("{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"sec_ok\":true,\"infra_error\":false,\"base_sha\":\"\",\"patch_sha256\":\"def456\",\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}")
+    let no_sha = receipt_facts("{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"infra_error\":false,\"base_sha\":\"\",\"patch_sha256\":\"def456\",\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}")
     assert !receipt_passes(no_sha)
 }
 
 
 test "receipt_facts rejects workspace_loop with failed checker exit or credentials and unsaved run receipts" {
-    let bad_exit = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":true,\"checker_exit_code\":1,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
+    let bad_exit = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":true,\"checker_exit_code\":1,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
     assert !receipt_passes(receipt_facts(bad_exit))
-    let bad_creds = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":false,\"checker_exit_code\":0,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
+    let bad_creds = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":false,\"checker_exit_code\":0,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
     assert !receipt_passes(receipt_facts(bad_creds))
-    let good_loop = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":true,\"checker_exit_code\":0,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
+    let good_loop = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":true,\"checker_exit_code\":0,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
     assert receipt_passes(receipt_facts(good_loop))
     let unsaved_run = "{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true},\"security_scan\":{\"clean\":true},\"output\":{\"saved\":false},\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
     assert !receipt_passes(receipt_facts(unsaved_run))
+}
+
+test "workspace_loop approval requires a passed second check on distinct checker Boats" {
+    let base = "\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":true,\"checker_exit_code\":0,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\"]"
+    for second in [false, true] {
+        for dist in [false, true] {
+            let rec = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":${second},\"distinct_checkers\":${dist},${base}}"
+            assert receipt_passes(receipt_facts(rec)) == (second && dist)
+        }
+    }
+    let missing = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,${base}}"
+    let f = receipt_facts(missing)
+    assert !receipt_passes(f) && f.evidence_reason.contains("no second check")
+    let failed = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":false,\"distinct_checkers\":true,${base}}"
+    assert !decide_check(receipt_passes(receipt_facts(failed)), true, true, 1, "receipt").allowed
 }

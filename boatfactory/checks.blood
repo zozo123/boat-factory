@@ -271,42 +271,166 @@ pub fn is_trivial_segment(raw: str) -> bool {
     false
 }
 
-pub fn split_shell_segments(cmd: str) -> Vec<str> {
-    let out_segs: Vec<str> = []
+// Splits a shell command into pieces at top-level ; newline && || and &.
+// Operators inside quotes are kept as text. Each op is the operator that follows the piece.
+pub fn shell_pieces(cmd: str) -> (Vec<str>, Vec<str>) {
+    let pieces: Vec<str> = []
+    let ops: Vec<str> = []
     let cur = ""
     let b = std.bytes.of_str(cmd)
+    let n = b.len()
     let i: u64 = 0
-    while i < b.len() {
+    let quote: u8 = 0
+    while i < n {
         let ch = b[i]
+        if quote == 39 {
+            cur.push(cmd[i..i + 1])
+            if ch == 39 { quote = 0 }
+            i += 1
+            continue
+        }
+        if ch == 92 && i + 1 < n {
+            cur.push(cmd[i..i + 2])
+            i += 2
+            continue
+        }
+        if quote == 34 {
+            cur.push(cmd[i..i + 1])
+            if ch == 34 { quote = 0 }
+            i += 1
+            continue
+        }
+        if ch == 39 || ch == 34 {
+            quote = ch
+            cur.push(cmd[i..i + 1])
+            i += 1
+            continue
+        }
         if ch == 59 || ch == 10 {
-            out_segs.push(cur.clone())
+            pieces.push(cur.clone())
+            ops.push(";")
             cur = ""
             i += 1
             continue
         }
-        if (ch == 38 && i + 1 < b.len() && b[i + 1] == 38) || (ch == 124 && i + 1 < b.len() && b[i + 1] == 124) {
-            out_segs.push(cur.clone())
+        if (ch == 38 || ch == 124) && i + 1 < n && b[i + 1] == ch {
+            pieces.push(cur.clone())
+            ops.push(if ch == 38 { "&&" } else { "||" })
             cur = ""
             i += 2
             continue
         }
+        if ch == 38 {
+            // &> or >& is a redirection, not a background operator.
+            let redir = (i + 1 < n && b[i + 1] == 62) || (i > 0 && b[i - 1] == 62)
+            if !redir {
+                pieces.push(cur.clone())
+                ops.push("&")
+                cur = ""
+                i += 1
+                continue
+            }
+        }
         cur.push(cmd[i..i + 1])
         i += 1
     }
-    if cur != "" { out_segs.push(cur) }
-    out_segs
+    pieces.push(cur.clone())
+    ops.push("")
+    (pieces, ops)
 }
 
+// If a piece runs a quoted script through sh -c or bash -c, returns that script.
+pub fn shell_dash_c_inner(raw: str) -> (bool, str) {
+    let s = raw.trim().clone()
+    let low = std.text.ascii_lower_str(s)
+    let rest = ""
+    let found = false
+    for pre in ["sh -c ", "bash -c ", "/bin/sh -c ", "/bin/bash -c ", "/usr/bin/sh -c ", "/usr/bin/bash -c ", "bash -lc ", "sh -lc "] {
+        if !found && low.starts_with(pre) {
+            rest = s[pre.len()..s.len()].trim().clone()
+            found = true
+        }
+    }
+    if !found || rest.len() < 2 { return (false, "") }
+    let q = rest[0..1].clone()
+    if (q == "'" || std.bytes.of_str(q)[0] == 34) && rest[rest.len() - 1..rest.len()] == q {
+        return (true, rest[1..rest.len() - 1].clone())
+    }
+    (false, "")
+}
+
+// True when a single command always exits 0, whatever the code under test does.
+pub fn always_succeeds_piece(raw: str) -> bool {
+    let s = raw.trim().clone()
+    if s == "" || s.starts_with("#") { return true }
+    let low = std.text.ascii_lower_str(s)
+    if low == "exit" { return false }
+    let (is_c, inner) = shell_dash_c_inner(s)
+    if is_c { return validate_verify_cmd(inner) != "" }
+    is_trivial_segment(s)
+}
+
+// A piece is a no-op when it is trivial, or when it runs a quoted script that is itself a no-op or masked.
+pub fn noop_piece(raw: str) -> bool {
+    let (is_c, inner) = shell_dash_c_inner(raw)
+    if is_c { return validate_verify_cmd(inner) != "" }
+    is_trivial_segment(raw)
+}
+
+pub fn is_exit_zero_piece(raw: str) -> bool {
+    let low = std.text.ascii_lower_str(raw.trim())
+    low == "exit 0"
+}
+
+// Returns "" when the verify command's exit status depends on a real check.
+// Returns a reason when the command is a no-op or its exit status is forced to 0.
 pub fn validate_verify_cmd(cmd: str) -> str {
     let s = cmd.trim().clone()
     if s == "" { return "verify command cannot be empty" }
-    let segs = split_shell_segments(s)
+    let (pieces, ops) = shell_pieces(s)
     let has_real = false
-    for seg in segs {
-        if !is_trivial_segment(seg) { has_real = true; break }
+    for seg in pieces {
+        if !noop_piece(seg) { has_real = true; break }
     }
     if !has_real {
         return "verify command '${s}' is a trivial no-op; pass a real test or check command (for example 'blood test', 'pytest', or 'npm test')"
+    }
+    // Group pieces into statements separated by ; newline or &.
+    // The exit status of a list is the status of its last statement, so a trailing
+    // success command hides earlier failures. Inside a statement, && and || combine
+    // left to right; a statement always succeeds when that combination is always true.
+    let stmt_always: Vec<bool> = []
+    let stmt_bg: Vec<bool> = []
+    let stmt_exit0: Vec<bool> = []
+    let cur_always = always_succeeds_piece(pieces[0])
+    let cur_exit0 = is_exit_zero_piece(pieces[0])
+    let k: u64 = 0
+    while k < pieces.len() {
+        let op = ops[k].clone()
+        if op == "&&" || op == "||" {
+            let nxt = always_succeeds_piece(pieces[k + 1])
+            cur_always = if op == "&&" { cur_always && nxt } else { cur_always || nxt }
+            cur_exit0 = false
+        } else {
+            stmt_always.push(cur_always)
+            stmt_bg.push(op == "&")
+            stmt_exit0.push(cur_exit0)
+            if k + 1 < pieces.len() {
+                cur_always = always_succeeds_piece(pieces[k + 1])
+                cur_exit0 = is_exit_zero_piece(pieces[k + 1])
+            }
+        }
+        k += 1
+    }
+    let last = stmt_always.len() - 1
+    let masked = stmt_always[last] || stmt_bg[last]
+    let j: u64 = 0
+    while j < last {
+        if stmt_exit0[j] && !stmt_bg[j] { masked = true }
+        j += 1
+    }
+    if masked {
+        return "verify command '${s}' can exit 0 even when the check fails; remove the trailing success command, '|| true', or background '&'"
     }
     ""
 }
@@ -358,4 +482,26 @@ test "scan_text catches common secret formats and source_rows_from parses local 
     }
     assert source_rows_from("{\"repos\":[]}").len() == 0
     assert source_rows_from(SOURCES_LOCK).len() == 20
+}
+
+test "verify command check rejects commands whose exit status is forced to 0" {
+    let masked = ["pytest || true", "pytest; true", "pytest; exit 0", "pytest || :", "pytest || echo ok", "pytest &", "false && pytest || true", "pytest || true && true", "cargo test; printf done", "exit 0; pytest", "npm test || /bin/true", "pytest; echo done"]
+    for m in masked {
+        assert validate_verify_cmd(m) != ""
+    }
+    let real = ["pytest", "pytest && echo ok", "echo start; pytest", "pytest || pytest -x", "true && pytest", "pytest 2>&1", "pytest > log 2>&1", "pytest -k 'a;b'", "sh -c 'pytest || true; exit 1'", "pytest && exit 0", "make test || cargo test"]
+    for r in real {
+        assert validate_verify_cmd(r) == ""
+    }
+}
+
+test "verify command check looks inside sh -c and bash -c scripts" {
+    let masked = ["bash -c 'exit 0'", "sh -c 'pytest || true'", "bash -c \" pytest; true \"", "/bin/sh -c 'true'", "pytest || bash -c 'true'", "bash -c 'pytest' ; true"]
+    for m in masked {
+        assert validate_verify_cmd(m) != ""
+    }
+    let real = ["bash -c 'pytest'", "sh -c \" blood test && echo ok \"", "pytest && bash -c 'echo ok'", "bash scripts/check.sh"]
+    for r in real {
+        assert validate_verify_cmd(r) == ""
+    }
 }

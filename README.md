@@ -20,7 +20,7 @@
 A **Boat** is a small, disposable Linux virtual machine on [boat.dev](https://boat.dev).
 
 1. A **writer Boat** writes a small program or a **patch** (proposed changes to your files).
-2. A separate **compute Boat** checks it. The checker starts with `noEnv=true`, which means it gets no account secrets and no AI keys.
+2. Separate **compute Boats** check it. Each checker starts with `noEnv=true`, which means it gets no account secrets and no AI keys. In the repo loop, two checker Boats must both pass.
 3. A person decides whether the result moves forward.
 
 The separate check is enforced. If the check is missing, skipped, or runs on the same Boat that wrote the work, the result cannot pass. **CrystalFab** ([zozo123/crystalfab](https://github.com/zozo123/crystalfab), Apache-2.0) is the default engine. It is pinned in `engine.lock.json` and is not copied into this repo.
@@ -115,7 +115,7 @@ Sign in to your existing AI subscriptions (Claude Pro/Max, ChatGPT Plus/Pro, Kim
 
 Start in a Git repository with at least one commit, or in a worktree. `loop` packs your local folder, including uncommitted changes and new files Git does not ignore, and sends it to a writer Boat. Keep secrets out of those files.
 
-The writer returns a git patch. A fresh checker Boat applies the patch and runs your `--verify-cmd`. Your local files stay unchanged until you approve the patch. Runs are saved in the local ledger (the folder of run records), `~/.boatfactory/runs/<run-id>/`.
+The writer returns a git patch. A fresh checker Boat applies the patch and runs your `--verify-cmd`. If it passes, a second fresh checker Boat does the same check again. Both must pass, and they must be different Boats from each other and from the writer. If the second check fails, the run is not held for approval, and the writer can try again if `--max-iters` allows it. `apply` and `promote` refuse a loop receipt that does not record a passed second check. Your local files stay unchanged until you approve the patch. Runs are saved in the local ledger (the folder of run records), `~/.boatfactory/runs/<run-id>/`.
 
 ```bash
 # Write, check, and allow up to 3 attempts in total if the check fails
