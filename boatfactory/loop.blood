@@ -676,7 +676,7 @@ pub fn run_single_harness_loop(
         if write_ledger_meta {
             ledger_append_log(run_id, "running cross-family review with harness=${review_h}")
         }
-        let (rverdict, rpath, rsb, rclean, rerr) = run_cross_family_review(a.run_id, review_h, a.patch_text, verify_cmd, a.checker_stdout, a.checker_stderr, size, ttl)
+        let (rverdict, rpath, rsb, rclean, rerr) = run_cross_family_review(a.run_id, review_h, a.patch_text, verify_cmd, a.checker_stdout, a.checker_stderr, size, ttl, "")
         a.review_harness = review_h.clone()
         a.review_verdict = if rerr != "" { "error: ${rerr}" } else { rverdict.clone() }
         a.review_path = rpath.clone()
@@ -801,15 +801,18 @@ pub fn run_cross_family_review(
     checker_stderr: str,
     size: str,
     ttl: i64,
+    node_key: str,
 ) -> (str, str, str, str, str) needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Fs } {
     // Returns (verdict, review_md_path, sandbox_id, cleanup_status, error)
+    // node_key: empty for a single-review run; a per-node key when one run reviews several nodes.
     let (prov, model, herr) = resolve_harness(review_harness)
     if herr != "" { return ("error", "", "", "", herr) }
     let ropts = default_boat_opts(false, "reviewer-${review_harness}")
     ropts.size = size.clone()
     ropts.ttl = if ttl > 300 { 300 } else { ttl }
     ropts.run_id = run_id.clone()
-    ropts.idempotency_key = boat_create_key(run_id, "rev-${review_harness}")
+    let rev_suffix = if node_key.trim() == "" { "rev-${review_harness}".clone() } else { "fr-${short(sha256_text(node_key), 12)}" }
+    ropts.idempotency_key = if node_key.trim() == "" { boat_create_key(run_id, rev_suffix) } else { "bf-${short(sha256_text(run_id), 16)}-${rev_suffix}" }
     let rc = boat_create_opts(ropts)
     if rc.error != "" { return ("error", "", "", "", rc.error) }
     let rid = rc.body.clone()
@@ -822,6 +825,12 @@ pub fn run_cross_family_review(
     let verdict = classify_review_verdict(reply, truncated)
     let rmd_p = ledger_review_md_path(run_id)
     let rjs_p = ledger_review_json_path(run_id)
+    if node_key.trim() != "" {
+        let rdir = std.path.join(ledger_run_dir(run_id), "reviews")
+        ensure_dir(rdir)
+        rmd_p = std.path.join(rdir, "${sanitize_id(node_key)}.md")
+        rjs_p = std.path.join(rdir, "${sanitize_id(node_key)}.json")
+    }
     let trunc_note = if truncated { "\n- Coverage: **partial** (${reviewed_bytes}/${patch_text.len()} patch bytes reviewed; full approval withheld)" } else { "" }
     let md = "# Cross-Family Review (${review_harness} / ${resolved_model})\n\n- Run: `${run_id}`\n- Verdict: **${verdict}**${trunc_note}\n- Review Boat: `${rid}` (${clean})\n\n${reply}\n"
     let js = "{\n  \"run_id\": ${json_quote(run_id)},\n  \"review_harness\": ${json_quote(review_harness)},\n  \"model\": ${json_quote(resolved_model)},\n  \"verdict\": ${json_quote(verdict)},\n  \"truncated\": ${truncated},\n  \"patch_bytes\": ${patch_text.len()},\n  \"reviewed_bytes\": ${reviewed_bytes},\n  \"sandbox_id\": ${json_quote(rid)},\n  \"cleanup\": ${json_quote(clean)},\n  \"review_md\": ${json_quote(rmd_p)}\n}\n"

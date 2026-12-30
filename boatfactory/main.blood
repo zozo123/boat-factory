@@ -59,6 +59,8 @@ pub fn center() needs { std.sys.Stdio } {
     out("  boatfactory doctor       Preflight check: curl, git, BOAT_API_KEY, live /limits, ledger, rules (--offline, --json)\n")
     out("  boatfactory check        Pre-run rules, pins, and security audit (--json)\n")
     out("  boatfactory factory      Offline demo: audit -> CrystalFab engine -> search -> gate -> proof\n")
+    out("  boatfactory fractal      Recursive Boat tree with bounded depth/fanout/budget, per-level checkers, root-only human gate:\n")
+    out("                           --workspace <dir> (--prompt <file> | --spec <tree.json>) --verify-cmd \"<cmd>\" [--max-depth 2] [--max-fanout 2] [--max-boats 12] [--dry]\n")
     out("  boatfactory relay        Fresh agents in sequence; each starts from only the best solution so far:\n")
     out("                           --workspace <dir> --prompt <file> --score-cmd \"<cmd>\" [--legs N] [--swarm K] [--target <score>] [--dry]\n")
     out("  boatfactory promote      Promotion gate: --compute-ok --proof-present --human-ok --test-result JSON
@@ -146,6 +148,7 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
         "crystalfab" | "engine" => cmd_crystalfab(rest),
         "sources" => cmd_sources(rest),
         "promote" => cmd_promote(rest),
+        "fractal" => cmd_fractal(rest),
         "relay" => cmd_relay(rest),
         "version" | "--version" | "-V" => { out("boatfactory ${VERSION}\n"); 0 },
         _ => { err("unknown command ${cmd}\n\n"); center(); 2 },

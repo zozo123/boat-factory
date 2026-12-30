@@ -323,3 +323,96 @@ test "verify command check rejects generated exit-masking wrappers around real c
         assert validate_verify_cmd("pytest; ${w} true") != ""
     }
 }
+
+test "fractal budget carving conserves boats and spend across all valid fanouts" {
+    for max_b in [12i64, 16, 24, 32] {
+        for fan in [1i64, 2, 3, 4] {
+            let p = FractalBudget { depth: 0, max_depth: 3, max_fanout: 4, max_boats: max_b, max_spend_cents: max_b * 10 }
+            let (ok, kids, _) = carve_child_budgets(p, fan, 4, 8)
+            let want_ok = (max_b - 4) >= (4 * fan) && (max_b * 10 - 8) >= (8 * fan)
+            assert ok == want_ok
+            if ok {
+                assert kids.len().to_i64() == fan
+                let sum_b: i64 = 0
+                let sum_c: i64 = 0
+                for k in kids {
+                    assert k.depth == 1
+                    assert k.max_boats >= FRACTAL_BOATS_PER_LIVE_NODE
+                    sum_b += k.max_boats
+                    sum_c += k.max_spend_cents
+                }
+                assert sum_b + 4 <= p.max_boats
+                assert sum_c + 8 <= p.max_spend_cents
+            }
+        }
+    }
+}
+
+test "fractal receipt approval requires root, non-dry, two distinct checkers, adversarial approval, and caps" {
+    for is_root in [false, true] {
+        for dry in [false, true] {
+            for adv in [false, true] {
+                for bcap in [false, true] {
+                    let rec = "{\"kind\":\"fractal\",\"is_root\":${is_root},\"dry\":${dry},\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":${adv},\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":${bcap},\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}"
+                    let want = is_root && !dry && adv && bcap
+                    assert receipt_passes(receipt_facts(rec)) == want
+                }
+            }
+        }
+    }
+    // Every single gated field on a live root fractal receipt must cause rejection when flipped or missing.
+    let good = "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}"
+    assert receipt_passes(receipt_facts(good))
+    let bad_cases = [
+        "{\"kind\":\"fractal\",\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":false,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":false,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":false,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"concerns\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":1,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":false,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":false,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\"]}",
+        // MED-7: every remaining gated field tested explicitly
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":1,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":false,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":false,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"dry\":false,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+        "{\"kind\":\"fractal\",\"is_root\":true,\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"adversarial_checked\":true,\"adversarial_verdict\":\"approve\",\"depth_within_cap\":true,\"budget_within_cap\":true,\"all_accepted_children_verified\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\",\"c2\",\"r\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\",\"r\"]}",
+    ]
+    for bc in bad_cases {
+        assert !receipt_passes(receipt_facts(bc))
+    }
+}
+
+test "fractal parent finalization flips decision to rejected on leaked child Boat" {
+    let budget = FractalBudget { depth: 0, max_depth: 2, max_fanout: 2, max_boats: 12, max_spend_cents: 200 }
+    let caps = FractalCaps { max_depth: 2, max_fanout: 2, max_boats: 12, max_spend_cents: 200 }
+    let tracker = FractalTracker { boats_used: 8, spend_cents_used: 20, nodes_run: 2, max_depth_seen: 1 }
+    let rec = empty_fractal_receipt("n0", "", 0, true, false, "root", "sh test.sh", budget)
+    rec.compute_ok = true
+    rec.second_check_ok = true
+    rec.distinct_checkers = true
+    rec.no_credentials = true
+    rec.sec_ok = true
+    rec.sec_scanned = true
+    rec.checker_exit_code = 0
+    rec.second_checker_exit_code = 0
+    rec.adversarial_checked = true
+    rec.adversarial_verdict = "approve".clone()
+    rec.base_sha = "abc".clone()
+    rec.patch_sha256 = "def".clone()
+    rec.boats_created = ["w0", "c1", "c2", "r0"]
+    rec.boats_stopped = ["w0", "c1", "c2", "r0"]
+    rec.boats_used = 4
+    rec.spend_cents = 10
+    rec.decision = "held".clone()
+    finalize_fractal_parent(mut rec, ["cw", "cc1", "cc2", "cr"], ["cw", "cc1", "cr"], 4, 10, budget, caps, tracker, false)
+    assert !fractal_node_verified(rec)
+    assert rec.decision == "rejected"
+    assert rec.error != ""
+}

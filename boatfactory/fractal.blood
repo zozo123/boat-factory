@@ -1,0 +1,1582 @@
+namespace boatfactory
+
+// Fractal (recursive) orchestration: bounded supervision tree over Boat jobs.
+// - Any node up to max_depth can delegate up to max_fanout child nodes.
+// - Each node gets a carved, scoped budget (Boats + spend cents) from its parent.
+// - Every live node runs a writer Boat + two distinct noEnv=true checker Boats + a fresh adversarial reviewer Boat.
+// - Verified child patches are applied into the parent's writer Boat so the root patch includes all accepted child work.
+// - Failing children are isolated (BEAM "let it crash") and never accepted by their parent.
+// - Peer notes (peers/<node_id>.md) and compounding memory (memory.md) stay local and secret-free.
+// - Human-OK promotion gate is enforced at the root receipt ONLY (is_root=true).
+// - CrystalFab remains the single engine; no second scheduler.
+
+pub const MAX_FRACTAL_DEPTH: i64 = 4
+pub const MAX_FRACTAL_FANOUT: i64 = 4
+pub const MAX_FRACTAL_BOATS: i64 = 32
+pub const MAX_FRACTAL_SPEND_CENTS: i64 = 2500
+pub const DEFAULT_FRACTAL_DEPTH: i64 = 2
+pub const DEFAULT_FRACTAL_FANOUT: i64 = 2
+pub const DEFAULT_FRACTAL_BOATS: i64 = 12
+pub const DEFAULT_FRACTAL_SPEND_CENTS: i64 = 200
+pub const FRACTAL_BOATS_PER_LIVE_NODE: i64 = 4
+pub const FRACTAL_MIN_TTL: i64 = 60
+pub const FRACTAL_MAX_TTL: i64 = 3600
+
+pub struct FractalCaps {
+    max_depth: i64,
+    max_fanout: i64,
+    max_boats: i64,
+    max_spend_cents: i64,
+}
+
+pub struct FractalBudget {
+    depth: i64,
+    max_depth: i64,
+    max_fanout: i64,
+    max_boats: i64,
+    max_spend_cents: i64,
+}
+
+pub struct FractalTracker {
+    boats_used: i64,
+    spend_cents_used: i64,
+    nodes_run: i64,
+    max_depth_seen: i64,
+}
+
+pub struct FractalTask {
+    id: str,
+    task: str,
+    verify_cmd: str,
+    dry_pass: bool,
+    children: Vec<FractalTask>,
+}
+
+pub struct FractalNodeReceipt {
+    node_id: str,
+    parent_id: str,
+    depth: i64,
+    is_root: bool,
+    dry: bool,
+    harness: str,
+    model: str,
+    review_harness: str,
+    task: str,
+    verify_cmd: str,
+    budget_boats: i64,
+    boats_used: i64,
+    budget_cents: i64,
+    spend_cents: i64,
+    compute_ok: bool,
+    second_check_ok: bool,
+    distinct_checkers: bool,
+    no_credentials: bool,
+    sec_ok: bool,
+    sec_scanned: bool,
+    checker_exit_code: i64,
+    second_checker_exit_code: i64,
+    writer_boat: str,
+    checker1_boat: str,
+    checker2_boat: str,
+    reviewer_boat: str,
+    adversarial_checked: bool,
+    adversarial_verdict: str,
+    base_sha: str,
+    patch_sha256: str,
+    patch_path: str,
+    children_total: i64,
+    children_accepted: i64,
+    children_rejected: i64,
+    all_accepted_children_verified: bool,
+    depth_within_cap: bool,
+    budget_within_cap: bool,
+    boats_created: Vec<str>,
+    boats_stopped: Vec<str>,
+    error: str,
+    decision: str,
+}
+
+// Conservative estimated Boat VM compute cap in cents from boat.dev hourly machine rates and TTL,
+// plus a nominal 2-cent per-AI-session allowance (excludes metered external model API usage).
+// Unknown sizes fail closed to the highest tier (xlarge = 20c/hr).
+pub fn fractal_est_cents_per_boat(size: str, ttl: i64, uses_ai: bool) -> i64 {
+    let hourly_cents: i64 = if size == "small" { 2 } else if size == "default" { 4 } else if size == "large" { 8 } else { 20 }
+    let t = if ttl < FRACTAL_MIN_TTL { FRACTAL_MIN_TTL } else if ttl > FRACTAL_MAX_TTL { FRACTAL_MAX_TTL } else { ttl }
+    let vm_cents = (hourly_cents * t + 3599) / 3600
+    let base = if vm_cents < 1 { 1 } else { vm_cents }
+    if uses_ai { base + 2 } else { base }
+}
+
+pub fn fractal_est_cents_per_node(size: str, ttl: i64) -> i64 {
+    // 2 AI Boats (writer + adversarial reviewer) + 2 noEnv compute checker Boats.
+    2 * fractal_est_cents_per_boat(size, ttl, true) + 2 * fractal_est_cents_per_boat(size, ttl, false)
+}
+
+pub fn parse_strict_i64(raw: str) -> (bool, i64) {
+    let s = raw.trim().clone()
+    let b = std.bytes.of_str(s)
+    if b.len() == 0 { return (false, 0) }
+    let i: u64 = 0
+    let val: i64 = 0
+    while i < b.len() {
+        if b[i] < 48 || b[i] > 57 { return (false, 0) }
+        val = val * 10 + (b[i] - 48).to_i64()
+        if val > 1000000 { return (false, 0) }
+        i += 1
+    }
+    (true, val)
+}
+
+// Strict CLI argument validator: rejects unknown flags (such as --dry-run), --k=v forms, and missing values.
+pub fn validate_fractal_args(args: Vec<str>) -> str {
+    let bool_flags: Vec<str> = ["--dry", "--json", "-h", "--help"]
+    let val_flags: Vec<str> = ["--workspace", "--prompt", "--spec", "--verify-cmd", "--lead-harness", "--harness", "--worker-harness", "--review", "--model", "--size", "--ttl", "--from", "--run-id", "--max-depth", "--max-fanout", "--max-boats", "--max-spend-cents"]
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a.contains("=") && a.starts_with("-") {
+            return "use space-separated flags instead of '=': '${a}'"
+        }
+        if bool_flags.contains(a) {
+            i += 1
+            continue
+        }
+        if val_flags.contains(a) {
+            if i + 1 >= args.len() || args[i + 1].starts_with("--") {
+                return "flag '${a}' requires a value"
+            }
+            i += 2
+            continue
+        }
+        return "unknown argument '${a}' (use --dry for offline mode, or --help for usage)"
+    }
+    ""
+}
+
+pub fn empty_fractal_receipt(node_id: str, parent_id: str, depth: i64, is_root: bool, dry: bool, task: str, verify_cmd: str, b: FractalBudget) -> FractalNodeReceipt {
+    FractalNodeReceipt {
+        node_id: node_id.clone(),
+        parent_id: parent_id.clone(),
+        depth: depth,
+        is_root: is_root,
+        dry: dry,
+        harness: "",
+        model: "",
+        review_harness: "",
+        task: task.clone(),
+        verify_cmd: verify_cmd.clone(),
+        budget_boats: b.max_boats,
+        boats_used: 0,
+        budget_cents: b.max_spend_cents,
+        spend_cents: 0,
+        compute_ok: false,
+        second_check_ok: false,
+        distinct_checkers: false,
+        no_credentials: false,
+        sec_ok: false,
+        sec_scanned: false,
+        checker_exit_code: -1,
+        second_checker_exit_code: -1,
+        writer_boat: "",
+        checker1_boat: "",
+        checker2_boat: "",
+        reviewer_boat: "",
+        adversarial_checked: false,
+        adversarial_verdict: "",
+        base_sha: "",
+        patch_sha256: "",
+        patch_path: "",
+        children_total: 0,
+        children_accepted: 0,
+        children_rejected: 0,
+        all_accepted_children_verified: true,
+        depth_within_cap: depth >= 0 && depth <= b.max_depth,
+        budget_within_cap: true,
+        boats_created: [],
+        boats_stopped: [],
+        error: "",
+        decision: "rejected",
+    }
+}
+
+// Fail-closed validation of hard caps on depth, fan-out, total Boats, and spend.
+pub fn validate_fractal_caps(caps: FractalCaps, dry: bool, node_min_cents: i64) -> str {
+    if caps.max_depth < 1 || caps.max_depth > MAX_FRACTAL_DEPTH {
+        return "max-depth must be between 1 and ${MAX_FRACTAL_DEPTH} (got ${caps.max_depth})"
+    }
+    if caps.max_fanout < 1 || caps.max_fanout > MAX_FRACTAL_FANOUT {
+        return "max-fanout must be between 1 and ${MAX_FRACTAL_FANOUT} (got ${caps.max_fanout})"
+    }
+    let min_boats: i64 = if dry { 0 } else { FRACTAL_BOATS_PER_LIVE_NODE }
+    if caps.max_boats < min_boats || caps.max_boats > MAX_FRACTAL_BOATS {
+        return "max-boats must be between ${min_boats} and ${MAX_FRACTAL_BOATS} (got ${caps.max_boats})"
+    }
+    let min_cents: i64 = if dry { 0 } else { node_min_cents }
+    if caps.max_spend_cents < min_cents || caps.max_spend_cents > MAX_FRACTAL_SPEND_CENTS {
+        return "max-spend-cents must be between ${min_cents} and ${MAX_FRACTAL_SPEND_CENTS} (got ${caps.max_spend_cents})"
+    }
+    ""
+}
+
+// Carves a parent node's remaining budget across n_children, reserving the parent's own check budget.
+// Fail-closed: guarantees sum(child.max_boats) + reserve_boats <= parent.max_boats
+// and sum(child.max_spend_cents) + reserve_cents <= parent.max_spend_cents.
+pub fn carve_child_budgets(parent: FractalBudget, n_children: i64, reserve_boats: i64, reserve_cents: i64) -> (bool, Vec<FractalBudget>, str) {
+    if parent.depth >= parent.max_depth {
+        return (false, [], "depth cap reached (depth ${parent.depth} >= max_depth ${parent.max_depth})")
+    }
+    if n_children < 1 {
+        return (false, [], "child count must be at least 1")
+    }
+    if n_children > parent.max_fanout {
+        return (false, [], "fan-out ${n_children} exceeds max_fanout ${parent.max_fanout}")
+    }
+    if reserve_boats < 0 || reserve_cents < 0 {
+        return (false, [], "negative reserve budget")
+    }
+    let avail_boats = parent.max_boats - reserve_boats
+    let avail_cents = parent.max_spend_cents - reserve_cents
+    if avail_boats < 0 || avail_cents < 0 {
+        return (false, [], "parent budget exhausted before spawning children")
+    }
+    let per_boats = avail_boats / n_children
+    let per_cents = avail_cents / n_children
+    if reserve_boats > 0 && per_boats < FRACTAL_BOATS_PER_LIVE_NODE {
+        return (false, [], "insufficient boat budget per child (need ${FRACTAL_BOATS_PER_LIVE_NODE}, got ${per_boats})")
+    }
+    if reserve_cents > 0 && per_cents < reserve_cents {
+        return (false, [], "insufficient spend budget per child (need ${reserve_cents} cents, got ${per_cents})")
+    }
+    let out_b: Vec<FractalBudget> = []
+    let i: i64 = 0
+    while i < n_children {
+        out_b.push(FractalBudget {
+            depth: parent.depth + 1,
+            max_depth: parent.max_depth,
+            max_fanout: parent.max_fanout,
+            max_boats: per_boats,
+            max_spend_cents: per_cents,
+        })
+        i += 1
+    }
+    (true, out_b, "")
+}
+
+pub fn can_spend_node(tr: FractalTracker, caps: FractalCaps, node_boats: i64, node_max_boats: i64, node_cents: i64, node_max_cents: i64, need_boats: i64, need_cents: i64) -> bool {
+    if need_boats < 1 { return true }
+    tr.boats_used + need_boats <= caps.max_boats
+        && tr.spend_cents_used + need_cents <= caps.max_spend_cents
+        && node_boats + need_boats <= node_max_boats
+        && node_cents + need_cents <= node_max_cents
+}
+
+// Strict live verification predicate for a fractal node receipt.
+pub fn fractal_node_verified(n: FractalNodeReceipt) -> bool {
+    let cleaned = n.boats_created.len() > 0 && n.boats_created.len() == n.boats_stopped.len()
+    !n.dry
+        && n.compute_ok
+        && n.second_check_ok
+        && n.distinct_checkers
+        && n.no_credentials
+        && n.sec_ok
+        && n.sec_scanned
+        && n.checker_exit_code == 0
+        && n.second_checker_exit_code == 0
+        && n.adversarial_checked
+        && n.adversarial_verdict == "approve"
+        && n.depth_within_cap
+        && n.budget_within_cap
+        && n.all_accepted_children_verified
+        && n.base_sha.trim() != ""
+        && n.patch_sha256.trim() != ""
+        && cleaned
+        && n.error == ""
+}
+
+pub fn fractal_child_acceptable(n: FractalNodeReceipt, dry: bool) -> bool {
+    if !dry { return fractal_node_verified(n) }
+    n.compute_ok && n.sec_ok && n.depth_within_cap && n.budget_within_cap && n.error == ""
+}
+
+pub fn fractal_receipt_json(n: FractalNodeReceipt) -> str {
+    let s = "{
+"
+    s.push("  \"kind\": \"fractal\",
+")
+    s.push("  \"version\": ${json_quote(VERSION)},
+")
+    s.push("  \"node_id\": ${json_quote(n.node_id)},
+")
+    s.push("  \"parent_id\": ${json_quote(n.parent_id)},
+")
+    s.push("  \"depth\": ${n.depth},
+")
+    s.push("  \"is_root\": ${n.is_root},
+")
+    s.push("  \"dry\": ${n.dry},
+")
+    s.push("  \"harness\": ${json_quote(n.harness)},
+")
+    s.push("  \"model\": ${json_quote(n.model)},
+")
+    s.push("  \"review_harness\": ${json_quote(n.review_harness)},
+")
+    s.push("  \"task\": ${json_quote(n.task)},
+")
+    s.push("  \"verify_cmd\": ${json_quote(n.verify_cmd)},
+")
+    s.push("  \"budget_boats\": ${n.budget_boats},
+")
+    s.push("  \"boats_used\": ${n.boats_used},
+")
+    s.push("  \"budget_cents\": ${n.budget_cents},
+")
+    s.push("  \"spend_cents\": ${n.spend_cents},
+")
+    s.push("  \"compute_ok\": ${n.compute_ok},
+")
+    s.push("  \"second_check_ok\": ${n.second_check_ok},
+")
+    s.push("  \"distinct_checkers\": ${n.distinct_checkers},
+")
+    s.push("  \"no_credentials\": ${n.no_credentials},
+")
+    s.push("  \"sec_ok\": ${n.sec_ok},
+")
+    s.push("  \"sec_scanned\": ${n.sec_scanned},
+")
+    s.push("  \"checker_exit_code\": ${n.checker_exit_code},
+")
+    s.push("  \"second_checker_exit_code\": ${n.second_checker_exit_code},
+")
+    s.push("  \"writer_boat\": ${json_quote(n.writer_boat)},
+")
+    s.push("  \"checker1_boat\": ${json_quote(n.checker1_boat)},
+")
+    s.push("  \"checker2_boat\": ${json_quote(n.checker2_boat)},
+")
+    s.push("  \"reviewer_boat\": ${json_quote(n.reviewer_boat)},
+")
+    s.push("  \"adversarial_checked\": ${n.adversarial_checked},
+")
+    s.push("  \"adversarial_verdict\": ${json_quote(n.adversarial_verdict)},
+")
+    s.push("  \"base_sha\": ${json_quote(n.base_sha)},
+")
+    s.push("  \"patch_sha256\": ${json_quote(n.patch_sha256)},
+")
+    s.push("  \"patch_path\": ${json_quote(n.patch_path)},
+")
+    s.push("  \"children_total\": ${n.children_total},
+")
+    s.push("  \"children_accepted\": ${n.children_accepted},
+")
+    s.push("  \"children_rejected\": ${n.children_rejected},
+")
+    s.push("  \"all_accepted_children_verified\": ${n.all_accepted_children_verified},
+")
+    s.push("  \"depth_within_cap\": ${n.depth_within_cap},
+")
+    s.push("  \"budget_within_cap\": ${n.budget_within_cap},
+")
+    s.push("  \"boats_created\": [${str_list_json(n.boats_created)}],
+")
+    s.push("  \"boats_stopped\": [${str_list_json(n.boats_stopped)}],
+")
+    s.push("  \"error\": ${json_quote(n.error)},
+")
+    s.push("  \"decision\": ${json_quote(n.decision)},
+")
+    s.push("  \"allowed\": false
+")
+    s.push("}
+")
+    s
+}
+
+pub fn fractal_receipt_md(n: FractalNodeReceipt) -> str {
+    let md = "# Boatfactory Fractal Node Receipt (${n.node_id})
+
+"
+    md.push("- **Role:** ${if n.is_root { "root (human-OK promotion gate)" } else { "child (parent-verified only; cannot be promoted directly)" }}
+")
+    md.push("- **Depth:** ${n.depth} (within cap: ${yes_no(n.depth_within_cap)})
+")
+    md.push("- **Mode:** ${if n.dry { "dry (local, 0 Boats)" } else { "live" }}
+")
+    md.push("- **Task:** ${n.task}
+")
+    md.push("- **Verify command:** ${code(n.verify_cmd)}
+")
+    md.push("- **Budget:** boats ${n.boats_used}/${n.budget_boats}, est. spend ${n.spend_cents}/${n.budget_cents} cents (within cap: ${yes_no(n.budget_within_cap)})
+")
+    md.push("- **Two-checker verification:** compute=${mark(n.compute_ok)}, second=${mark(n.second_check_ok)}, distinct=${yes_no(n.distinct_checkers)}, no_creds=${yes_no(n.no_credentials)}
+")
+    md.push("- **Adversarial checker (${n.review_harness}):** checked=${yes_no(n.adversarial_checked)}, verdict=${if n.adversarial_verdict == "" { "none" } else { n.adversarial_verdict.clone() }}
+")
+    md.push("- **Children:** total=${n.children_total}, accepted=${n.children_accepted}, rejected=${n.children_rejected}
+")
+    md.push("- **Boats:** created ${n.boats_created.len()}, stopped ${n.boats_stopped.len()}
+")
+    md.push("- **Decision:** **${n.decision}**
+")
+    if n.error != "" { md.push("- **Error:** ${n.error}
+") }
+    md
+}
+
+pub fn builtin_fractal_demo_tree(verify_cmd: str) -> FractalTask {
+    let vc = if verify_cmd.trim() == "" { "pytest".clone() } else { verify_cmd.clone() }
+    FractalTask {
+        id: "n0",
+        task: "Root synthesis: combine verified child improvements",
+        verify_cmd: vc.clone(),
+        dry_pass: true,
+        children: [
+            FractalTask {
+                id: "n0.1",
+                task: "Child A: refactor parser and add property checks",
+                verify_cmd: vc.clone(),
+                dry_pass: true,
+                children: [
+                    FractalTask { id: "n0.1.1", task: "Leaf A1: harden boundary validation", verify_cmd: vc.clone(), dry_pass: true, children: [] },
+                    FractalTask { id: "n0.1.2", task: "Leaf A2: broken experiment (isolated failure)", verify_cmd: vc.clone(), dry_pass: false, children: [] },
+                ],
+            },
+            FractalTask {
+                id: "n0.2",
+                task: "Child B: optimize hot path with zero regressions",
+                verify_cmd: vc.clone(),
+                dry_pass: true,
+                children: [],
+            },
+        ],
+    }
+}
+
+pub fn check_unique_node_ids(node: FractalTask, mut seen: Vec<str>) -> str {
+    let sid = sanitize_id(node.id)
+    if sid == "" || node.id.len() > 64 {
+        return "invalid node id '${node.id}' (must be 1..64 safe characters)"
+    }
+    if seen.contains(sid) {
+        return "duplicate or colliding node id '${node.id}' (sanitized '${sid}')"
+    }
+    seen.push(sid)
+    for k in node.children {
+        let e = check_unique_node_ids(k, mut seen)
+        if e != "" { return e }
+    }
+    ""
+}
+
+pub fn parse_fractal_task_cursor(c: std.json.Cursor, fallback_id: str, fallback_vc: str, depth: i64) -> (bool, FractalTask, str) fails { std.json.Bad } {
+    if depth > MAX_FRACTAL_DEPTH + 2 {
+        return (false, FractalTask { id: "", task: "", verify_cmd: "", dry_pass: false, children: [] }, "spec tree exceeds hard nesting limit")
+    }
+    if !(c.kind()? is std.json.Kind.Object) {
+        return (false, FractalTask { id: "", task: "", verify_cmd: "", dry_pass: false, children: [] }, "fractal task node must be a JSON object")
+    }
+    let id = c.str_or("id", fallback_id.clone())?.trim().clone()
+    if id == "" { id = fallback_id.clone() }
+    let task = c.str_or("task", "")?.trim().clone()
+    let vc = c.str_or("verify_cmd", fallback_vc.clone())?.trim().clone()
+    if task == "" {
+        return (false, FractalTask { id: id.clone(), task: "", verify_cmd: vc, dry_pass: false, children: [] }, "node '${id}' missing non-empty 'task'")
+    }
+    let vc_err = validate_verify_cmd(vc)
+    if vc_err != "" {
+        return (false, FractalTask { id: id.clone(), task: task, verify_cmd: vc, dry_pass: false, children: [] }, "node '${id}' invalid verify_cmd: ${vc_err}")
+    }
+    let dry_pass = c.bool_or("dry_pass", true)?
+    let kids: Vec<FractalTask> = []
+    if c.get_field("children")? is .Some(arr0) {
+        if !(arr0.kind()? is std.json.Kind.Array) {
+            return (false, FractalTask { id: id.clone(), task: task, verify_cmd: vc, dry_pass: dry_pass, children: [] }, "node '${id}' children must be an array")
+        }
+        let arr = arr0
+        let idx: i64 = 1
+        while arr.next_elem()? is .Some(el) {
+            let (ok, kt, kerr) = parse_fractal_task_cursor(el, "${id}.${idx}", vc, depth + 1)?
+            if !ok { return (false, kt, kerr) }
+            kids.push(kt)
+            idx += 1
+        }
+    }
+    (true, FractalTask { id: id, task: task, verify_cmd: vc, dry_pass: dry_pass, children: kids }, "")
+}
+
+pub fn parse_fractal_spec(raw: str, fallback_vc: str) -> (bool, FractalTask, str) {
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(raw))
+        let (ok, t, err_m) = parse_fractal_task_cursor(c, "n0", fallback_vc, 0)?
+        if !ok { return (false, t, err_m) }
+        let seen: Vec<str> = []
+        let dup_err = check_unique_node_ids(t, mut seen)
+        if dup_err != "" { return (false, t, dup_err) }
+        (true, t, "")
+    } catch {
+        std.json.Bad { .. } => (false, FractalTask { id: "", task: "", verify_cmd: "", dry_pass: false, children: [] }, "invalid JSON in fractal spec"),
+    }
+}
+
+pub fn append_fractal_memory(run_dir: str, line: str) needs { std.sys.Fs } {
+    let mp = std.path.join(run_dir, "memory.md")
+    let prev = read_or(mp, "# Fractal Compounding Memory
+
+")
+    let _ = write_text_file(mp, "${prev}- ${line}
+")
+}
+
+pub fn write_peer_note(run_dir: str, node_id: str, note: str) needs { std.sys.Fs } {
+    let pdir = std.path.join(run_dir, "peers")
+    ensure_dir(pdir)
+    let _ = write_text_file(std.path.join(pdir, "${sanitize_id(node_id)}.md"), note)
+}
+
+pub fn harness_family(harness_or_provider: str) -> str {
+    let h = std.text.ascii_lower_str(harness_or_provider.trim())
+    if h == "" || h == "auto" || h == "default" { return "".clone() }
+    if h.contains("claude") || h.contains("anthropic") || h.contains("opus") { return "claude".clone() }
+    if h.contains("codex") || h.contains("openai") || h.contains("gpt") { return "codex".clone() }
+    if h.contains("gemini") || h.contains("google") || h.contains("antigravity") || h == "agy" { return "gemini".clone() }
+    if h.contains("grok") || h.contains("xai") { return "grok".clone() }
+    h
+}
+
+// Model family from a model name such as "anthropic/claude-sonnet" or "opus-5-6". Empty when unknown.
+pub fn model_family(model: str) -> str {
+    let m = std.text.ascii_lower_str(model.trim())
+    if m == "" { return "".clone() }
+    if m.contains("claude") || m.contains("anthropic") || m.contains("opus") || m.contains("sonnet") || m.contains("haiku") { return "claude".clone() }
+    if m.contains("gpt") || m.contains("codex") || m.contains("openai") || m.starts_with("o3") || m.starts_with("o4") { return "codex".clone() }
+    if m.contains("gemini") || m.contains("google") { return "gemini".clone() }
+    if m.contains("grok") || m.contains("xai") { return "grok".clone() }
+    "".clone()
+}
+
+// True when the two sides share a known family, by harness or by model.
+pub fn fractal_families_overlap(w_provider: str, w_model: str, r_provider: str, r_model: str) -> bool {
+    let ws: Vec<str> = [harness_family(w_provider), model_family(w_model)]
+    let rs: Vec<str> = [harness_family(r_provider), model_family(r_model)]
+    for a in ws {
+        if a == "" { continue }
+        for b in rs {
+            if a == b { return true }
+        }
+    }
+    false
+}
+
+// A multi-provider harness (opencode, pi, prime) hides which model family runs unless the model name says.
+pub fn is_multi_provider_name(x: str) -> bool {
+    let h = std.text.ascii_lower_str(x.trim())
+    h == "opencode" || h == "pi" || h == "prime" || h == "prime-agent"
+}
+
+pub fn is_known_family(f: str) -> bool {
+    f == "claude" || f == "codex" || f == "gemini" || f == "grok"
+}
+
+// True when a multi-provider harness (opencode, pi, prime) is used and neither the model name nor the provider names a known family.
+pub fn fractal_family_unknown(harness: str, provider: str, model: str) -> bool {
+    (is_multi_provider_name(harness) || is_multi_provider_name(provider)) && model_family(model) == "" && !is_known_family(harness_family(provider))
+}
+
+pub fn default_adversarial_harness(writer_provider: str, writer_model: str) -> str {
+    if harness_family(writer_provider) == "claude" || model_family(writer_model) == "claude" { return "codex".clone() }
+    "claude".clone()
+}
+
+// Per-node Boat create key suffix. Hashed so long node ids cannot collide after truncation.
+pub fn fractal_node_key(prefix: str, sid: str) -> str {
+    "${prefix}-${short(sha256_text(sid), 12)}"
+}
+
+// Full Boat create idempotency key. The run id is hashed, so two run ids that sanitize or truncate
+// to the same text never share Boats.
+pub fn fractal_boat_key(run_id: str, prefix: str, sid: str) -> str {
+    "bf-${short(sha256_text(run_id), 16)}-${fractal_node_key(prefix, sid)}"
+}
+
+
+pub fn fractal_is_hex40(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    if b.len() != 40 { return false }
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        let ok = (c >= 48 && c <= 57) || (c >= 97 && c <= 102)
+        if !ok { return false }
+        i += 1
+    }
+    true
+}
+
+pub fn fractal_git(dir: str, args: Vec<str>) -> Proc needs { std.sys.Process } {
+    // Ignore the user's global attributes file and line-ending conversion so the rebuilt diff is exact.
+    let no_attrs = std.path.join(dir, ".bf-no-attributes")
+    let full: Vec<str> = ["-C", dir.clone(), "-c", "user.name=boatfactory", "-c", "user.email=boat@boatfactory", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=${no_attrs}", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]
+    for a in args { full.push(a.clone()) }
+    run("git", full, "")
+}
+
+// Rebuilds, on this machine, the diff of only the parent node's own changes:
+// packed workspace -> base commit; apply accepted child patches -> children commit K;
+// reset the tree to base and apply the full patch; return diff from K to the result.
+// Fails closed on any decode, unpack, apply, or diff error.
+pub fn fractal_parent_own_diff(ws_path: str, accepted_patches: Vec<str>, clean_patch: str, node_dir: str) -> (bool, str, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+    let dir = std.path.join(scratch_temp_dir(), "bf-fractal-review-${stamp}")
+    ensure_dir(dir)
+    let result = fractal_parent_own_diff_in(dir, ws_path, accepted_patches, clean_patch)
+    remove_tree_quiet(dir)
+    result
+}
+
+pub fn fractal_parent_own_diff_in(dir: str, ws_path: str, accepted_patches: Vec<str>, clean_patch: str) -> (bool, str, str) needs { std.sys.Process, std.sys.Fs } {
+    // Same file set as pack_workspace_b64: tracked plus untracked non-ignored files, with current contents.
+    let listed = run("git", ["-C", ws_path.clone(), "ls-files", "-co", "--exclude-standard"], "")
+    if !listed.ok { return (false, "", "could not list workspace files: ${listed.stderr.trim()}") }
+    let keep: Vec<str> = []
+    for line in listed.stdout.split("\n") {
+        let f = if line.ends_with("\r") { line[0..line.len() - 1].clone() } else { line.clone() }
+        if f == "" { continue }
+        if exists(std.path.join(ws_path, f)) { keep.push(f) }
+    }
+    let repo = std.path.join(dir, "repo")
+    ensure_dir(repo)
+    if keep.len() > 0 {
+        let list_path = std.path.join(dir, "files.lst")
+        if !write_text_file(list_path, std.text.join(keep, "
+")) { return (false, "", "could not write file list") }
+        let tar_path = std.path.join(dir, "workspace.tar")
+        let t = run("tar", ["-cf", tar_path.clone(), "-C", ws_path.clone(), "-T", list_path.clone()], "")
+        if !t.ok { return (false, "", "workspace copy failed: ${t.stderr.trim()}") }
+        let u = run("tar", ["-xf", tar_path.clone(), "-C", repo.clone()], "")
+        if !u.ok { return (false, "", "workspace unpack failed: ${u.stderr.trim()}") }
+    }
+    if !fractal_git(repo, ["init", "-q"]).ok { return (false, "", "git init failed") }
+    fractal_git(repo, ["add", "-A"])
+    if !fractal_git(repo, ["commit", "-q", "--allow-empty", "-m", "base"]).ok { return (false, "", "base commit failed") }
+    let base = fractal_git(repo, ["rev-parse", "HEAD"]).stdout.trim().clone()
+    let i: u64 = 0
+    while i < accepted_patches.len() {
+        let cp = accepted_patches[i].clone()
+        if cp.trim() != "" {
+            let pp = std.path.join(dir, "child-${i}.patch")
+            if !write_text_file(pp, cp) { return (false, "", "could not write child patch") }
+            let ap = fractal_git(repo, ["apply", "--3way", pp.clone()])
+            if !ap.ok { return (false, "", "child patch ${i} did not apply locally: ${short(ap.stderr.trim(), 200)}") }
+        }
+        i += 1
+    }
+    fractal_git(repo, ["add", "-A"])
+    if !fractal_git(repo, ["commit", "-q", "--allow-empty", "-m", "children"]).ok { return (false, "", "children commit failed") }
+    let kids = fractal_git(repo, ["rev-parse", "HEAD"]).stdout.trim().clone()
+    let fp = std.path.join(dir, "full.patch")
+    if !write_text_file(fp, clean_patch) { return (false, "", "could not write full patch") }
+    if !fractal_git(repo, ["read-tree", base.clone()]).ok { return (false, "", "could not reset to base") }
+    let fa = fractal_git(repo, ["apply", "--cached", fp.clone()])
+    if !fa.ok { return (false, "", "full patch did not apply locally: ${short(fa.stderr.trim(), 200)}") }
+    let full_tree = fractal_git(repo, ["write-tree"])
+    if !full_tree.ok { return (false, "", "could not record the full result tree") }
+    // --text forces text output even when .gitattributes marks a file -diff or binary.
+    let d = fractal_git(repo, ["--no-replace-objects", "diff", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--cached", kids.clone()])
+    if !d.ok { return (false, "", "diff failed: ${short(d.stderr.trim(), 200)}") }
+    if fractal_patch_has_binary(d.stdout) { return (false, "", "review diff contains a binary section the reviewer cannot read") }
+    // Round trip: the review diff applied on top of K must reproduce the full result tree exactly.
+    let rp = std.path.join(dir, "review.patch")
+    if !write_text_file(rp, d.stdout) { return (false, "", "could not write review diff") }
+    if !fractal_git(repo, ["read-tree", kids.clone()]).ok { return (false, "", "could not reset to the children commit") }
+    if d.stdout.trim() != "" {
+        let ra = fractal_git(repo, ["apply", "--cached", rp.clone()])
+        if !ra.ok { return (false, "", "review diff did not apply back: ${short(ra.stderr.trim(), 200)}") }
+    }
+    let back = fractal_git(repo, ["write-tree"])
+    if !back.ok || back.stdout.trim() != full_tree.stdout.trim() {
+        return (false, "", "review diff does not reproduce the checked patch")
+    }
+    (true, d.stdout.clone(), "")
+}
+
+// True when a patch carries a binary section, which hides its content from the reviewer and the secret scan.
+pub fn fractal_patch_has_binary(patch: str) -> bool {
+    for ln in patch.split("\n") {
+        let t = ln.trim_end().clone()
+        if t.starts_with("GIT binary patch") || (t.starts_with("Binary files ") && t.ends_with(" differ")) { return true }
+    }
+    false
+}
+
+// Runs one live fractal node: 1 writer Boat + 2 distinct noEnv=true checker Boats + 1 fresh adversarial reviewer Boat.
+// Applies any verified child patches into the writer Boat so the combined diff covers all accepted child work.
+pub fn run_live_fractal_leaf(
+    run_id: str,
+    run_dir: str,
+    node_dir: str,
+    node: FractalTask,
+    parent_id: str,
+    is_root: bool,
+    budget: FractalBudget,
+    caps: FractalCaps,
+    mut tracker: FractalTracker,
+    harness: str,
+    model_override: str,
+    review_harness: str,
+    ws: WorkspaceInfo,
+    ws_b64: str,
+    child_context: str,
+    accepted_patches: Vec<str>,
+    size: str,
+    ttl: i64,
+    from_snapshot: str,
+) -> (FractalNodeReceipt, str) needs { std.sys.Host } {
+    let sid = sanitize_id(node.id)
+    let rec = empty_fractal_receipt(node.id, parent_id, budget.depth, is_root, false, node.task, node.verify_cmd, budget)
+    rec.base_sha = ws.base_sha.clone()
+    rec.harness = harness.clone()
+    let vc_err = validate_verify_cmd(node.verify_cmd)
+    if vc_err != "" {
+        rec.error = vc_err
+        return (rec, "")
+    }
+    let need_cents = fractal_est_cents_per_node(size, ttl)
+    if !can_spend_node(tracker, caps, 0, budget.max_boats, 0, budget.max_spend_cents, FRACTAL_BOATS_PER_LIVE_NODE, need_cents) {
+        rec.budget_within_cap = false
+        rec.error = "budget cap reached before starting node ${node.id} (need ${FRACTAL_BOATS_PER_LIVE_NODE} Boats / ${need_cents}c)"
+        return (rec, "")
+    }
+
+    let (provider, model, herr) = resolve_harness_with_model(harness, model_override)
+    if herr != "" {
+        rec.error = herr
+        return (rec, "")
+    }
+    // "auto" leaves the provider to Boat, whose default family is unknown. Pin it to codex so the
+    // cross-family check compares two known families.
+    if provider.trim() == "" {
+        provider = CODEX_PROVIDER.clone()
+        if model.trim() == "" { model = CODEX_MODEL.clone() }
+    }
+    rec.harness = provider.clone()
+    rec.model = model.clone()
+    if fractal_family_unknown(harness, provider, model) {
+        rec.error = "writer harness '${harness}' can run several model families; pass --model so the reviewer family can be checked"
+        return (rec, "")
+    }
+
+    let r_harness = if review_harness.trim() == "" { default_adversarial_harness(provider, model) } else { review_harness.clone() }
+    let (r_provider, r_model, rherr) = resolve_harness_with_model(r_harness, "")
+    if rherr != "" {
+        rec.error = "adversarial reviewer harness error: ${rherr}"
+        return (rec, "")
+    }
+    if r_provider.trim() == "" {
+        rec.error = "adversarial reviewer harness must name a provider (not auto)"
+        return (rec, "")
+    }
+    rec.review_harness = r_provider.clone()
+    if fractal_family_unknown(r_harness, r_provider, r_model) {
+        rec.error = "adversarial reviewer harness '${r_harness}' can run several model families; its family cannot be checked"
+        return (rec, "")
+    }
+    if fractal_families_overlap(provider, model, r_provider, r_model) {
+        rec.error = "adversarial reviewer (${r_provider} ${r_model}) must be a different model family from writer (${provider} ${model})"
+        return (rec, "")
+    }
+
+    let ai_cents = fractal_est_cents_per_boat(size, ttl, true)
+    let chk_cents = fractal_est_cents_per_boat(size, ttl, false)
+
+    // 1. Writer Boat (noEnv=false)
+    let wopts = default_boat_opts(false, "fractal-writer-${sid}")
+    wopts.size = size.clone()
+    wopts.ttl = ttl
+    wopts.run_id = run_id.clone()
+    wopts.idempotency_key = fractal_boat_key(run_id, "fw", sid)
+    let wc = boat_create_opts(wopts)
+    if wc.error != "" {
+        rec.error = "writer create failed: ${wc.error}"
+        return (rec, "")
+    }
+    let wid = wc.body.clone()
+    rec.writer_boat = wid.clone()
+    rec.boats_created.push(wid.clone())
+    rec.boats_used += 1
+    rec.spend_cents += ai_cents
+    tracker.boats_used += 1
+    tracker.spend_cents_used += ai_cents
+
+    let clean_patch = ""
+    let boat_base = ""
+    let applied_children: i64 = 0
+    let wready = boat_wait_ready(wid)
+    if wready != "" {
+        rec.error = wready
+    } else {
+        let (uok, uerr, _) = upload_workspace_to_boat(wid, ws_b64, ws.base_sha, false)
+        if !uok {
+            rec.error = uerr
+        } else {
+            // The upload makes a fresh git repo, so the local base_sha does not exist there. Record the
+            // Boat's own base commit and diff against that.
+            let bm = boat_command_retry(wid, "cd /home/user/bf-repo && git rev-parse HEAD", 30, 2)
+            boat_base = bm.stdout.trim().clone()
+            if bm.error != "" || bm.exit_code != 0 || !fractal_is_hex40(boat_base) {
+                rec.error = "could not record the base commit on the writer Boat"
+            }
+        }
+        if rec.error == "" {
+            // Apply all verified child patches into the parent writer Boat before synthesis, then commit
+            // them so the reviewer can look at this node's own changes separately from the children.
+            let pi: u64 = 0
+            while pi < accepted_patches.len() && rec.error == "" {
+                let cp = accepted_patches[pi].clone()
+                if cp.trim() != "" {
+                    let cpb64 = std.enc.base64_str(std.bytes.of_str(cp), std.enc.Base64.Standard)
+                    let (pok, perr, _) = upload_b64_to_boat(wid, "/tmp/bf_child_${pi}.b64", cpb64)
+                    if !pok {
+                        rec.error = "child patch ${pi} upload failed: ${perr}"
+                    } else {
+                        let ap = boat_command_retry(wid, "base64 -d /tmp/bf_child_${pi}.b64 > /tmp/bf_child_${pi}.patch && rm -f /tmp/bf_child_${pi}.b64 && cd /home/user/bf-repo && git apply --3way /tmp/bf_child_${pi}.patch && rm -f /tmp/bf_child_${pi}.patch", 60, 2)
+                        if ap.error != "" || ap.exit_code != 0 {
+                            rec.error = "child patch ${pi} conflict/apply failed (exit ${ap.exit_code}): ${short(ap.stderr.trim(), 240)}"
+                        } else {
+                            applied_children += 1
+                        }
+                    }
+                }
+                pi += 1
+            }
+            if rec.error == "" && applied_children > 0 {
+                let cc = boat_command_retry(wid, "cd /home/user/bf-repo && git add -A && git commit -q --allow-empty -m bf-children", 60, 2)
+                if cc.error != "" || cc.exit_code != 0 {
+                    rec.error = "could not commit verified child patches on the writer Boat (exit ${cc.exit_code})"
+                }
+            }
+            if rec.error == "" {
+                let mem = read_or(std.path.join(run_dir, "memory.md"), "")
+                let prompt = "You are fractal node ${node.id} (depth ${budget.depth}) inside boatfactory.
+
+"
+                prompt.push("Task:
+${node.task}
+
+Verify command (will run on two separate noEnv=true checker Boats):
+${node.verify_cmd}
+
+")
+                if child_context.trim() != "" {
+                    prompt.push("Verified child patches have already been applied to /home/user/bf-repo:
+${short(child_context, 4000)}
+
+")
+                }
+                if mem.trim() != "" {
+                    prompt.push("Compounding memory from earlier nodes:
+${short(mem, 1500)}
+
+")
+                }
+                prompt.push("Make minimal, solid edits in /home/user/bf-repo so the verify command passes. Do not leave scratch files or secrets.")
+                let (_, rmodel, perr, _) = boat_prompt_turn(wid, prompt, provider, model, true)
+                if rmodel != "" { rec.model = rmodel.clone() }
+                if perr != "" {
+                    rec.error = perr
+                } else if fractal_families_overlap(provider, rec.model, r_provider, r_model) {
+                    rec.error = "writer ran on ${rec.model}, the same model family as the adversarial reviewer (${r_provider})"
+                } else if fractal_family_unknown(harness, provider, rec.model) {
+                    rec.error = "writer ran on ${rec.model}, an unknown model family; cross-family review cannot be confirmed"
+                } else {
+                    let ex = boat_command_retry(wid, "cd /home/user/bf-repo && git add -A && git --no-replace-objects diff --no-ext-diff --no-textconv --cached ${boat_base}", 60, 2)
+                    if ex.error != "" || ex.exit_code != 0 {
+                        rec.error = "patch extract failed (exit ${ex.exit_code})"
+                    } else {
+                        let (stripped, _) = strip_scratch_from_patch(ex.stdout)
+                        clean_patch = stripped.clone()
+                    }
+                }
+            }
+        }
+    }
+    // Review scope: with applied child patches, review only this node's own changes. Each child
+    // patch was already reviewed on its own node. The review patch is rebuilt on this machine from
+    // the packed workspace, the accepted child patches, and the full patch, so the writer Boat
+    // cannot choose what the reviewer sees. Without children, review the full patch.
+    let review_patch = clean_patch.clone()
+    if rec.error == "" && fractal_patch_has_binary(clean_patch) {
+        rec.error = "patch contains a binary section the reviewer and secret scan cannot read"
+    }
+    if rec.error == "" && applied_children > 0 {
+        let (rok, rpatch, rerr) = fractal_parent_own_diff(ws.path, accepted_patches, clean_patch, node_dir)
+        if !rok {
+            rec.error = "could not rebuild this node's own changes for review: ${rerr}"
+        } else {
+            review_patch = rpatch.clone()
+        }
+    }
+    let wclean = boat_stop_and_delete(wid)
+    if wclean == "deleted" { rec.boats_stopped.push(wid.clone()) }
+    if rec.error != "" { return (rec, "") }
+    if clean_patch.trim() == "" {
+        rec.error = "writer produced an empty patch"
+        return (rec, "")
+    }
+    let (pok, perr) = validate_patch_paths(clean_patch)
+    if !pok {
+        rec.error = "patch path policy rejected: ${perr}"
+        return (rec, "")
+    }
+    let sec_hits = scan_text(clean_patch, "patch")
+    rec.sec_scanned = true
+    rec.sec_ok = sec_hits.len() == 0
+    if !rec.sec_ok {
+        rec.error = "security scan flagged: ${std.text.join(sec_hits, ", ")}"
+        return (rec, "")
+    }
+    rec.patch_sha256 = sha256_text(clean_patch)
+    rec.patch_path = if is_root { std.path.join(run_dir, "patch.diff") } else { std.path.join(node_dir, "patch.diff") }
+    let _ = write_text_file(std.path.join(node_dir, "patch.diff"), clean_patch)
+
+    // 2. First fresh noEnv=true checker Boat
+    let c1 = run_checker_once(ws_b64, ws.base_sha, clean_patch, node.verify_cmd, size, ttl, from_snapshot, run_id, wid, fractal_boat_key(run_id, "fc1", sid))
+    if c1.sandbox_id != "" {
+        rec.checker1_boat = c1.sandbox_id.clone()
+        rec.boats_created.push(c1.sandbox_id.clone())
+        if c1.cleanup == "deleted" { rec.boats_stopped.push(c1.sandbox_id.clone()) }
+        rec.boats_used += 1
+        rec.spend_cents += chk_cents
+        tracker.boats_used += 1
+        tracker.spend_cents_used += chk_cents
+    }
+    rec.checker_exit_code = c1.exit_code
+    rec.compute_ok = c1.compute_ok && c1.no_credentials && c1.sandbox_id != "" && c1.sandbox_id != wid
+    rec.no_credentials = c1.no_credentials
+    if !rec.compute_ok {
+        rec.error = if c1.error != "" { "checker 1: ${c1.error}" } else { "checker 1 exited ${c1.exit_code}" }
+        return (rec, clean_patch)
+    }
+
+    // 3. Second distinct fresh noEnv=true checker Boat
+    let c2 = run_checker_once(ws_b64, ws.base_sha, clean_patch, node.verify_cmd, size, ttl, from_snapshot, run_id, wid, fractal_boat_key(run_id, "fc2", sid))
+    if c2.sandbox_id != "" {
+        rec.checker2_boat = c2.sandbox_id.clone()
+        rec.boats_created.push(c2.sandbox_id.clone())
+        if c2.cleanup == "deleted" { rec.boats_stopped.push(c2.sandbox_id.clone()) }
+        rec.boats_used += 1
+        rec.spend_cents += chk_cents
+        tracker.boats_used += 1
+        tracker.spend_cents_used += chk_cents
+    }
+    rec.second_checker_exit_code = c2.exit_code
+    rec.distinct_checkers = c1.sandbox_id != "" && c2.sandbox_id != "" && c1.sandbox_id != c2.sandbox_id && c1.sandbox_id != wid && c2.sandbox_id != wid
+    rec.second_check_ok = c2.compute_ok && c2.no_credentials && rec.distinct_checkers
+    rec.no_credentials = rec.no_credentials && c2.no_credentials
+    if !rec.second_check_ok {
+        rec.error = if !rec.distinct_checkers { "second checker was not distinct" } else if c2.error != "" { "checker 2: ${c2.error}" } else { "checker 2 exited ${c2.exit_code}" }
+        return (rec, clean_patch)
+    }
+
+    // 4. Fresh adversarial reviewer Boat at every level
+    let (verdict, _, rid, rclean, rerr) = run_cross_family_review(run_id, r_provider, review_patch, node.verify_cmd, c1.stdout, c1.stderr, size, ttl, sid)
+    if rid != "" {
+        rec.reviewer_boat = rid.clone()
+        rec.boats_created.push(rid.clone())
+        if rclean == "deleted" { rec.boats_stopped.push(rid.clone()) }
+        rec.boats_used += 1
+        rec.spend_cents += ai_cents
+        tracker.boats_used += 1
+        tracker.spend_cents_used += ai_cents
+    }
+    let rev_distinct = rid != "" && rid != wid && rid != c1.sandbox_id && rid != c2.sandbox_id
+    // Recheck the family against the model the reviewer actually ran.
+    let review_json = std.path.join(std.path.join(ledger_run_dir(run_id), "reviews"), "${sanitize_id(sid)}.json")
+    let reviewer_model = json_str(read_or(review_json, ""), "model")
+    let rm = if reviewer_model.trim() != "" { reviewer_model.clone() } else { r_model.clone() }
+    let rev_family_bad = fractal_families_overlap(provider, rec.model, r_provider, rm) || fractal_family_unknown(r_harness, r_provider, rm) || fractal_family_unknown(harness, provider, rec.model)
+    rec.adversarial_checked = rerr == "" && rev_distinct && !rev_family_bad
+    rec.adversarial_verdict = verdict.clone()
+    if !rec.adversarial_checked || rec.adversarial_verdict != "approve" {
+        rec.error = if rerr != "" { "adversarial checker error: ${rerr}" } else if !rev_distinct { "adversarial checker was not a distinct Boat" } else if rev_family_bad { "adversarial checker ran on ${rm}, the same model family as the writer or an unknown family" } else { "adversarial checker did not approve (verdict: ${verdict})" }
+        return (rec, clean_patch)
+    }
+
+    rec.budget_within_cap = rec.boats_used <= budget.max_boats && rec.spend_cents <= budget.max_spend_cents && tracker.boats_used <= caps.max_boats && tracker.spend_cents_used <= caps.max_spend_cents
+    if !rec.budget_within_cap {
+        rec.error = "budget cap exceeded during node execution"
+        return (rec, clean_patch)
+    }
+    rec.decision = if fractal_node_verified(rec) { "held".clone() } else { "rejected".clone() }
+    (rec, clean_patch)
+}
+
+// Pure parent finalization after merging child Boats and spend. Recomputes decision fail-closed.
+pub fn finalize_fractal_parent(
+    mut rec: FractalNodeReceipt,
+    child_boats_created: Vec<str>,
+    child_boats_stopped: Vec<str>,
+    child_boats_used: i64,
+    child_spend_cents: i64,
+    budget: FractalBudget,
+    caps: FractalCaps,
+    tracker: FractalTracker,
+    dry: bool,
+) {
+    for b in child_boats_created { rec.boats_created.push(b.clone()) }
+    for b in child_boats_stopped { rec.boats_stopped.push(b.clone()) }
+    rec.boats_used += child_boats_used
+    rec.spend_cents += child_spend_cents
+    rec.budget_within_cap = rec.budget_within_cap && rec.boats_used <= budget.max_boats && rec.spend_cents <= budget.max_spend_cents && tracker.boats_used <= caps.max_boats && tracker.spend_cents_used <= caps.max_spend_cents
+    if !dry {
+        let final_ok = fractal_node_verified(rec)
+        if !final_ok {
+            if rec.error == "" {
+                if rec.boats_created.len() != rec.boats_stopped.len() {
+                    let leaked = rec.boats_created.len().to_i64() - rec.boats_stopped.len().to_i64()
+                    rec.error = "subtree leaked ${leaked} Boat(s)"
+                } else if !rec.budget_within_cap {
+                    rec.error = "budget cap exceeded across subtree"
+                } else {
+                    rec.error = "node failed final subtree verification"
+                }
+            }
+            rec.decision = "rejected".clone()
+        } else {
+            rec.decision = "held".clone()
+        }
+    }
+}
+
+pub fn run_fractal_node(
+    run_id: str,
+    run_dir: str,
+    node: FractalTask,
+    parent_id: str,
+    is_root: bool,
+    dry: bool,
+    budget: FractalBudget,
+    caps: FractalCaps,
+    mut tracker: FractalTracker,
+    lead_harness: str,
+    worker_harness: str,
+    model_override: str,
+    review_harness: str,
+    ws: WorkspaceInfo,
+    ws_b64: str,
+    size: str,
+    ttl: i64,
+    from_snapshot: str,
+) -> (FractalNodeReceipt, str) needs { std.sys.Host } {
+    tracker.nodes_run += 1
+    if budget.depth > tracker.max_depth_seen { tracker.max_depth_seen = budget.depth }
+    let node_dir = std.path.join(std.path.join(run_dir, "nodes"), sanitize_id(node.id))
+    ensure_dir(node_dir)
+
+    // Lead harness runs root and parent nodes; worker harness runs leaf child nodes.
+    let harness = if budget.depth == 0 || node.children.len() > 0 { lead_harness.clone() } else { worker_harness.clone() }
+    let accepted_notes = ""
+    let accepted_patches: Vec<str> = []
+    let kids_total: i64 = node.children.len().to_i64()
+    let kids_accepted: i64 = 0
+    let kids_rejected: i64 = 0
+    let all_kids_verified = true
+    let child_boats_created: Vec<str> = []
+    let child_boats_stopped: Vec<str> = []
+    let child_boats_used: i64 = 0
+    let child_spend_cents: i64 = 0
+    let carve_err = ""
+
+    if kids_total > 0 {
+        let reserve_b: i64 = if dry { 0 } else { FRACTAL_BOATS_PER_LIVE_NODE }
+        let reserve_c: i64 = if dry { 0 } else { fractal_est_cents_per_node(size, ttl) }
+        let (cok, cbudgets, cerr) = carve_child_budgets(budget, kids_total, reserve_b, reserve_c)
+        if !cok {
+            carve_err = cerr
+        } else {
+            let ci: u64 = 0
+            while ci < node.children.len() {
+                let (crec, cpatch) = run_fractal_node(
+                    run_id, run_dir, node.children[ci], node.id, false, dry,
+                    cbudgets[ci], caps, mut tracker,
+                    lead_harness, worker_harness, model_override, review_harness,
+                    ws, ws_b64, size, ttl, from_snapshot,
+                )
+                for b in crec.boats_created { child_boats_created.push(b.clone()) }
+                for b in crec.boats_stopped { child_boats_stopped.push(b.clone()) }
+                child_boats_used += crec.boats_used
+                child_spend_cents += crec.spend_cents
+                if fractal_child_acceptable(crec, dry) {
+                    kids_accepted += 1
+                    accepted_notes.push("- [${crec.node_id}] ACCEPTED: ${crec.task}
+")
+                    if cpatch.trim() != "" {
+                        accepted_notes.push("  patch_sha256=${crec.patch_sha256}
+")
+                        accepted_patches.push(cpatch.clone())
+                    }
+                } else {
+                    kids_rejected += 1
+                }
+                ci += 1
+            }
+        }
+    }
+
+    let rec = empty_fractal_receipt(node.id, parent_id, budget.depth, is_root, dry, node.task, node.verify_cmd, budget)
+    let out_patch = ""
+
+    if carve_err != "" {
+        rec.error = carve_err.clone()
+        rec.children_total = kids_total
+        if carve_err.contains("depth cap") {
+            rec.depth_within_cap = false
+        } else {
+            rec.budget_within_cap = false
+        }
+    } else if kids_total > 0 && kids_accepted == 0 {
+        rec.error = "all ${kids_total} child nodes failed verification; failing closed"
+        rec.children_total = kids_total
+        rec.children_rejected = kids_rejected
+    } else if dry {
+        rec.harness = harness.clone()
+        rec.model = "dry"
+        rec.review_harness = "dry"
+        rec.sec_scanned = true
+        rec.sec_ok = true
+        rec.second_check_ok = false
+        rec.distinct_checkers = false
+        rec.no_credentials = false
+        rec.adversarial_checked = false
+        rec.adversarial_verdict = "dry"
+        rec.compute_ok = node.dry_pass
+        rec.children_total = kids_total
+        rec.children_accepted = kids_accepted
+        rec.children_rejected = kids_rejected
+        rec.all_accepted_children_verified = false
+        rec.decision = if node.dry_pass { "dry".clone() } else { "rejected".clone() }
+        if !node.dry_pass { rec.error = "dry node configured to fail (fault isolation test)" }
+    } else {
+        let leaf_budget = FractalBudget {
+            depth: budget.depth,
+            max_depth: budget.max_depth,
+            max_fanout: budget.max_fanout,
+            max_boats: budget.max_boats - child_boats_used,
+            max_spend_cents: budget.max_spend_cents - child_spend_cents,
+        }
+        let (lrec, lpatch) = run_live_fractal_leaf(
+            run_id, run_dir, node_dir, node, parent_id, is_root, leaf_budget, caps, mut tracker,
+            harness, model_override, review_harness, ws, ws_b64, accepted_notes, accepted_patches, size, ttl, from_snapshot,
+        )
+        rec = lrec
+        out_patch = lpatch
+        rec.budget_boats = budget.max_boats
+        rec.budget_cents = budget.max_spend_cents
+        rec.children_total = kids_total
+        rec.children_accepted = kids_accepted
+        rec.children_rejected = kids_rejected
+        rec.all_accepted_children_verified = all_kids_verified
+    }
+
+    finalize_fractal_parent(mut rec, child_boats_created, child_boats_stopped, child_boats_used, child_spend_cents, budget, caps, tracker, dry)
+
+    let js = fractal_receipt_json(rec)
+    let md = fractal_receipt_md(rec)
+    let _ = write_text_file(std.path.join(node_dir, "receipt.json"), js)
+    let _ = write_text_file(std.path.join(node_dir, "receipt.md"), md)
+    write_peer_note(run_dir, node.id, "node=${node.id} depth=${budget.depth} decision=${rec.decision} accepted_children=${rec.children_accepted}/${rec.children_total}
+")
+    append_fractal_memory(run_dir, "${node.id} (depth ${budget.depth}): ${rec.decision} — ${short(node.task, 80)}${if rec.error != "" { " [err: ${short(rec.error, 80)}]" } else { "" }}")
+    if is_root {
+        if !dry && fractal_node_verified(rec) && out_patch.trim() != "" {
+            let _ = write_text_file(std.path.join(run_dir, "patch.diff"), out_patch)
+        }
+        let _ = write_text_file(std.path.join(run_dir, "receipt.json"), js)
+        let _ = write_text_file(std.path.join(run_dir, "receipt.md"), md)
+    }
+    (rec, out_patch)
+}
+
+pub fn fractal_usage() needs { std.sys.Stdio } {
+    err("usage: boatfactory fractal --workspace <dir> (--prompt <file> | --spec <tree.json>) --verify-cmd \"<cmd>\"\n")
+    err("                          [--max-depth 2] [--max-fanout 2] [--max-boats 12] [--max-spend-cents 200]\n")
+    err("                          [--lead-harness auto|claude|codex|...] [--worker-harness <h>] [--review <h>] [--model <m>]\n")
+    err("                          [--size small] [--ttl 600] [--from SNAP] [--dry] [--json]\n")
+}
+
+pub fn cmd_fractal(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    if args.contains("--help") || args.contains("-h") {
+        fractal_usage()
+        return 0
+    }
+    let arg_err = validate_fractal_args(args)
+    if arg_err != "" {
+        err("fractal: ${arg_err}\n")
+        return 2
+    }
+    let dry = args.contains("--dry")
+    let as_json = args.contains("--json")
+    let ws_arg = flag_value(args, "--workspace").trim().clone()
+    let prompt_file = flag_value(args, "--prompt").trim().clone()
+    let spec_file = flag_value(args, "--spec").trim().clone()
+    let verify_cmd = flag_value(args, "--verify-cmd").trim().clone()
+    let lead_harness = flag_value(args, "--lead-harness").trim().clone()
+    if lead_harness == "" { lead_harness = flag_value(args, "--harness").trim().clone() }
+    if lead_harness == "" { lead_harness = "auto".clone() }
+    let worker_harness = flag_value(args, "--worker-harness").trim().clone()
+    if worker_harness == "" { worker_harness = lead_harness.clone() }
+    let review_harness = flag_value(args, "--review").trim().clone()
+    let model_override = flag_value(args, "--model").trim().clone()
+    let size_raw = flag_value(args, "--size").trim().clone()
+    let size = normalize_size(size_raw)
+    if size == "" { err("fractal: invalid --size '${size_raw}'\n"); return 2 }
+
+    let ttl: i64 = 600
+    if args.contains("--ttl") {
+        let (tok, tv) = parse_strict_i64(flag_value(args, "--ttl"))
+        if !tok || tv < FRACTAL_MIN_TTL || tv > FRACTAL_MAX_TTL {
+            err("fractal: --ttl must be an integer between ${FRACTAL_MIN_TTL} and ${FRACTAL_MAX_TTL} seconds\n")
+            return 2
+        }
+        ttl = tv
+    }
+    let max_depth = DEFAULT_FRACTAL_DEPTH
+    if args.contains("--max-depth") {
+        let (ok, v) = parse_strict_i64(flag_value(args, "--max-depth"))
+        if !ok { err("fractal: --max-depth must be an integer\n"); return 2 }
+        max_depth = v
+    }
+    let max_fanout = DEFAULT_FRACTAL_FANOUT
+    if args.contains("--max-fanout") {
+        let (ok, v) = parse_strict_i64(flag_value(args, "--max-fanout"))
+        if !ok { err("fractal: --max-fanout must be an integer\n"); return 2 }
+        max_fanout = v
+    }
+    let max_boats: i64 = if dry { 0 } else { DEFAULT_FRACTAL_BOATS }
+    if args.contains("--max-boats") {
+        let (ok, v) = parse_strict_i64(flag_value(args, "--max-boats"))
+        if !ok { err("fractal: --max-boats must be an integer\n"); return 2 }
+        max_boats = v
+    }
+    let max_spend: i64 = if dry { 0 } else { DEFAULT_FRACTAL_SPEND_CENTS }
+    if args.contains("--max-spend-cents") {
+        let (ok, v) = parse_strict_i64(flag_value(args, "--max-spend-cents"))
+        if !ok { err("fractal: --max-spend-cents must be an integer\n"); return 2 }
+        max_spend = v
+    }
+
+    let from_snap = flag_value(args, "--from").trim().clone()
+    let run_id = flag_value(args, "--run-id").trim().clone()
+    if run_id != "" && (sanitize_id(run_id) != run_id || run_id.len() > 40) {
+        err("fractal: --run-id must be 1..40 characters from letters, digits, '-' and '_'\n")
+        return 2
+    }
+    if run_id == "" { run_id = new_run_id("fractal") }
+
+    let caps = FractalCaps {
+        max_depth: max_depth,
+        max_fanout: max_fanout,
+        max_boats: max_boats,
+        max_spend_cents: max_spend,
+    }
+    let node_min_cents = fractal_est_cents_per_node(size, ttl)
+    let cap_err = validate_fractal_caps(caps, dry, node_min_cents)
+    if cap_err != "" {
+        err("fractal: ${cap_err}\n")
+        return 2
+    }
+
+    let pre = run_checks(find_root())
+    if !pre.passed {
+        err("fractal: pre-run audit failed; run 'boatfactory check' for details\n")
+        return 1
+    }
+
+    let root_task = builtin_fractal_demo_tree(verify_cmd)
+    if spec_file != "" {
+        let raw = read_or(spec_file, "")
+        if raw.trim() == "" { err("fractal: cannot read --spec '${spec_file}'\n"); return 2 }
+        if verify_cmd != "" {
+            let vc_err = validate_verify_cmd(verify_cmd)
+            if vc_err != "" { err("fractal: ${vc_err}\n"); return 2 }
+        }
+        let (ok, parsed, perr) = parse_fractal_spec(raw, verify_cmd)
+        if !ok { err("fractal: ${perr}\n"); return 2 }
+        root_task = parsed
+        if verify_cmd != "" { root_task.verify_cmd = verify_cmd.clone() }
+    } else if !dry {
+        if ws_arg == "" || prompt_file == "" || verify_cmd == "" {
+            fractal_usage()
+            return 2
+        }
+        let vc_err = validate_verify_cmd(verify_cmd)
+        if vc_err != "" { err("fractal: ${vc_err}\n"); return 2 }
+        let ptxt = read_or(prompt_file, "").trim().clone()
+        if ptxt == "" { err("fractal: cannot read --prompt '${prompt_file}'\n"); return 2 }
+        root_task = FractalTask { id: "n0", task: ptxt, verify_cmd: verify_cmd.clone(), dry_pass: true, children: [] }
+    } else if verify_cmd != "" {
+        let vc_err = validate_verify_cmd(verify_cmd)
+        if vc_err != "" { err("fractal: ${vc_err}\n"); return 2 }
+    }
+
+    let ws = WorkspaceInfo { ok: false, path: "", base_sha: "", branch: "", dirty: false, error: "" }
+    let ws_b64 = ""
+    if !dry {
+        if boat_key() == "" { err("fractal: ${BOAT_KEY_MISSING_ERR}\n"); return 1 }
+        if ws_arg == "" { err("fractal: --workspace is required for live runs\n"); return 2 }
+        ws = inspect_workspace(ws_arg)
+        if ws.error != "" { err("fractal: ${ws.error}\n"); return 2 }
+        let (packed, pack_err) = pack_workspace_b64(ws.path)
+        if pack_err != "" { err("fractal: ${pack_err}\n"); return 1 }
+        ws_b64 = packed
+    }
+
+    let run_dir = ledger_run_dir(run_id)
+    if exists(run_dir) {
+        err("fractal: run_id '${run_id}' already exists at ${run_dir}; choose a new --run-id\n")
+        return 2
+    }
+    ensure_dir(run_dir)
+    let root_budget = FractalBudget {
+        depth: 0,
+        max_depth: caps.max_depth,
+        max_fanout: caps.max_fanout,
+        max_boats: caps.max_boats,
+        max_spend_cents: caps.max_spend_cents,
+    }
+    let tracker = FractalTracker { boats_used: 0, spend_cents_used: 0, nodes_run: 0, max_depth_seen: 0 }
+    let (root_rec, _) = run_fractal_node(
+        run_id, run_dir, root_task, "", true, dry,
+        root_budget, caps, mut tracker,
+        lead_harness, worker_harness, model_override, review_harness,
+        ws, ws_b64, size, ttl, from_snap,
+    )
+
+    if as_json {
+        out(fractal_receipt_json(root_rec))
+    } else {
+        out("Boatfactory ${VERSION} — Fractal Run (${run_id})\n\n")
+        out("  mode:         ${if dry { "dry (local, 0 Boats)" } else { "live" }}\n")
+        out("  caps:         depth<=${caps.max_depth}, fanout<=${caps.max_fanout}, boats<=${caps.max_boats}, spend<=${caps.max_spend_cents}c\n")
+        out("  nodes run:    ${tracker.nodes_run} (max depth seen: ${tracker.max_depth_seen})\n")
+        out("  children:     accepted=${root_rec.children_accepted}, rejected=${root_rec.children_rejected}\n")
+        out("  boats:        ${root_rec.boats_created.len()} created, ${root_rec.boats_stopped.len()} stopped\n")
+        out("  decision:     ${root_rec.decision} (human-OK promotion gate at root receipt only)\n")
+        out("  receipt:      ${std.path.join(run_dir, "receipt.json")}\n")
+        if root_rec.error != "" { out("  error:        ${root_rec.error}\n") }
+    }
+    if dry {
+        if root_rec.compute_ok && root_rec.error == "" { 0 } else { 1 }
+    } else {
+        if fractal_node_verified(root_rec) { 0 } else { 1 }
+    }
+}
+
+test "fractal caps, strict args, duplicate node ids, and node verification predicates fail closed" {
+    let min_c = fractal_est_cents_per_node("small", 600)
+    assert min_c >= 8
+    assert fractal_est_cents_per_node("xlarge", 3600) > fractal_est_cents_per_node("small", 600)
+    assert validate_fractal_caps(FractalCaps { max_depth: 0, max_fanout: 2, max_boats: 12, max_spend_cents: 200 }, false, min_c) != ""
+    assert validate_fractal_caps(FractalCaps { max_depth: 5, max_fanout: 2, max_boats: 12, max_spend_cents: 200 }, false, min_c) != ""
+    assert validate_fractal_caps(FractalCaps { max_depth: 2, max_fanout: 0, max_boats: 12, max_spend_cents: 200 }, false, min_c) != ""
+    assert validate_fractal_caps(FractalCaps { max_depth: 2, max_fanout: 5, max_boats: 12, max_spend_cents: 200 }, false, min_c) != ""
+    assert validate_fractal_caps(FractalCaps { max_depth: 2, max_fanout: 2, max_boats: 3, max_spend_cents: 200 }, false, min_c) != ""
+    assert validate_fractal_caps(FractalCaps { max_depth: 2, max_fanout: 2, max_boats: 33, max_spend_cents: 200 }, false, min_c) != ""
+    assert validate_fractal_caps(FractalCaps { max_depth: 2, max_fanout: 2, max_boats: 12, max_spend_cents: 4 }, false, min_c) != ""
+    assert validate_fractal_caps(FractalCaps { max_depth: 2, max_fanout: 2, max_boats: 12, max_spend_cents: 3000 }, false, min_c) != ""
+    assert validate_fractal_caps(FractalCaps { max_depth: 2, max_fanout: 2, max_boats: 12, max_spend_cents: 200 }, false, min_c) == ""
+    assert validate_fractal_caps(FractalCaps { max_depth: 2, max_fanout: 2, max_boats: 0, max_spend_cents: 0 }, true, min_c) == ""
+
+    // Unknown flags (--dry-run), --k=v forms, and bad integers must fail closed.
+    assert validate_fractal_args(["--dry-run"]) != ""
+    assert validate_fractal_args(["--max-boats=4"]) != ""
+    assert validate_fractal_args(["--max-boats"]) != ""
+    assert validate_fractal_args(["--dry", "--max-depth", "2"]) == ""
+    let (ok_i, _) = parse_strict_i64("4x")
+    assert !ok_i
+    let (ok_g, gv) = parse_strict_i64("12")
+    assert ok_g && gv == 12
+
+    // Duplicate or colliding sanitized node ids must fail closed.
+    let dup_spec = "{\"id\":\"n0\",\"task\":\"root\",\"verify_cmd\":\"pytest\",\"children\":[{\"id\":\"a.b\",\"task\":\"c1\"},{\"id\":\"a-b\",\"task\":\"c2\"}]}"
+    let (dok, _, derr) = parse_fractal_spec(dup_spec, "pytest")
+    assert !dok && derr.contains("colliding")
+
+    // Direct verification predicate tests (live vs dry).
+    let b = FractalBudget { depth: 0, max_depth: 2, max_fanout: 2, max_boats: 12, max_spend_cents: 200 }
+    let good = empty_fractal_receipt("n0", "", 0, true, false, "t", "pytest", b)
+    good.compute_ok = true
+    good.second_check_ok = true
+    good.distinct_checkers = true
+    good.no_credentials = true
+    good.sec_ok = true
+    good.sec_scanned = true
+    good.checker_exit_code = 0
+    good.second_checker_exit_code = 0
+    good.adversarial_checked = true
+    good.adversarial_verdict = "approve"
+    good.base_sha = "abc"
+    good.patch_sha256 = "def"
+    good.boats_created = ["w", "c1", "c2", "r"]
+    good.boats_stopped = ["w", "c1", "c2", "r"]
+    assert fractal_node_verified(good)
+    assert fractal_child_acceptable(good, false)
+
+    let bad_rev = good.clone()
+    bad_rev.adversarial_verdict = "concerns"
+    assert !fractal_node_verified(bad_rev)
+    assert !fractal_child_acceptable(bad_rev, false)
+
+    let bad_leak = good.clone()
+    bad_leak.boats_stopped = ["w", "c1", "c2"]
+    assert !fractal_node_verified(bad_leak)
+
+    let dry_rec = good.clone()
+    dry_rec.dry = true
+    assert !fractal_node_verified(dry_rec)
+    assert !fractal_child_acceptable(dry_rec, false)
+}
+
+test "carve_child_budgets never exceeds parent budget and fails closed on depth or fanout" {
+    let p = FractalBudget { depth: 0, max_depth: 2, max_fanout: 2, max_boats: 16, max_spend_cents: 100 }
+    let (ok, kids, err_m) = carve_child_budgets(p, 2, 4, 8)
+    assert ok && err_m == "" && kids.len() == 2
+    assert kids[0].depth == 1 && kids[0].max_boats == 6 && kids[1].max_boats == 6
+    assert kids[0].max_boats + kids[1].max_boats + 4 <= p.max_boats
+    assert kids[0].max_spend_cents + kids[1].max_spend_cents + 8 <= p.max_spend_cents
+
+    let (ok_f, _, _) = carve_child_budgets(p, 3, 4, 8)
+    assert !ok_f
+    let at_cap = FractalBudget { depth: 2, max_depth: 2, max_fanout: 2, max_boats: 16, max_spend_cents: 100 }
+    let (ok_d, _, _) = carve_child_budgets(at_cap, 2, 4, 8)
+    assert !ok_d
+    let tight = FractalBudget { depth: 0, max_depth: 2, max_fanout: 2, max_boats: 9, max_spend_cents: 100 }
+    let (ok_t, _, _) = carve_child_budgets(tight, 2, 4, 8)
+    assert !ok_t
+}
+
+test "dry fractal isolates failing leaf, writes memory and peer notes, and refuses promotion" {
+    provide { std.sys.Host } {
+        let run_id = new_run_id("fractest")
+        let code = cmd_fractal(["--dry", "--run-id", run_id.clone()])
+        assert code == 0
+        let dir = ledger_run_dir(run_id)
+        let root_js = read_or(std.path.join(dir, "receipt.json"), "")
+        assert root_js.contains("\"kind\": \"fractal\"")
+        assert root_js.contains("\"is_root\": true")
+        assert root_js.contains("\"dry\": true")
+        assert root_js.contains("\"children_accepted\": 2")
+        assert root_js.contains("\"children_rejected\": 0")
+        let a_js = read_or(std.path.join(dir, "nodes/n0-1/receipt.json"), "")
+        assert a_js.contains("\"is_root\": false")
+        assert a_js.contains("\"children_accepted\": 1")
+        assert a_js.contains("\"children_rejected\": 1")
+        let mem = read_or(std.path.join(dir, "memory.md"), "")
+        assert mem.contains("n0.1.2") && mem.contains("rejected")
+        assert exists(std.path.join(dir, "peers/n0-1.md"))
+        assert promote_receipt(["--receipt", std.path.join(dir, "receipt.json"), "--human-ok"]) != 0
+        assert promote_receipt(["--receipt", std.path.join(dir, "nodes/n0-1/receipt.json"), "--human-ok"]) != 0
+        remove_tree_quiet(dir)
+    }
+}
+
+test "fractal reviewer must differ from the writer by harness and by model family" {
+    // opencode running a Claude model is reviewed by claude: same family, must overlap.
+    assert fractal_families_overlap("opencode", "anthropic/claude-sonnet-4-5", "claude-code", "opus-5-6")
+    // codex writer with default claude reviewer: different families.
+    assert !fractal_families_overlap("codex", "gpt-6.3-astra", "claude-code", "opus-5-6")
+    // claude writer with codex reviewer: different families.
+    assert !fractal_families_overlap("claude-code", "opus-5-6", "codex", "gpt-6.3-astra")
+    // Same harness family even when model names are unknown.
+    assert fractal_families_overlap("claude-code", "", "claude-code", "")
+    // Aliases.
+    assert harness_family("anthropic") == "claude"
+    assert harness_family("google") == "gemini"
+    assert harness_family("xai") == "grok"
+    assert harness_family("auto") == ""
+    // Default reviewer choice follows the writer's model family too.
+    assert default_adversarial_harness("opencode", "anthropic/claude-x") == "codex"
+    assert default_adversarial_harness("codex", "gpt-6.3-astra") == "claude"
+    assert default_adversarial_harness("claude-code", "") == "codex"
+    // Multi-provider harness without a known model fails closed.
+    assert fractal_family_unknown("opencode", "opencode", "")
+    assert !fractal_family_unknown("opencode", "opencode", "anthropic/claude-x")
+    assert !fractal_family_unknown("codex", "codex", "")
+}
+
+test "fractal per-node Boat keys differ across nodes and roles" {
+    let a = fractal_node_key("fr", "n0-1-aaaaaaaaaaaaaaaaaaaa")
+    let b = fractal_node_key("fr", "n0-1-aaaaaaaaaaaaaaaaaaab")
+    assert a != b
+    assert a.len() <= 20 && b.len() <= 20
+    assert fractal_node_key("fc1", "n0") != fractal_node_key("fc2", "n0")
+    assert fractal_node_key("fw", "n0") != fractal_node_key("fr", "n0")
+    assert boat_create_key("run-1", a) != boat_create_key("run-1", b)
+}
+
+test "fractal multi-provider harness aliases fail closed when the model family is unknown" {
+    assert fractal_family_unknown("prime", "prime", "")
+    assert fractal_family_unknown("prime-agent", "prime", "")
+    assert fractal_family_unknown("prime", "prime-agent", "")
+    assert !fractal_family_unknown("prime-agent", "prime", "anthropic/claude-x")
+    assert !fractal_family_unknown("claude", "claude-code", "")
+}
+
+test "fractal Boat keys differ across run ids that sanitize alike" {
+    assert sanitize_id("a.b") == sanitize_id("a-b")
+    assert fractal_boat_key("a.b", "fw", "n0") != fractal_boat_key("a-b", "fw", "n0")
+    let long_a = "fractal-nightly-refactor-parser-hardening-A"
+    let long_b = "fractal-nightly-refactor-parser-hardening-B"
+    assert fractal_boat_key(long_a, "fr", "n0") != fractal_boat_key(long_b, "fr", "n0")
+    assert fractal_boat_key("r1", "fw", "n0") != fractal_boat_key("r1", "fc1", "n0")
+}
+
+test "fractal parent review diff is rebuilt locally and shows only the parent's own changes" {
+    provide { std.sys.Host } {
+        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+        let ws = std.path.join(scratch_temp_dir(), "bf-fractal-own-${stamp}")
+        ensure_dir(ws)
+        assert write_text_file(std.path.join(ws, "a.txt"), "one\n")
+        assert write_text_file(std.path.join(ws, "b.txt"), "keep\n")
+        assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+        let (packed, perr) = pack_workspace_b64(ws)
+        assert perr == ""
+        let child = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n"
+        // Full patch = child change plus a parent-only new file evil.txt.
+        let full = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n\ndiff --git a/evil.txt b/evil.txt\nnew file mode 100644\n--- /dev/null\n+++ b/evil.txt\n@@ -0,0 +1 @@\n+hidden\n"
+        let (ok, own, err) = fractal_parent_own_diff(ws, [child.clone()], full, ws)
+        assert ok && err == ""
+        assert own.contains("evil.txt")
+        assert !own.contains("a.txt")
+        // A full patch that does not apply fails closed.
+        let bad = "diff --git a/missing.txt b/missing.txt\n--- a/missing.txt\n+++ b/missing.txt\n@@ -1 +1 @@\n-x\n+y\n"
+        let (ok2, _, _) = fractal_parent_own_diff(ws, [child.clone()], bad, ws)
+        assert !ok2
+        assert fractal_is_hex40("4fe98fbe88b984f8edeb40d6648ed8f5382ce823")
+        assert !fractal_is_hex40("") && !fractal_is_hex40("HEAD") && !fractal_is_hex40("4fe98fbe88b984f8edeb40d6648ed8f5382ce82z")
+        remove_tree_quiet(ws)
+    }
+}
+
+test "fractal review diff shows parent changes hidden by gitattributes and rejects binary patches" {
+    provide { std.sys.Host } {
+        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+        let ws = std.path.join(scratch_temp_dir(), "bf-fractal-attr-${stamp}")
+        ensure_dir(std.path.join(ws, "src"))
+        assert write_text_file(std.path.join(ws, "a.txt"), "one\n")
+        assert write_text_file(std.path.join(ws, "src/app.py"), "print(1)\n")
+        assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+        let child = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n"
+        let full = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n\ndiff --git a/src/.gitattributes b/src/.gitattributes\nnew file mode 100644\n--- /dev/null\n+++ b/src/.gitattributes\n@@ -0,0 +1 @@\n+app.py -diff\n\ndiff --git a/src/app.py b/src/app.py\n--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1,2 @@\n print(1)\n+hidden_marker = 2\n"
+        let (ok, own, err) = fractal_parent_own_diff(ws, [child.clone()], full, ws)
+        assert ok && err == ""
+        assert own.contains("hidden_marker = 2")
+        assert !own.contains("Binary files")
+        assert !own.contains("a.txt")
+        assert fractal_patch_has_binary("diff --git a/x b/x\nGIT binary patch\nliteral 3\n")
+        assert fractal_patch_has_binary("Binary files a/x and b/x differ\n")
+        assert !fractal_patch_has_binary(full)
+        remove_tree_quiet(ws)
+    }
+}

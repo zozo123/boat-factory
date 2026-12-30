@@ -142,10 +142,10 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                     || c.get_field("patch_sha256")? is .Some(_)
                     || c.get_field("checker_boat")? is .Some(_)
                     || c.get_field("second_check_ok")? is .Some(_)
-                if reason == "" && kind != "" && kind != "workspace_loop" && kind != "relay" && kind != "fleet" && kind != "store" {
+                if reason == "" && kind != "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "fleet" && kind != "store" {
                     reason = "receipt has unknown kind '${kind}'"
-                } else if reason == "" && kind != "workspace_loop" && kind != "relay" && has_loop_fields {
-                    reason = "receipt has loop/relay fields with non-loop kind '${kind}'"
+                } else if reason == "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && has_loop_fields {
+                    reason = "receipt has loop/relay/fractal fields with non-loop kind '${kind}'"
                 }
                 if reason == "" && kind == "workspace_loop" {
                     if c.str_or("base_sha", "")?.trim() == "" { reason = "workspace_loop receipt missing base_sha" }
@@ -174,6 +174,50 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                         reason = bool_field_reason(c, "second_check_ok", "")?
                         if reason == "" { reason = bool_field_reason(c, "no_credentials", "")? }
                         if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "")? }
+                    }
+                }
+                if reason == "" && kind == "fractal" {
+                    let dry_ok = false
+                    if c.get_field("dry")? is .Some(dv) {
+                        if dv.kind()? is std.json.Kind.Bool && !dv.as_bool()? { dry_ok = true }
+                    }
+                    if !dry_ok {
+                        reason = "dry or missing-dry fractal receipt cannot be promoted"
+                    } else if !c.bool_or("is_root", false)? {
+                        reason = "only the root fractal receipt (is_root=true) can be promoted; child receipts are parent-gated"
+                    } else if c.str_or("base_sha", "")?.trim() == "" {
+                        reason = "fractal receipt missing base_sha"
+                    } else if c.str_or("patch_sha256", "")?.trim() == "" {
+                        reason = "fractal receipt missing patch_sha256"
+                    } else {
+                        reason = bool_field_reason(c, "second_check_ok", "fractal receipt has no second check")?
+                        if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "fractal receipt does not confirm distinct checkers")? }
+                        if reason == "" { reason = bool_field_reason(c, "no_credentials", "fractal receipt does not confirm no_credentials")? }
+                        if reason == "" { reason = bool_field_reason(c, "adversarial_checked", "fractal receipt missing adversarial check")? }
+                        if reason == "" && c.str_or("adversarial_verdict", "")?.trim() != "approve" {
+                            reason = "fractal receipt adversarial checker did not approve"
+                        }
+                        if reason == "" { reason = bool_field_reason(c, "depth_within_cap", "fractal receipt exceeded depth cap")? }
+                        if reason == "" { reason = bool_field_reason(c, "budget_within_cap", "fractal receipt exceeded budget cap")? }
+                        if reason == "" { reason = bool_field_reason(c, "all_accepted_children_verified", "fractal receipt has unverified accepted children")? }
+                        if reason == "" {
+                            if c.get_field("checker_exit_code")? is .Some(ev1) {
+                                if !(ev1.kind()? is std.json.Kind.Number) || ev1.as_i64()? != 0 {
+                                    reason = "fractal receipt recorded non-zero checker_exit_code"
+                                }
+                            } else {
+                                reason = "fractal receipt missing checker_exit_code"
+                            }
+                        }
+                        if reason == "" {
+                            if c.get_field("second_checker_exit_code")? is .Some(ev2) {
+                                if !(ev2.kind()? is std.json.Kind.Number) || ev2.as_i64()? != 0 {
+                                    reason = "fractal receipt recorded non-zero second_checker_exit_code"
+                                }
+                            } else {
+                                reason = "fractal receipt missing second_checker_exit_code"
+                            }
+                        }
                     }
                 }
                 if reason == "" { reason = counts_reason(c)? }

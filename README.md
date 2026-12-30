@@ -50,6 +50,7 @@ The separate check is enforced. If the check is missing, skipped, or runs on the
 | Compute only, no model and no AI keys | `boatfactory fleet --mode compute --live` |
 | Several ensembles that share one Store Boat | `boatfactory autocaptain --mode hybrid --lanes logo,math --live` |
 | Hand a hard scored task from one fresh agent to the next | `boatfactory relay --workspace . --prompt task.md --score-cmd "sh score.sh" --legs 3` |
+| Run a recursive (fractal) tree of Boat jobs with hard caps | `boatfactory fractal --workspace . --spec tree.json --verify-cmd "pytest" --max-depth 2 --max-fanout 2` |
 | Approve a result | `boatfactory apply <run-id> --human-ok` or `boatfactory promote --receipt <receipt.json> --human-ok` |
 
 ## Install
@@ -231,6 +232,23 @@ boatfactory relay --dry
 
 This follows the relay idea in [Paradigm's Swarm Scaling Laws](https://www.paradigm.xyz/writing/swarm-scaling-laws). It does not mean relays always win. In one published run, a plain relay scored 877 and one agent that never handed off scored 879. The fresh agents were also told a score to beat, and the solo agent was not, so that target may explain part of the gap.
 
+## Fractal (recursive) runs
+
+A **fractal** run is a bounded tree of Boat jobs where a parent node can split work into child nodes up to a fixed depth (`--max-depth`, default 2, ceiling 4) and fan-out (`--max-fanout`, default 2, ceiling 4).
+
+- **Scoped budgets and hard caps:** `--max-boats` (default 12, ceiling 32) and `--max-spend-cents` (default 200 cents / $2.00, ceiling 2500 cents) cap estimated Boat VM compute plus a nominal per-session allowance across the entire tree (excluding metered external model API usage). Each parent reserves budget for its own check and divides the rest across its children, failing closed if a child cannot afford a full check.
+- **Tiered models:** `--lead-harness` runs the root/parent node; `--worker-harness` runs child nodes; `--review` runs a fresh adversarial reviewer Boat at every level.
+- **Fault isolation and verification:** every live node runs a writer Boat, two distinct checker Boats started with `noEnv=true` (no account credentials or AI keys inside), and a fresh adversarial reviewer Boat. A failing child is rejected and contained without stopping its siblings; parents keep only verified child receipts and record short lessons in `memory.md` and `peers/<node>.md`.
+- **Root-only human gate:** child receipts (`is_root=false`) can never be promoted directly. Only the root receipt (`is_root=true`) can be approved with `boatfactory promote --receipt <receipt.json> --human-ok`.
+
+```bash
+# Offline dry demo (0 Boats): shows 2-level recursion, child fault isolation, memory.md, and root-only gate
+boatfactory fractal --dry
+
+# Live fractal run with hard caps. The tree of tasks comes from --spec; --prompt alone runs one node.
+boatfactory fractal --workspace . --spec tree.json --verify-cmd "pytest" --max-depth 2 --max-fanout 2 --max-boats 12
+```
+
 ## Clean up
 
 Every Boat that `boatfactory` creates is labeled `managed-by=boatfactory`. `gc` and `stop` only touch Boats with that label.
@@ -255,6 +273,7 @@ By default, `gc` skips active Boats. Add `--run <run-id>` to limit cleanup to on
 | `stop`, `gc` | Stop a run, or delete managed Boats. |
 | `base build` | Save a snapshot with dependencies installed. |
 | `run` | One task: writer Boat, two distinct compute Boats, human gate. |
+| `fractal` | Recursive Boat tree: bounded depth, fan-out, and budget; per-level checkers + adversarial review; root-only human gate. |
 | `relay` | Fresh agents in sequence. Each starts from only the best solution so far. |
 | `fleet`, `autocaptain` | One ensemble, or a grid of ensembles. |
 | `store`, `limits` | Store Boat timing test, account limits. |
