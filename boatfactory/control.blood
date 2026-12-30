@@ -308,7 +308,7 @@ test "apply_patch_verified holds without human_ok, rejects tampered hash and mov
         let rec_p = std.path.join(dir, ".bf-test.receipt.json")
         assert write_text_file(patch_p, patch)
         let phash = sha256_file(patch_p)
-        let rec = "{\"kind\":\"workspace_loop\",\"run_id\":\"t1\",\"workspace\":${json_quote(ws.path)},\"base_sha\":${json_quote(ws.base_sha)},\"patch_path\":${json_quote(patch_p)},\"patch_sha256\":${json_quote(phash)},\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"infra_error\":false,\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}"
+        let rec = "{\"kind\":\"workspace_loop\",\"run_id\":\"t1\",\"workspace\":${json_quote(ws.path)},\"base_sha\":${json_quote(ws.base_sha)},\"patch_path\":${json_quote(patch_p)},\"patch_sha256\":${json_quote(phash)},\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"infra_error\":false,\"writer_boat\":\"w\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"boats_created\":[\"w\",\"c1\",\"c2\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\"]}"
         assert write_text_file(rec_p, rec)
 
         // 1. Without --human-ok -> held, file unchanged

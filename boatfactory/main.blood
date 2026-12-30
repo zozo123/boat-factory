@@ -74,7 +74,7 @@ pub fn center() needs { std.sys.Stdio } {
     out("  boatfactory version      Print the version\n")
 }
 
-pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } {
+pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if args.contains("--receipt") { return promote_receipt(args) }
     let compute = args.contains("--compute-ok")
     let proof = args.contains("--proof-present")

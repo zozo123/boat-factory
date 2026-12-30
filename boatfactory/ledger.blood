@@ -362,6 +362,35 @@ pub fn all_boats_cleaned(created: Vec<str>, stopped: Vec<str>) -> bool {
     true
 }
 
+pub fn ledger_boats_log_path(run_id: str) -> str needs { std.sys.Env } {
+    std.path.join(ledger_run_dir(run_id), "boats.log")
+}
+
+pub fn ledger_record_boat_id(run_id: str, boat_id: str) needs { std.sys.Env, std.sys.Fs } {
+    let bid = boat_id.trim().clone()
+    if run_id.trim() == "" || bid == "" { return }
+    let rdir = ledger_run_dir(run_id)
+    ensure_dir(rdir)
+    let _ = append_text_file(ledger_boats_log_path(run_id), "${bid}\n")
+}
+
+pub fn ledger_read_boat_ids(run_id: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let out: Vec<str> = []
+    let raw = read_or(ledger_boats_log_path(run_id), "")
+    for ln in normalize_lf(raw).split("\n") {
+        let bid = ln.trim().clone()
+        if bid != "" && !out.contains(bid) { out.push(bid) }
+    }
+    out
+}
+
+pub fn kill_pid_now(pid: i64) needs { std.sys.Process, std.sys.Clock } {
+    if pid <= 0 || !is_pid_alive(pid) { return }
+    let _ = kill_pid(pid)
+    sleep_s(1)
+    if is_pid_alive(pid) { let _ = force_kill_pid(pid) }
+}
+
 pub fn stop_and_clean_run(run_id: str, pid: i64, reason: str) -> (bool, Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if pid > 0 && is_pid_alive(pid) {
         let _ = kill_pid(pid)
@@ -377,6 +406,9 @@ pub fn stop_and_clean_run(run_id: str, pid: i64, reason: str) -> (bool, Vec<str>
     }
     let (m0, has_m) = load_run_meta(run_id)
     let m = if has_m { m0.clone() } else { empty_run_meta(run_id) }
+    for bid in ledger_read_boat_ids(run_id) {
+        if !m.boats_created.contains(bid) { m.boats_created.push(bid.clone()) }
+    }
     let cleaned: Vec<str> = []
     let failed: Vec<str> = []
     if boat_key() != "" {

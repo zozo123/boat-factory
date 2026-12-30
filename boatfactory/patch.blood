@@ -609,7 +609,12 @@ pub fn mode_is_link(mode: str) -> bool {
 }
 
 pub fn check_patch_result_tree(ws: str, patch_text: str) -> (bool, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
-    if patch_text.trim() == "" { return (true, "") }
+    let (ok, _, err) = check_patch_result_tree_paths(ws, patch_text)
+    (ok, err)
+}
+
+pub fn check_patch_result_tree_paths(ws: str, patch_text: str) -> (bool, Vec<str>, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if patch_text.trim() == "" { return (true, [], "") }
     let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
     let dir = std.path.join(scratch_temp_dir(), "bf-tree-check-${stamp}")
     ensure_dir(dir)
@@ -618,22 +623,24 @@ pub fn check_patch_result_tree(ws: str, patch_text: str) -> (bool, str) needs { 
     result
 }
 
-pub fn check_patch_result_tree_in(dir: str, ws: str, patch_text: str) -> (bool, str) needs { std.sys.Process, std.sys.Fs } {
+pub fn check_patch_result_tree_in(dir: str, ws_in: str, patch_text: str) -> (bool, Vec<str>, str) needs { std.sys.Process, std.sys.Fs } {
+    let top_r = run("git", ["-C", ws_in.clone(), "rev-parse", "--show-toplevel"], "")
+    let ws = if top_r.ok && top_r.stdout.trim() != "" { top_r.stdout.trim().clone() } else { ws_in.clone() }
     let idx = std.path.join(dir, "index")
     // Private bare git dir. Objects are borrowed read-only through alternates,
     // so the check writes nothing into the user's .git, and linked worktrees work.
     let tree_r = run("git", ["-C", ws.clone(), "rev-parse", "--verify", "-q", "HEAD^{tree}"], "")
     let head_tree = tree_r.stdout.trim().clone()
-    if !tree_r.ok || head_tree.len() != 40 { return (false, "could not find the workspace HEAD tree") }
+    if !tree_r.ok || head_tree.len() != 40 { return (false, [], "could not find the workspace HEAD tree") }
     let common_r = run("git", ["-C", ws.clone(), "rev-parse", "--path-format=absolute", "--git-common-dir"], "")
     let common = common_r.stdout.trim().clone()
-    if !common_r.ok || common == "" { return (false, "could not find the workspace git dir") }
+    if !common_r.ok || common == "" { return (false, [], "could not find the workspace git dir") }
     let pgd = std.path.join(dir, "gitdir")
-    if !run("git", ["init", "-q", "--bare", pgd.clone()], "").ok { return (false, "could not create a private git dir for the tree check") }
+    if !run("git", ["init", "-q", "--bare", pgd.clone()], "").ok { return (false, [], "could not create a private git dir for the tree check") }
     ensure_dir(std.path.join(pgd, "objects/info"))
     ensure_dir(std.path.join(pgd, "info"))
-    if !write_text_file(std.path.join(pgd, "objects/info/alternates"), "${common}/objects\n") { return (false, "could not borrow objects for the tree check") }
-    if !write_text_file(std.path.join(pgd, "info/attributes"), "* -text\n* -working-tree-encoding\n") { return (false, "could not pin attributes for the tree check") }
+    if !write_text_file(std.path.join(pgd, "objects/info/alternates"), "${common}/objects\n") { return (false, [], "could not borrow objects for the tree check") }
+    if !write_text_file(std.path.join(pgd, "info/attributes"), "* -text\n* -working-tree-encoding\n") { return (false, [], "could not pin attributes for the tree check") }
     let excl_r = run("git", ["-C", ws.clone(), "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"], "")
     let excl = excl_r.stdout.trim().clone()
     if excl_r.ok && excl != "" && run("test", ["-f", excl.clone()], "").ok {
@@ -641,16 +648,16 @@ pub fn check_patch_result_tree_in(dir: str, ws: str, patch_text: str) -> (bool, 
     }
     let env: Option<Vec<str>> = .Some(["GIT_INDEX_FILE=${idx}", "GIT_DIR=${pgd}", "GIT_WORK_TREE=${ws}"])
     let pp = std.path.join(dir, "candidate.patch")
-    if !write_text_file(pp, patch_text) { return (false, "could not write patch for tree check") }
+    if !write_text_file(pp, patch_text) { return (false, [], "could not write patch for tree check") }
     let g: Vec<str> = ["-c", "core.bare=false", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.eol=lf", "-c", "diff.ignoreSubmodules=none"]
     let rt = g.clone()
     rt.push("read-tree")
     rt.push(head_tree.clone())
-    if !run_env("git", rt, ws, env).ok { return (false, "could not read HEAD into a temporary index") }
+    if !run_env("git", rt, ws, env).ok { return (false, [], "could not read HEAD into a temporary index") }
     let ad = g.clone()
     ad.push("add")
     ad.push("-A")
-    if !run_env("git", ad, ws, env).ok { return (false, "could not stage the workspace into a temporary index") }
+    if !run_env("git", ad, ws, env).ok { return (false, [], "could not stage the workspace into a temporary index") }
     // On Windows, core.symlinks=false can leave a committed symlink missing or stored as a file.
     // Put those HEAD entries back so the patch is checked against the symlink git recorded.
     let hl = g.clone()
@@ -659,7 +666,7 @@ pub fn check_patch_result_tree_in(dir: str, ws: str, patch_text: str) -> (bool, 
     hl.push("-z")
     hl.push(head_tree.clone())
     let listed = run_env("git", hl, ws, env)
-    if !listed.ok { return (false, "could not list the workspace HEAD tree") }
+    if !listed.ok { return (false, [], "could not list the workspace HEAD tree") }
     for rec in listed.stdout.split("\u{0}") {
         if rec == "" { continue }
         let mode = rec.split(" ")[0].clone()
@@ -677,23 +684,23 @@ pub fn check_patch_result_tree_in(dir: str, ws: str, patch_text: str) -> (bool, 
         ui.push("--add")
         ui.push("--cacheinfo")
         ui.push("${mode},${oid},${path}")
-        if !run_env("git", ui, ws, env).ok { return (false, "could not restore a symlink or submodule in the temporary index") }
+        if !run_env("git", ui, ws, env).ok { return (false, [], "could not restore a symlink or submodule in the temporary index") }
     }
     let wt = g.clone()
     wt.push("write-tree")
     let snap_r = run_env("git", wt.clone(), ws, env)
     let snap = snap_r.stdout.trim().clone()
-    if !snap_r.ok || snap.len() != 40 { return (false, "could not record the workspace tree") }
+    if !snap_r.ok || snap.len() != 40 { return (false, [], "could not record the workspace tree") }
     let ap = g.clone()
     ap.push("apply")
     ap.push("--cached")
     ap.push(pp)
     let apr = run_env("git", ap, ws, env)
-    if !apr.ok { return (false, "patch did not apply to the workspace tree: ${short(apr.stderr.trim(), 200)}") }
+    if !apr.ok { return (false, [], "patch did not apply to the workspace tree: ${short(apr.stderr.trim(), 200)}") }
     let res_r = run_env("git", wt, ws, env)
     let res = res_r.stdout.trim().clone()
-    if !res_r.ok || res.len() != 40 { return (false, "could not record the result tree") }
-    if snap == res { return (false, "patch changed nothing in the result tree") }
+    if !res_r.ok || res.len() != 40 { return (false, [], "could not record the result tree") }
+    if snap == res { return (false, [], "patch changed nothing in the result tree") }
     let dr = g.clone()
     dr.push("diff")
     dr.push("--raw")
@@ -703,7 +710,7 @@ pub fn check_patch_result_tree_in(dir: str, ws: str, patch_text: str) -> (bool, 
     dr.push(snap.clone())
     dr.push(res.clone())
     let raw = run_env("git", dr, ws, env)
-    if !raw.ok { return (false, "could not inspect the result tree") }
+    if !raw.ok { return (false, [], "could not inspect the result tree") }
     let dn = g.clone()
     dn.push("diff")
     dn.push("--name-only")
@@ -713,27 +720,29 @@ pub fn check_patch_result_tree_in(dir: str, ws: str, patch_text: str) -> (bool, 
     dn.push(snap.clone())
     dn.push(res.clone())
     let names = run_env("git", dn, ws, env)
-    if !names.ok { return (false, "could not list changed paths in the result tree") }
+    if !names.ok { return (false, [], "could not list changed paths in the result tree") }
     for rec in raw.stdout.split("\u{0}") {
         if rec.starts_with(":") {
             if rec.starts_with(":120000 ") || rec.starts_with(":160000 ") || rec.contains(" 120000 ") || rec.contains(" 160000 ") {
-                return (false, "patch creates or changes a symlink or submodule")
+                return (false, [], "patch creates or changes a symlink or submodule")
             }
         }
     }
+    let changed_paths: Vec<str> = []
     for nm in names.stdout.split("\u{0}") {
         if nm == "" { continue }
-        if is_unsafe_patch_path(nm) { return (false, "unsafe changed path: ${nm}") }
+        if !changed_paths.contains(nm) { changed_paths.push(nm.clone()) }
+        if is_unsafe_patch_path(nm) { return (false, [], "unsafe changed path: ${nm}") }
         // Windows may stage a symlink as a regular file (core.symlinks=false).
         // The committed tree still records 120000, so check HEAD, the snapshot, and the result.
         let mh = tree_path_mode(g, ws, env, head_tree, nm)
         let ms = tree_path_mode(g, ws, env, snap, nm)
         let mr = tree_path_mode(g, ws, env, res, nm)
         if mode_is_link(mh) || mode_is_link(ms) || mode_is_link(mr) {
-            return (false, "patch creates or changes a symlink or submodule")
+            return (false, [], "patch creates or changes a symlink or submodule")
         }
     }
-    (true, "")
+    (true, changed_paths, "")
 }
 
 test "result tree check rejects hidden workflow paths, symlink edits, and accepts plain edits" {
@@ -834,13 +843,10 @@ test "result tree check still rejects unsafe paths when the process is in a subd
         let shifted = "diff --git a/a.txt b/a.txt\n--- x/.github/workflows/ci.yml\n+++ x/.github/workflows/ci.yml\n@@ -1 +1 @@\n-on: push\n+on: [push, pull_request]\n"
         let patch_file = std.path.join(ws, "src/shifted.patch")
         assert write_text_file(patch_file, shifted)
-        let pkg = current_dir()
-        let bin = std.path.join(pkg, "boatfactory")
-        if std.os.target() is .Windows { bin = std.path.join(pkg, "boatfactory.exe") }
         let src = std.path.join(ws, "src")
-        let child = run("sh", ["-c", "cd \"$1\" && \"$2\" __tree-check --workspace \"$3\" --patch \"$4\"", "sh", src.clone(), bin, ws.clone(), patch_file], "")
-        assert !child.ok
-        assert child.stdout.contains("unsafe changed path")
+        let (sok, serr) = check_patch_result_tree(src, shifted)
+        assert !sok
+        assert serr.contains("unsafe changed path")
         remove_tree_quiet(ws)
     }
 }
@@ -916,4 +922,181 @@ test "tilde followed by a non-ASCII character does not crash the path check" {
     let patch = "diff --git a/x~\u{E9}.txt b/x~\u{E9}.txt\nnew file mode 100644\n--- /dev/null\n+++ b/x~\u{E9}.txt\n@@ -0,0 +1 @@\n+hi\n"
     let (ok, _) = validate_patch_paths(patch)
     assert ok
+}
+
+pub fn glob_match(pat: str, text: str) -> bool {
+    let p = normalize_lf(pat).replace("\\", "/")
+    let s = normalize_lf(text).replace("\\", "/")
+    glob_match_rec(p, 0, s, 0)
+}
+
+fn glob_match_rec(p: str, pi: u64, s: str, si: u64) -> bool {
+    let plen = p.len()
+    let slen = s.len()
+    if pi == plen { return si == slen }
+    if pi + 1 < plen && p[pi..(pi + 2)] == "**" {
+        let next_pi = pi + 2
+        if next_pi < plen && p[next_pi..(next_pi + 1)] == "/" { next_pi += 1 }
+        if glob_match_rec(p, next_pi, s, si) { return true }
+        if si < slen { return glob_match_rec(p, pi, s, si + 1) }
+        return false
+    }
+    let ch = p[pi..(pi + 1)]
+    if ch == "*" {
+        if glob_match_rec(p, pi + 1, s, si) { return true }
+        if si < slen && s[si..(si + 1)] != "/" {
+            return glob_match_rec(p, pi, s, si + 1)
+        }
+        return false
+    }
+    if si == slen { return false }
+    if ch == "?" {
+        if s[si..(si + 1)] == "/" { return false }
+        return glob_match_rec(p, pi + 1, s, si + 1)
+    }
+    if ch == s[si..(si + 1)] {
+        return glob_match_rec(p, pi + 1, s, si + 1)
+    }
+    false
+}
+
+pub fn unwrap_cmd_tokens(cmds: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for cmd in cmds {
+        let cleaned = cmd.replace("\"", " ").replace("'", " ").replace(";", " ").replace("&&", " ").replace("||", " ").replace("|", " ").replace("(", " ").replace(")", " ")
+        for raw in cleaned.split(" ") {
+            let tok = raw.trim().clone()
+            if tok == "" || tok.starts_with("-") { continue }
+            let norm = tok.replace("\\", "/")
+            if norm.starts_with("./") { norm = norm[2..norm.len()].clone() }
+            if norm.contains(".") || norm.contains("/") {
+                if !out.contains(norm) { out.push(norm) }
+            }
+        }
+    }
+    out
+}
+
+pub fn path_basename(p: str) -> str {
+    let parts = p.split("/")
+    if parts.len() == 0 { return p.clone() }
+    parts[parts.len() - 1].clone()
+}
+
+pub fn is_protected_check_path(raw_path: str, cmds: Vec<str>, extra_globs: Vec<str>) -> (bool, str) {
+    let p = raw_path.trim().replace("\\", "/")
+    while p.starts_with("./") { p = p[2..p.len()].clone() }
+    let lo = p.lower()
+    let base = path_basename(lo)
+
+    if lo.starts_with(".github/workflows/") { return (true, "CI workflow") }
+    if base == ".gitattributes" || base == ".gitmodules" { return (true, "git config") }
+
+    let cfg_exact: Vec<str> = [
+        "sitecustomize.py", "usercustomize.py", "conftest.py",
+        "makefile", "gnumakefile", "package.json", "package-lock.json",
+        "yarn.lock", "pnpm-lock.yaml", "pyproject.toml", "setup.cfg",
+        "setup.py", "tox.ini", "pytest.ini", "cargo.toml", "go.mod",
+        "package.blood", "blood.toml", "jest.config.js", "jest.config.ts",
+        "jest.config.mjs", "jest.config.cjs", "vitest.config.js", "vitest.config.ts",
+        "vitest.config.mjs", "vitest.config.mts",
+    ]
+    if cfg_exact.contains(base) { return (true, "test/build/runtime config") }
+    if base.starts_with("vitest.config.") || base.starts_with("jest.config.") || base.starts_with("pytest.") || base.starts_with("tsconfig") {
+        return (true, "test/build/runtime config")
+    }
+
+    if lo.starts_with("tests/") || lo.starts_with("test/") || lo.starts_with("__tests__/") || lo.starts_with("spec/") || lo.starts_with("specs/") || lo.contains("/tests/") || lo.contains("/test/") || lo.contains("/__tests__/") || lo.contains("/spec/") || lo.contains("/specs/") {
+        return (true, "test directory")
+    }
+    if base.starts_with("test_") || base.contains("_test.") || base.contains(".test.") || base.contains(".spec.") {
+        return (true, "test file")
+    }
+
+    let toks = unwrap_cmd_tokens(cmds)
+    for tok in toks {
+        let tlo = tok.lower()
+        if lo == tlo || lo.ends_with("/${tlo}") || base == tlo {
+            return (true, "referenced by check command")
+        }
+    }
+
+    for g in extra_globs {
+        let pat = g.trim().clone()
+        if pat == "" { continue }
+        if glob_match(pat, p) || (!pat.contains("/") && glob_match(pat, path_basename(p))) {
+            return (true, "matched --protect ${pat}")
+        }
+    }
+
+    (false, "")
+}
+
+pub fn check_patch_protected_files(ws: str, patch: str, cmds: Vec<str>, extra_globs: Vec<str>) -> (bool, Vec<str>, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let (ok, paths, err) = check_patch_result_tree_paths(ws, patch)
+    if !ok { return (false, [], err) }
+    for p in paths {
+        let (prot, why) = is_protected_check_path(p, cmds, extra_globs)
+        if prot {
+            return (false, paths, "protected check/config file '${p}' (${why}); refusing rather than silently reverting — requires explicit human decision")
+        }
+    }
+    (true, paths, "")
+}
+
+pub fn list_base_protected_paths(ws: str, cmds: Vec<str>, extra_globs: Vec<str>) -> Vec<str> needs { std.sys.Process } {
+    let out: Vec<str> = []
+    let r = run("git", ["-C", ws.clone(), "ls-files", "-z"], "")
+    if !r.ok { return out }
+    for p in r.stdout.split("\u{0}") {
+        if p == "" { continue }
+        let (prot, _) = is_protected_check_path(p, cmds, extra_globs)
+        if prot { out.push(p.clone()) }
+    }
+    out
+}
+
+test "git-based check-file protection blocks C-quoted paths, nested configs, wrappers, and --protect globs" {
+    provide { std.sys.Host } {
+        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+        let ws = std.path.join(scratch_temp_dir(), "bf-prot-test-${stamp}")
+        ensure_dir(std.path.join(ws, "sub"))
+        ensure_dir(std.path.join(ws, "helpers"))
+        assert write_text_file(std.path.join(ws, "app.py"), "x = 1\n")
+        assert write_text_file(std.path.join(ws, "sub/pyproject.toml"), "[tool.pytest.ini_options]\n")
+        assert write_text_file(std.path.join(ws, "helpers/eval_helper.py"), "def ok(): return True\n")
+        assert write_text_file(std.path.join(ws, "check.py"), "assert True\n")
+        assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+        assert run("git", ["-C", ws.clone(), "add", "-A"], "").ok
+        assert run("git", ["-C", ws.clone(), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "b"], "").ok
+
+        let good = "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n"
+        let (gok, gpaths, gerr) = check_patch_protected_files(ws, good, ["sh -c \"uv run check.py\""], ["helpers/*.py"])
+        assert gok && gerr == "" && gpaths.contains("app.py")
+
+        let nested = "diff --git a/sub/pyproject.toml b/sub/pyproject.toml\n--- a/sub/pyproject.toml\n+++ b/sub/pyproject.toml\n@@ -1 +1,2 @@\n-[tool.pytest.ini_options]\n+[tool.pytest.ini_options]\n+addopts = \"-k nope\"\n"
+        let (nok, _, nerr) = check_patch_protected_files(ws, nested, ["pytest -q"], [])
+        assert !nok && nerr.contains("sub/pyproject.toml")
+
+        let wrapped = "diff --git a/check.py b/check.py\n--- a/check.py\n+++ b/check.py\n@@ -1 +1 @@\n-assert True\n+assert True # tampered\n"
+        let (wok, _, werr) = check_patch_protected_files(ws, wrapped, ["sh -c \"uv run check.py\""], [])
+        assert !wok && werr.contains("check.py")
+
+        let helper = "diff --git a/helpers/eval_helper.py b/helpers/eval_helper.py\n--- a/helpers/eval_helper.py\n+++ b/helpers/eval_helper.py\n@@ -1 +1 @@\n-def ok(): return True\n+def ok(): return False\n"
+        let (hok, _, herr) = check_patch_protected_files(ws, helper, ["pytest -q"], ["helpers/*.py"])
+        assert !hok && herr.contains("eval_helper.py")
+
+        let (s1, _) = is_protected_check_path("sitecustomize.py", ["pytest"], [])
+        let (s2, _) = is_protected_check_path(".gitattributes", ["pytest"], [])
+        let (s3, _) = is_protected_check_path("web/package.json", ["npm test"], [])
+        let (s4, _) = is_protected_check_path("src/app.spec.ts", ["vitest run"], [])
+        let (s5, _) = is_protected_check_path("Makefile", ["make test"], [])
+        assert s1 && s2 && s3 && s4 && s5
+
+        let cquoted = "diff --git \"a/tests/t\\303\\251st.py\" \"b/tests/t\\303\\251st.py\"\nnew file mode 100644\n--- /dev/null\n+++ \"b/tests/t\\303\\251st.py\"\n@@ -0,0 +1 @@\n+assert True\n"
+        let (cq_ok, _, cq_err) = check_patch_protected_files(ws, cquoted, ["pytest -q"], [])
+        assert !cq_ok && cq_err.contains("tests/")
+
+        remove_tree_quiet(ws)
+    }
 }

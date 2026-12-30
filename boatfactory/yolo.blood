@@ -16,6 +16,7 @@ pub struct YoloConfig {
     fast_cmd: str,
     fleet_cmd: str,
     break_cmd: str,
+    protect_globs: Vec<str>,
     harness: str,
     model: str,
     size: str,
@@ -73,6 +74,93 @@ pub struct YoloNote {
 
 pub fn yolo_reserved_boats(has_break_cmd: bool) -> i64 {
     if has_break_cmd { 3 } else { 2 }
+}
+
+pub fn yolo_min_boats(has_break_cmd: bool) -> i64 {
+    yolo_reserved_boats(has_break_cmd) + 4
+}
+
+pub fn parse_protect_flags(args: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < args.len() {
+        if args[i] == "--protect" && i + 1 < args.len() {
+            let raw = args[i + 1].trim().clone()
+            for part in raw.split(",") {
+                let g = part.trim().clone()
+                if g != "" && !out.contains(g) { out.push(g) }
+            }
+            i += 2
+            continue
+        }
+        i += 1
+    }
+    out
+}
+
+pub fn yolo_sh_quote(s: str) -> str {
+    "'${s.replace("'", "'\\''")}'"
+}
+
+pub fn yolo_final_checker_cmd(verify_cmd: str, base_sha: str, base_protected: Vec<str>) -> str {
+    let vc = yolo_checker_cmd_for(verify_cmd)
+    if base_sha.trim() == "" || base_protected.len() == 0 { return vc }
+    let quoted: Vec<str> = []
+    let i: u64 = 0
+    while i < base_protected.len() && i < 64 {
+        quoted.push(yolo_sh_quote(base_protected[i]))
+        i += 1
+    }
+    let plist = std.text.join(quoted, " ")
+    let bq = yolo_sh_quote(base_sha)
+    "CHANGED=$(git -c core.quotepath=false diff --name-only ${bq} -- ${plist} 2>/dev/null || true); if [ -n \"$$CHANGED\" ]; then echo \"final checker refused modified protected files: $$CHANGED\" >&2; exit 97; fi; git checkout ${bq} -- ${plist} >/dev/null 2>&1 || true; ${vc}"
+}
+
+pub fn yolo_sweep_and_confirm_boats(run_id: str, known_created: Vec<str>, known_stopped: Vec<str>) -> (Vec<str>, Vec<str>, bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let created: Vec<str> = []
+    let stopped: Vec<str> = []
+    for b in known_created { if b.trim() != "" && !created.contains(b) { created.push(b.clone()) } }
+    for b in ledger_read_boat_ids(run_id) { if b.trim() != "" && !created.contains(b) { created.push(b.clone()) } }
+    for b in known_stopped { if b.trim() != "" && !stopped.contains(b) { stopped.push(b.clone()) } }
+
+    let (live, list_err) = boat_list_managed()
+    if list_err == "" {
+        for mb in live {
+            if boat_belongs_to_run(mb.id, mb.run_id, run_id, created) {
+                if !created.contains(mb.id) { created.push(mb.id.clone()) }
+                let cl = boat_stop_and_delete(mb.id)
+                if cl == "deleted" && !stopped.contains(mb.id) { stopped.push(mb.id.clone()) }
+            }
+        }
+    }
+
+    for bid in created {
+        if stopped.contains(bid) {
+            if !boat_confirm_deleted(bid) {
+                let cl = boat_stop_and_delete(bid)
+                if cl != "deleted" {
+                    let next_s: Vec<str> = []
+                    for s in stopped { if s != bid { next_s.push(s.clone()) } }
+                    stopped = next_s
+                }
+            }
+        } else {
+            let cl = boat_stop_and_delete(bid)
+            if cl == "deleted" && boat_confirm_deleted(bid) {
+                stopped.push(bid.clone())
+            }
+        }
+    }
+
+    let (live2, list_err2) = boat_list_managed()
+    let any_live = false
+    if list_err2 == "" {
+        for mb in live2 {
+            if boat_belongs_to_run(mb.id, mb.run_id, run_id, created) { any_live = true }
+        }
+    }
+    let clean = list_err == "" && list_err2 == "" && !any_live && created.len() > 0 && all_boats_cleaned(created, stopped) && all_boats_cleaned(stopped, created)
+    (created, stopped, clean)
 }
 
 pub fn yolo_reserved_seconds(max_minutes: i64) -> i64 {
@@ -442,6 +530,7 @@ pub fn cmd_yolo_attempt(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let fast_cmd = flag_value(args, "--fast-cmd").trim().clone()
     let fleet_cmd = flag_value(args, "--fleet-cmd").trim().clone()
     let break_cmd = flag_value(args, "--break-cmd").trim().clone()
+    let protect_globs = parse_protect_flags(args)
     let harness = flag_value(args, "--harness").trim().clone()
     let model = flag_value(args, "--model").trim().clone()
     let size = flag_value(args, "--size").trim().clone()
@@ -496,6 +585,7 @@ pub fn cmd_yolo_attempt(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let writer_id = wc.body.clone()
     a.writer_boat = writer_id.clone()
     a.boats_created.push(writer_id.clone())
+    ledger_record_boat_id(run_id, writer_id)
 
     let wr = boat_wait_ready(writer_id)
     if wr != "" {
@@ -540,7 +630,7 @@ pub fn cmd_yolo_attempt(args: Vec<str>) -> u8 needs { std.sys.Host } {
                             a.failure_reason = "writer produced empty patch"
                         } else {
                             a.patch_sha256 = sha256_text(clean_p)
-                            let (gl_ok, gl_err) = yolo_check_gate_leak(clean_p, verify_cmd, fast_cmd, fleet_cmd, break_cmd)
+                            let (gl_ok, _, gl_err) = check_patch_protected_files(ws_path, clean_p, [verify_cmd.clone(), fast_cmd.clone(), fleet_cmd.clone(), break_cmd.clone()], protect_globs)
                             let (pa_ok, pa_err) = validate_patch_paths(clean_p)
                             let sec_f = scan_text(clean_p, "patch")
                             if !gl_ok {
@@ -553,6 +643,7 @@ pub fn cmd_yolo_attempt(args: Vec<str>) -> u8 needs { std.sys.Host } {
                                 let st_idem = boat_create_key(run_id, "yc-${attempt_id}")
                                 let chk = run_checker_once(ws_b64, base_sha, clean_p, stage_cmd, size, ttl, "", run_id, writer_id, st_idem)
                                 if chk.sandbox_id != "" {
+                                    ledger_record_boat_id(run_id, chk.sandbox_id)
                                     a.checker_boat = chk.sandbox_id.clone()
                                     a.boats_created.push(chk.sandbox_id.clone())
                                     if chk.cleanup == "deleted" { a.boats_stopped.push(chk.sandbox_id.clone()) }
@@ -664,6 +755,10 @@ pub fn yolo_launch_parallel_batch(
             "--ttl", "${cfg.ttl}",
             "--attempt-dir", adir.clone(),
         ]
+        for pg in cfg.protect_globs {
+            wargs.push("--protect")
+            wargs.push(pg.clone())
+        }
         let det = spawn_detached(exe, wargs, clog, false)
         pids.push(if det.ok { det.pid } else { 0 })
         i += 1
@@ -676,6 +771,9 @@ pub fn yolo_launch_parallel_batch(
         for p in pids { if p > 0 && is_pid_alive(p) { alive = true } }
         if !alive { break }
         sleep_s(2)
+    }
+    for p in pids {
+        if p > 0 && is_pid_alive(p) { kill_pid_now(p) }
     }
 
     let results: Vec<YoloAttempt> = []
@@ -754,6 +852,7 @@ pub fn cmd_yolo(args: Vec<str>) -> u8 needs { std.sys.Host } {
         fast_cmd: flag_value(args, "--fast-cmd").trim().clone(),
         fleet_cmd: flag_value(args, "--fleet-cmd").trim().clone(),
         break_cmd: flag_value(args, "--break-cmd").trim().clone(),
+        protect_globs: parse_protect_flags(args),
         harness: if flag_value(args, "--harness").trim() != "" { flag_value(args, "--harness").trim().clone() } else { "codex".clone() },
         model: flag_value(args, "--model").trim().clone(),
         size: if flag_value(args, "--size").trim() != "" { flag_value(args, "--size").trim().clone() } else { "small".clone() },
@@ -908,6 +1007,9 @@ pub fn cmd_yolo(args: Vec<str>) -> u8 needs { std.sys.Host } {
             let aid = "flt-${f_i}"
             let app = if f_i == 0 { "fleet-0-refine-leader" } else { "fleet-1-refine-wildcard" }
             let fnotes = yolo_board_read(fleet_board, 1, f_i)
+            for lnote in yolo_board_read(board, 0, -1) {
+                if !fnotes.contains(lnote) && fnotes.len() < 8 { fnotes.push(lnote.clone()) }
+            }
             flt_specs.push(YoloAttempt {
                 attempt_id: aid.clone(), parent_id: par.attempt_id.clone(), root_id: par.root_id.clone(),
                 phase: "Fleets", fleet_id: f_i, approach: app.clone(), passed: false, checks_passed: 0,
@@ -950,7 +1052,7 @@ pub fn cmd_yolo(args: Vec<str>) -> u8 needs { std.sys.Host } {
             patch_path: "", failure_reason: "", check_output: "", writer_boat: "", checker_boat: "",
             boats_created: [], boats_stopped: [],
         }
-        let cry_prompt = yolo_build_attempt_prompt(prompt_text, cfg.verify_cmd, ws.base_sha, "Crystal", "low (small surgical repairs only; add regression test inside patch if useful)", "crystal-surgical-polish", leader.attempt_id, leader.failure_reason, [])
+        let cry_prompt = yolo_build_attempt_prompt(prompt_text, cfg.verify_cmd, ws.base_sha, "Crystal", "low (small surgical repairs to production code only; do not modify tests or config files)", "crystal-surgical-polish", leader.attempt_id, leader.failure_reason, [])
         let cry_res = yolo_launch_parallel_batch(run_id, ws.path, ws.base_sha, ws_b64_file, cfg, cfg.verify_cmd, attempts_root, [cry_spec], [cry_prompt], [leader.patch_path.clone()], 0, search_deadline)
         if cry_res.len() > 0 {
             let ca = cry_res[0].clone()
@@ -974,8 +1076,15 @@ pub fn cmd_yolo(args: Vec<str>) -> u8 needs { std.sys.Host } {
                 run_err = if ca.failure_reason != "" { ca.failure_reason.clone() } else { "crystal leader did not pass full verify_cmd" }
             }
         }
+    } else if ranked_all.len() > 0 && ranked_all[0].passed && ranked_all[0].patch_bytes > 0 {
+        let leader = ranked_all[0].clone()
+        out("[yolo] search deadline reached before Crystal; sending best passing candidate (${leader.attempt_id}) to reserved final checkers\n")
+        winner_id = leader.attempt_id.clone()
+        winner_patch = read_or(leader.patch_path, "")
+        winner_sha = leader.patch_sha256.clone()
+        crystal_writer = leader.writer_boat.clone()
     } else {
-        run_err = "no candidates available for Crystal phase"
+        run_err = "no passing candidates available for final checkers"
     }
 
     // =========================================================================
@@ -996,19 +1105,19 @@ pub fn cmd_yolo(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
     if winner_patch.trim() != "" {
         let _ = write_text_file(patch_path, winner_patch)
-        let (gl_ok, gl_err) = yolo_check_gate_leak(winner_patch, cfg.verify_cmd, cfg.fast_cmd, cfg.fleet_cmd, cfg.break_cmd)
-        let (tr_ok, tr_err) = check_patch_result_tree(ws.path, winner_patch)
+        let all_cmds: Vec<str> = [cfg.verify_cmd.clone(), cfg.fast_cmd.clone(), cfg.fleet_cmd.clone(), cfg.break_cmd.clone()]
+        let (gl_ok, _, gl_err) = check_patch_protected_files(ws.path, winner_patch, all_cmds, cfg.protect_globs)
         let sf = scan_text(winner_patch, "patch")
-        gate_leak_clean = gl_ok && tr_ok
+        gate_leak_clean = gl_ok
         sec_ok = sf.len() == 0 && gate_leak_clean
         if !gl_ok { run_err = gl_err }
-        else if !tr_ok { run_err = "result tree check failed: ${tr_err}" }
         else if sf.len() > 0 { run_err = "security scan flagged patch" }
 
         if sec_ok && has_break {
             breaker_ran = true
             let brk = run_checker_once(ws_b64, ws.base_sha, winner_patch, cfg.break_cmd, cfg.size, cfg.ttl, "", run_id, crystal_writer, boat_create_key(run_id, "yolo-brk"))
             if brk.sandbox_id != "" {
+                ledger_record_boat_id(run_id, brk.sandbox_id)
                 boats_created.push(brk.sandbox_id.clone())
                 if brk.cleanup == "deleted" { boats_stopped.push(brk.sandbox_id.clone()) }
             }
@@ -1022,9 +1131,11 @@ pub fn cmd_yolo(args: Vec<str>) -> u8 needs { std.sys.Host } {
         }
 
         if sec_ok && breaker_ok {
-            let final_cmd = yolo_checker_cmd_for(cfg.verify_cmd)
+            let base_prot = list_base_protected_paths(ws.path, [cfg.verify_cmd.clone(), cfg.fast_cmd.clone(), cfg.fleet_cmd.clone(), cfg.break_cmd.clone()], cfg.protect_globs)
+            let final_cmd = yolo_final_checker_cmd(cfg.verify_cmd, ws.base_sha, base_prot)
             let c1 = run_checker_once(ws_b64, ws.base_sha, winner_patch, final_cmd, cfg.size, cfg.ttl, "", run_id, crystal_writer, boat_create_key(run_id, "yolo-c1"))
             if c1.sandbox_id != "" {
+                ledger_record_boat_id(run_id, c1.sandbox_id)
                 boats_created.push(c1.sandbox_id.clone())
                 if c1.cleanup == "deleted" { boats_stopped.push(c1.sandbox_id.clone()) }
             }
@@ -1034,6 +1145,7 @@ pub fn cmd_yolo(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
             let c2 = run_checker_once(ws_b64, ws.base_sha, winner_patch, final_cmd, cfg.size, cfg.ttl, "", run_id, crystal_writer, boat_create_key(run_id, "yolo-c2"))
             if c2.sandbox_id != "" {
+                ledger_record_boat_id(run_id, c2.sandbox_id)
                 boats_created.push(c2.sandbox_id.clone())
                 if c2.cleanup == "deleted" { boats_stopped.push(c2.sandbox_id.clone()) }
             }
@@ -1051,8 +1163,11 @@ pub fn cmd_yolo(args: Vec<str>) -> u8 needs { std.sys.Host } {
         }
     }
 
+    let (sw_created, sw_stopped, api_clean) = yolo_sweep_and_confirm_boats(run_id, boats_created, boats_stopped)
+    boats_created = sw_created
+    boats_stopped = sw_stopped
     let elapsed_s = now_unix_s() - t_start
-    let cleaned_all = boats_created.len() > 0 && all_boats_cleaned(boats_created, boats_stopped)
+    let cleaned_all = api_clean
     let touched = yolo_patch_touched_paths(winner_patch)
     let lineage = yolo_trace_lineage(all_attempts, winner_id)
     let ready = compute_ok && second_check_ok && distinct_checkers && no_credentials && sec_ok && gate_leak_clean && breaker_ok && cleaned_all
@@ -1160,9 +1275,17 @@ test "yolo property: promotion picks best plus seeded random distinct-lineage su
     assert prom[1].root_id != prom[0].root_id
     let prom2 = yolo_promote_to_fleets(cands, s)
     assert prom2[1].attempt_id == prom[1].attempt_id
+    let seen: Vec<str> = []
+    let k: i64 = 0
+    while k < 16 {
+        let pk = yolo_promote_to_fleets(cands, k)
+        if pk.len() == 2 && !seen.contains(pk[1].attempt_id) { seen.push(pk[1].attempt_id.clone()) }
+        k += 1
+    }
+    assert seen.len() >= 2
 }
 
-test "yolo property: lineage traces parent chain from base without cycles" {
+test "yolo property: lineage traces parent chain from base and terminates on cycles and self-loops" {
     let all: Vec<YoloAttempt> = [
         make_test_attempt("liq-2", "base", "liq-2", true, 1, "", 120),
         make_test_attempt("flt-0", "liq-2", "liq-2", true, 1, "", 115),
@@ -1171,6 +1294,17 @@ test "yolo property: lineage traces parent chain from base without cycles" {
     let lin = yolo_trace_lineage(all, "cry-0")
     assert lin.len() == 4
     assert lin[0] == "base" && lin[1] == "liq-2" && lin[2] == "flt-0" && lin[3] == "cry-0"
+
+    let cyc: Vec<YoloAttempt> = [
+        make_test_attempt("a", "b", "a", false, 0, "", 10),
+        make_test_attempt("b", "a", "b", false, 0, "", 10),
+    ]
+    let clin = yolo_trace_lineage(cyc, "a")
+    assert clin.len() == 3 && clin[0] == "base" && clin.contains("a") && clin.contains("b")
+
+    let sloop: Vec<YoloAttempt> = [make_test_attempt("s", "s", "s", false, 0, "", 10)]
+    let slin = yolo_trace_lineage(sloop, "s")
+    assert slin.len() == 2 && slin[0] == "base" && slin[1] == "s"
 }
 
 test "yolo property: fleet isolation, crystal isolation, and checker isolation" {
@@ -1213,6 +1347,16 @@ test "yolo property: gate-leak blocks bare pytest, renames, and receipt enforces
     assert !receipt_facts(same_c).evidence_ok
     let bad_brk = "{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"breaker_ran\":true,\"breaker_ok\":false,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"b1\",\"b2\"],\"boats_stopped\":[\"b1\",\"b2\"]}"
     assert !receipt_facts(bad_brk).evidence_ok
-    let good_r = "{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"breaker_ran\":true,\"breaker_ok\":true,\"evidence_summary\":\"# YOLO Evidence\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"b1\",\"b2\"],\"boats_stopped\":[\"b1\",\"b2\"]}"
+    let good_r = "{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"breaker_ran\":true,\"breaker_ok\":true,\"evidence_summary\":\"# YOLO Evidence\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}"
     assert receipt_facts(good_r).evidence_ok
+}
+
+test "yolo refuses --max-boats below minimum and builds base-protected final checker command" {
+    provide { std.sys.Host } {
+        assert yolo_min_boats(false) == 6
+        assert yolo_min_boats(true) == 7
+        assert cmd_yolo(["--max-boats", "4", "--workspace", ".", "--prompt", "p.txt", "--verify-cmd", "pytest"]) == 2
+        let fcmd = yolo_final_checker_cmd("pytest -q", "deadbeef", ["tests/test_a.py", "pyproject.toml"])
+        assert fcmd.contains("deadbeef") && fcmd.contains("git checkout") && fcmd.contains("pytest -q") && fcmd.contains("exit 97")
+    }
 }
