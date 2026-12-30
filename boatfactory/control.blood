@@ -19,7 +19,7 @@ pub fn yolo_spawn_args(run_id: str, ws_path: str, prompt_file: str, verify_cmd: 
         let v = flag_value(args, f).trim().clone()
         if v != "" { out_args.push(f.clone()); out_args.push(v) }
     }
-    for pg in parse_protect_flags(args) { out_args.push("--protect"); out_args.push(pg) }
+    for pg in parse_protect_flags(args) { out_args.push("--protect"); out_args.push(pg.clone()) }
     out_args
 }
 
