@@ -1187,31 +1187,39 @@ test "git-based check-file protection blocks C-quoted paths, nested configs, wra
     }
 }
 
-test "audit protection suite blocks all 30 adversarial bypasses and allows ordinary source edits" {
-    provide { std.sys.Host } {
-        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
-        let ws = std.path.join(scratch_temp_dir(), "bf-audit-reg-${stamp}")
-        ensure_dir(std.path.join(ws, "tests"))
-        ensure_dir(std.path.join(ws, "src"))
-        ensure_dir(std.path.join(ws, "sub"))
-        ensure_dir(std.path.join(ws, "helpers"))
-        ensure_dir(std.path.join(ws, ".github/workflows"))
-        assert write_text_file(std.path.join(ws, "app.py"), "x = 1\n")
-        assert write_text_file(std.path.join(ws, "src/pricing.py"), "p = 1\n")
-        assert write_text_file(std.path.join(ws, "src/contest.py"), "c = 1\n")
-        assert write_text_file(std.path.join(ws, "src/inspector.ts"), "i = 1\n")
-        assert write_text_file(std.path.join(ws, "tests/test_app.py"), "assert True\n")
-        assert write_text_file(std.path.join(ws, "sub/pyproject.toml"), "[tool.pytest]\n")
-        assert write_text_file(std.path.join(ws, "check.py"), "assert True\n")
-        assert write_text_file(std.path.join(ws, "run_checks"), "#!/bin/sh\nexit 0\n")
-        assert write_text_file(std.path.join(ws, "mycheck.py"), "print('ok')\n")
-        assert write_text_file(std.path.join(ws, "helpers/eval.py"), "def ok(): return True\n")
-        assert write_text_file(std.path.join(ws, ".github/workflows/ci.yml"), "on: push\n")
-        assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
-        assert run("git", ["-C", ws.clone(), "add", "-A"], "").ok
-        assert run("git", ["-C", ws.clone(), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"], "").ok
+fn run_audit_protection_cases(cases: Vec<(str, str, Vec<str>, Vec<str>, bool)>) needs { std.sys.Host } {
+    let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+    let ws = std.path.join(scratch_temp_dir(), "bf-audit-reg-${stamp}")
+    ensure_dir(std.path.join(ws, "tests"))
+    ensure_dir(std.path.join(ws, "src"))
+    ensure_dir(std.path.join(ws, "sub"))
+    ensure_dir(std.path.join(ws, "helpers"))
+    ensure_dir(std.path.join(ws, ".github/workflows"))
+    assert write_text_file(std.path.join(ws, "app.py"), "x = 1\n")
+    assert write_text_file(std.path.join(ws, "src/pricing.py"), "p = 1\n")
+    assert write_text_file(std.path.join(ws, "src/contest.py"), "c = 1\n")
+    assert write_text_file(std.path.join(ws, "src/inspector.ts"), "i = 1\n")
+    assert write_text_file(std.path.join(ws, "tests/test_app.py"), "assert True\n")
+    assert write_text_file(std.path.join(ws, "sub/pyproject.toml"), "[tool.pytest]\n")
+    assert write_text_file(std.path.join(ws, "check.py"), "assert True\n")
+    assert write_text_file(std.path.join(ws, "run_checks"), "#!/bin/sh\nexit 0\n")
+    assert write_text_file(std.path.join(ws, "mycheck.py"), "print('ok')\n")
+    assert write_text_file(std.path.join(ws, "helpers/eval.py"), "def ok(): return True\n")
+    assert write_text_file(std.path.join(ws, ".github/workflows/ci.yml"), "on: push\n")
+    assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+    assert run("git", ["-C", ws.clone(), "add", "-A"], "").ok
+    assert run("git", ["-C", ws.clone(), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"], "").ok
+    for c in cases {
+        let (_, patch, cmds, globs, expect_blocked) = c
+        let (ok, _, _) = check_patch_protected_files(ws, patch, cmds, globs)
+        if expect_blocked { assert !ok } else { assert ok }
+    }
+    remove_tree_quiet(ws)
+}
 
-        let cases: Vec<(str, str, Vec<str>, Vec<str>, bool)> = [
+test "audit protection suite (1/3): tests, renames, quoting, configs, symlinks" {
+    provide { std.sys.Host } {
+        run_audit_protection_cases([
             ("01_direct_test", "diff --git a/tests/test_app.py b/tests/test_app.py\n--- a/tests/test_app.py\n+++ b/tests/test_app.py\n@@ -1 +1 @@\n-assert True\n+assert 1\n", ["pytest -q"], [], true),
             ("02_rename_from_test", "diff --git a/tests/test_app.py b/src/renamed.py\nsimilarity index 100%\nrename from tests/test_app.py\nrename to src/renamed.py\n", ["pytest -q"], [], true),
             ("03_rename_into_test", "diff --git a/app.py b/tests/test_moved.py\nsimilarity index 100%\nrename from app.py\nrename to tests/test_moved.py\n", ["pytest -q"], [], true),
@@ -1224,6 +1232,13 @@ test "audit protection suite blocks all 30 adversarial bypasses and allows ordin
             ("10_gitattributes", "diff --git a/.gitattributes b/.gitattributes\nnew file mode 100644\n--- /dev/null\n+++ b/.gitattributes\n@@ -0,0 +1 @@\n+* text=auto\n", ["pytest -q"], [], true),
             ("11_custom_protect_glob", "diff --git a/helpers/eval.py b/helpers/eval.py\n--- a/helpers/eval.py\n+++ b/helpers/eval.py\n@@ -1 +1 @@\n-def ok(): return True\n+def ok(): return False\n", ["pytest -q"], ["helpers/*.py"], true),
             ("12_copy_into_test", "diff --git a/app.py b/tests/test_copy.py\nsimilarity index 100%\ncopy from app.py\ncopy to tests/test_copy.py\n", ["pytest -q"], [], true),
+        ])
+    }
+}
+
+test "audit protection suite (2/3): symlinks, case variants, shadowing, dot-configs" {
+    provide { std.sys.Host } {
+        run_audit_protection_cases([
             ("13_new_symlink", "diff --git a/link_to_test b/link_to_test\nnew file mode 120000\n--- /dev/null\n+++ b/link_to_test\n@@ -0,0 +1 @@\n+tests/test_app.py\n\\ No newline at end of file\n", ["pytest -q"], [], true),
             ("14_new_submodule", "diff --git a/submod b/submod\nnew file mode 160000\n--- /dev/null\n+++ b/submod\n@@ -0,0 +1 @@\n+Subproject commit 0123456789abcdef0123456789abcdef01234567\n", ["pytest -q"], [], true),
             ("15_mode_only_test", "diff --git a/tests/test_app.py b/tests/test_app.py\nold mode 100644\nnew mode 100755\n", ["pytest -q"], [], true),
@@ -1235,6 +1250,13 @@ test "audit protection suite blocks all 30 adversarial bypasses and allows ordin
             ("21_test_py_root", "diff --git a/test.py b/test.py\nnew file mode 100644\n--- /dev/null\n+++ b/test.py\n@@ -0,0 +1 @@\n+assert True\n", ["pytest -q"], [], true),
             ("22_tests_py_root", "diff --git a/tests.py b/tests.py\nnew file mode 100644\n--- /dev/null\n+++ b/tests.py\n@@ -0,0 +1 @@\n+assert True\n", ["pytest -q"], [], true),
             ("23_ruby_spec_rb", "diff --git a/app_spec.rb b/app_spec.rb\nnew file mode 100644\n--- /dev/null\n+++ b/app_spec.rb\n@@ -0,0 +1 @@\n+RSpec.describe {}\n", ["rspec"], [], true),
+        ])
+    }
+}
+
+test "audit protection suite (3/3): command tokenization, .pth, vite, and ordinary source edits" {
+    provide { std.sys.Host } {
+        run_audit_protection_cases([
             ("24_extensionless_cmd_script", "diff --git a/run_checks b/run_checks\n--- a/run_checks\n+++ b/run_checks\n@@ -1,2 +1,2 @@\n #!/bin/sh\n-exit 0\n+exit 0 # tampered\n", ["bash run_checks"], [], true),
             ("25_python_m_module", "diff --git a/mycheck.py b/mycheck.py\n--- a/mycheck.py\n+++ b/mycheck.py\n@@ -1 +1 @@\n-print('ok')\n+print('tampered')\n", ["python3 -m mycheck"], [], true),
             ("26_tab_in_cmd", "diff --git a/check.py b/check.py\n--- a/check.py\n+++ b/check.py\n@@ -1 +1 @@\n-assert True\n+assert 1\n", ["python3\tcheck.py"], [], true),
@@ -1246,13 +1268,6 @@ test "audit protection suite blocks all 30 adversarial bypasses and allows ordin
             ("L2_pricing_py", "diff --git a/src/pricing.py b/src/pricing.py\n--- a/src/pricing.py\n+++ b/src/pricing.py\n@@ -1 +1 @@\n-p = 1\n+p = 2\n", ["pytest -q"], [], false),
             ("L3_contest_py", "diff --git a/src/contest.py b/src/contest.py\n--- a/src/contest.py\n+++ b/src/contest.py\n@@ -1 +1 @@\n-c = 1\n+c = 2\n", ["pytest -q"], [], false),
             ("L4_inspector_ts", "diff --git a/src/inspector.ts b/src/inspector.ts\n--- a/src/inspector.ts\n+++ b/src/inspector.ts\n@@ -1 +1 @@\n-i = 1\n+i = 2\n", ["vitest run"], [], false),
-        ]
-
-        for c in cases {
-            let (_, patch, cmds, globs, expect_blocked) = c
-            let (ok, _, _) = check_patch_protected_files(ws, patch, cmds, globs)
-            if expect_blocked { assert !ok } else { assert ok }
-        }
-        remove_tree_quiet(ws)
+        ])
     }
 }
