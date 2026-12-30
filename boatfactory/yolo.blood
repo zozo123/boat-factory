@@ -654,7 +654,10 @@ pub fn cmd_yolo_attempt(args: Vec<str>) -> u8 needs { std.sys.Host } {
                                     a.score_ok = true
                                     a.score = sv.text.clone()
                                 }
-                                if chk.compute_ok && chk.no_credentials && chk.exit_code == 0 {
+                                if yolo_output_ran_zero_tests(chk.stdout, chk.stderr) || chk.exit_code == 5 {
+                                    a.passed = false
+                                    a.failure_reason = "setup error: check ran 0 tests (NO TESTS RAN / exit=${chk.exit_code}); pass --verify-cmd \"<cmd>\" explicitly"
+                                } else if chk.compute_ok && chk.no_credentials && chk.exit_code == 0 {
                                     a.passed = true
                                     a.checks_passed = 1
                                 } else {
@@ -1180,8 +1183,10 @@ pub fn cmd_yolo(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
             distinct_checkers = chk1_id != "" && chk2_id != "" && chk1_id != chk2_id && chk1_id != crystal_writer && chk2_id != crystal_writer
             no_credentials = c1.no_credentials && c2.no_credentials
-            compute_ok = c1.compute_ok && c1.no_credentials && c1.exit_code == 0
-            second_check_ok = c2.compute_ok && c2.no_credentials && c2.exit_code == 0 && distinct_checkers
+            let c1_zero = yolo_output_ran_zero_tests(c1.stdout, c1.stderr)
+            let c2_zero = yolo_output_ran_zero_tests(c2.stdout, c2.stderr)
+            compute_ok = c1.compute_ok && c1.no_credentials && c1.exit_code == 0 && !c1_zero
+            second_check_ok = c2.compute_ok && c2.no_credentials && c2.exit_code == 0 && !c2_zero && distinct_checkers
             if !compute_ok || !second_check_ok {
                 run_err = "final dual noEnv=true checkers did not both pass (c1=${chk1_ec}, c2=${chk2_ec})"
             }
@@ -1199,8 +1204,16 @@ pub fn cmd_yolo(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let ready = compute_ok && second_check_ok && distinct_checkers && no_credentials && sec_ok && gate_leak_clean && breaker_ok && cleaned_all
     let decision = if ready { "held" } else { "rejected" }
 
+    let actual_plan = YoloBudgetPlan {
+        max_boats: plan.max_boats, final_reserved: plan.final_reserved,
+        liquid_writers: yolo_count_phase_writers(all_attempts, "Liquid"),
+        fleets_writers: yolo_count_phase_writers(all_attempts, "Fleets"),
+        crystal_writers: yolo_count_phase_writers(all_attempts, "Crystal"),
+        total_planned: boats_created.len().to_i64(),
+        reserved_seconds: plan.reserved_seconds,
+    }
     let ev_md = yolo_evidence_summary(
-        run_id, decision, plan, winner_id, lineage, touched, added_files, winner_sha, checks_run,
+        run_id, decision, actual_plan, winner_id, lineage, touched, added_files, winner_sha, checks_run,
         lightly_checked, failures, boats_created.len().to_i64(), boats_stopped.len().to_i64(),
         elapsed_s, receipt_json_path,
     )
@@ -1396,6 +1409,19 @@ test "yolo refuses --max-boats below minimum and builds base-protected final che
 //   Step 3: Unchanged final gate — git-based protected-file check + 2 distinct noEnv=true checkers + API-confirmed cleanup + --human-ok.
 // =============================================================================
 
+pub fn yolo_output_ran_zero_tests(stdout: str, stderr: str) -> bool {
+    let combined = "${stdout}\n${stderr}".lower()
+    combined.contains("ran 0 tests") || combined.contains("no tests ran") || combined.contains("collected 0 items")
+}
+
+pub fn yolo_count_phase_writers(attempts: Vec<YoloAttempt>, phase_name: str) -> i64 {
+    let n: i64 = 0
+    for a in attempts {
+        if a.phase == phase_name { n += 1 }
+    }
+    n
+}
+
 pub fn detect_verify_cmd(ws_path: str) -> (str, str) needs { std.sys.Fs } {
     let found: Vec<str> = []
     if exists(std.path.join(ws_path, "boatfactory/package.blood")) || exists(std.path.join(ws_path, "package.blood")) {
@@ -1412,8 +1438,10 @@ pub fn detect_verify_cmd(ws_path: str) -> (str, str) needs { std.sys.Fs } {
     }
     if exists(std.path.join(ws_path, "pytest.ini")) {
         found.push("pytest -q")
-    } else if exists(std.path.join(ws_path, "pyproject.toml")) || exists(std.path.join(ws_path, "setup.cfg")) || exists(std.path.join(ws_path, "tests")) {
-        found.push("python3 -m unittest discover")
+    } else if exists(std.path.join(ws_path, "tests")) {
+        found.push("PYTHONPATH=. python3 -m unittest discover -s tests")
+    } else if exists(std.path.join(ws_path, "pyproject.toml")) || exists(std.path.join(ws_path, "setup.cfg")) {
+        found.push("PYTHONPATH=. python3 -m unittest discover")
     }
     if found.len() == 1 {
         return (found[0].clone(), "")
@@ -1443,7 +1471,7 @@ pub fn yolo_effort_caps(effort_in: str, raw_max: i64, has_break: bool) -> (i64, 
 
 pub fn yolo_attempt_is_infra_error(a: YoloAttempt) -> bool {
     let r = a.failure_reason.lower()
-    r.contains("create failed") || r.contains("wait ready") || r.contains("upload failed") || r.contains("extract failed") || r.contains("prompt failed") || r.contains("http 5") || r.contains("http 429") || r.contains("timeout") || r.contains("connection") || r.contains("no readable attempt.json") || r.contains("exit=127") || r.contains("command not found")
+    r.contains("create failed") || r.contains("wait ready") || r.contains("upload failed") || r.contains("extract failed") || r.contains("prompt failed") || r.contains("http 5") || r.contains("http 429") || r.contains("timeout") || r.contains("connection") || r.contains("no readable attempt.json") || r.contains("exit=127") || r.contains("command not found") || r.contains("no tests ran") || r.contains("ran 0 tests") || r.contains("collected 0 items") || r.contains("exit=5") || r.contains("setup error:")
 }
 
 pub fn extract_positional_task(args: Vec<str>) -> str {
@@ -1924,8 +1952,10 @@ pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
             distinct_checkers = chk1_id != "" && chk2_id != "" && chk1_id != chk2_id && chk1_id != crystal_writer && chk2_id != crystal_writer
             no_credentials = c1.no_credentials && c2.no_credentials
-            compute_ok = c1.compute_ok && c1.no_credentials && c1.exit_code == 0
-            second_check_ok = c2.compute_ok && c2.no_credentials && c2.exit_code == 0 && distinct_checkers
+            let c1_zero = yolo_output_ran_zero_tests(c1.stdout, c1.stderr)
+            let c2_zero = yolo_output_ran_zero_tests(c2.stdout, c2.stderr)
+            compute_ok = c1.compute_ok && c1.no_credentials && c1.exit_code == 0 && !c1_zero
+            second_check_ok = c2.compute_ok && c2.no_credentials && c2.exit_code == 0 && !c2_zero && distinct_checkers
             if !compute_ok || !second_check_ok {
                 run_err = "final dual noEnv=true checkers did not both pass (c1=${chk1_ec}, c2=${chk2_ec})"
             }
@@ -1945,9 +1975,9 @@ pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
     let summary_plan = YoloBudgetPlan {
         max_boats: max_boats, final_reserved: reserved,
-        liquid_writers: if escalated { liq_cap } else { 1 },
-        fleets_writers: if escalated { 2 } else { 0 },
-        crystal_writers: if escalated { 1 } else { 0 },
+        liquid_writers: yolo_count_phase_writers(all_attempts, "Step1") + yolo_count_phase_writers(all_attempts, "Liquid"),
+        fleets_writers: yolo_count_phase_writers(all_attempts, "Fleets"),
+        crystal_writers: yolo_count_phase_writers(all_attempts, "Crystal"),
         total_planned: boats_created.len().to_i64(),
         reserved_seconds: reserved_s,
     }
@@ -2054,5 +2084,29 @@ test "unified run rejects unknown flags with exit 2 and evidence summary lists a
         let p = "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-x=1\n+x=2\ndiff --git a/new_mod.py b/new_mod.py\nnew file mode 100644\n--- /dev/null\n+++ b/new_mod.py\n@@ -0,0 +1 @@\n+y=1\n"
         let added = yolo_patch_added_paths(p)
         assert added.len() == 1 && added[0] == "new_mod.py"
+    }
+}
+
+test "detect_verify_cmd uses discover -s tests, zero-test runs fail and stop without escalating, and summary counts actual writers" {
+    provide { std.sys.Host } {
+        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+        let d = std.path.join(scratch_temp_dir(), "bf-det-py-${stamp}")
+        ensure_dir(std.path.join(d, "tests"))
+        let (cmd, derr) = detect_verify_cmd(d)
+        assert derr == "" && cmd == "PYTHONPATH=. python3 -m unittest discover -s tests"
+        remove_tree_quiet(d)
+
+        assert yolo_output_ran_zero_tests("", "Ran 0 tests in 0.000s\nNO TESTS RAN")
+        assert yolo_output_ran_zero_tests("collected 0 items", "")
+        assert !yolo_output_ran_zero_tests("Ran 3 tests in 0.01s\nOK", "")
+
+        let z = make_test_attempt("s1", "base", "s1", false, 0, "", 10)
+        z.failure_reason = "setup error: check ran 0 tests (NO TESTS RAN / exit=5); pass --verify-cmd"
+        assert yolo_attempt_is_infra_error(z)
+
+        let a1 = make_test_attempt("step1-0", "base", "step1-0", true, 1, "", 50)
+        a1.phase = "Step1"
+        assert yolo_count_phase_writers([a1.clone()], "Step1") == 1
+        assert yolo_count_phase_writers([a1], "Fleets") == 0
     }
 }

@@ -417,7 +417,7 @@ pub fn stop_and_clean_run(run_id: str, pid: i64, reason: str) -> (bool, Vec<str>
             for b in managed {
                 if !boat_belongs_to_run(b.id, b.run_id, run_id, m.boats_created) { continue }
                 let st = boat_stop_and_delete(b.id)
-                if st == "deleted" {
+                if st == "deleted" && boat_confirm_deleted(b.id) {
                     cleaned.push(b.id.clone())
                     if !m.boats_created.contains(b.id) { m.boats_created.push(b.id.clone()) }
                     if !m.boats_stopped.contains(b.id) { m.boats_stopped.push(b.id.clone()) }
@@ -425,9 +425,24 @@ pub fn stop_and_clean_run(run_id: str, pid: i64, reason: str) -> (bool, Vec<str>
                     failed.push(b.id.clone())
                 }
             }
+            for id in m.boats_created {
+                if boat_confirm_deleted(id) {
+                    if !m.boats_stopped.contains(id) { m.boats_stopped.push(id.clone()) }
+                } else {
+                    let st = boat_stop_and_delete(id)
+                    if st == "deleted" && boat_confirm_deleted(id) {
+                        if !cleaned.contains(id) { cleaned.push(id.clone()) }
+                        if !m.boats_stopped.contains(id) { m.boats_stopped.push(id.clone()) }
+                    } else if !failed.contains(id) {
+                        failed.push(id.clone())
+                    }
+                }
+            }
         } else {
             failed.push(lerr)
         }
+    } else {
+        failed.push("BOAT_API_KEY is not set; cannot confirm Boats are deleted via API")
     }
     if has_m {
         m.status = "stopped"
@@ -462,6 +477,9 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
         return 1
     }
     let m = m0.clone()
+    for bid in ledger_read_boat_ids(m.run_id) {
+        if !m.boats_created.contains(bid) { m.boats_created.push(bid.clone()) }
+    }
     let killed_pid = false
     if m.pid > 0 && is_pid_alive(m.pid) {
         killed_pid = kill_pid(m.pid)
@@ -492,9 +510,20 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
                     clean_err.push("failed to confirm deletion of Boat ${b.id} (status=${st})")
                 }
             }
+            let _ = live_ids
             for id in m.boats_created {
-                if !live_ids.contains(id) && !m.boats_stopped.contains(id) {
-                    m.boats_stopped.push(id.clone())
+                if boat_confirm_deleted(id) {
+                    if !m.boats_stopped.contains(id) { m.boats_stopped.push(id.clone()) }
+                } else {
+                    let st = boat_stop_and_delete(id)
+                    if st == "deleted" && boat_confirm_deleted(id) {
+                        if !cleaned_now.contains(id) { cleaned_now.push(id.clone()) }
+                        if !m.boats_stopped.contains(id) { m.boats_stopped.push(id.clone()) }
+                    } else {
+                        if !outstanding.contains(id) { outstanding.push(id.clone()) }
+                        if clean_err != "" { clean_err.push("; ") }
+                        clean_err.push("failed to confirm deletion of Boat ${id} (status=${st})")
+                    }
                 }
             }
         }
@@ -502,9 +531,7 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
         for id in m.boats_created {
             if !m.boats_stopped.contains(id) && !outstanding.contains(id) { outstanding.push(id.clone()) }
         }
-        if outstanding.len() > 0 {
-            clean_err = "BOAT_API_KEY is not set; cannot confirm deletion of ${outstanding.len()} Boat(s)"
-        }
+        clean_err = "BOAT_API_KEY is not set; cannot confirm Boats are deleted via API"
     }
     m.status = "stopped"
     m.teardown_confirmed = clean_err == "" && outstanding.len() == 0 && all_boats_cleaned(m.boats_created, m.boats_stopped)

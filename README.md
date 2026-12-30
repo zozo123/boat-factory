@@ -44,7 +44,7 @@ boatfactory run "Fix normalize_price in pricing.py" --workspace . --effort norma
 - **Auto-detects `--verify-cmd`** when the repo has one unambiguous test runner (and prints what it chose; otherwise asks you to pass `--verify-cmd "<cmd>"`).
 - **`--effort low|normal|max`** sets Boat caps only; it never weakens the final gate.
 - **Step 1 (small):** runs 1 writer Boat + 1 check Boat. Stops immediately on pass or on an infrastructure/environment error (such as `exit=127` command not found or a dead worker).
-- **Step 2 (escalation on task failure only):** for `normal` and `max`, if Step 1 fails a real task check, escalates to Liquid → Fleets → Crystal, carrying Step 1's failed patch and failure reason into the attempt history.
+- **Step 2 (escalation on task failure only):** for `normal` and `max`, if Step 1 fails a real task check, escalates to **Liquid** (broad parallel exploration) → **Fleets** (focused parallel refinement of top lineages) → **Crystal** (final surgical polish), carrying Step 1's failed patch and failure reason into the attempt history.
 - **Step 3 (unchanged final gate):** checks changed files via `git` in a scratch tree, runs **two distinct `noEnv=true` checker Boats** on the base snapshot, sweeps and confirms every Boat deleted via the API, and holds the patch until you run `boatfactory promote --receipt <receipt.json> --human-ok`.
 - **Background runs:** add `--detach`, then use `boatfactory ps`, `boatfactory logs <run-id>`, `boatfactory stop <run-id>`, and `boatfactory gc`.
 
