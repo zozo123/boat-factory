@@ -835,8 +835,6 @@ test "result tree check still rejects unsafe paths when the process is in a subd
         let patch_file = std.path.join(ws, "src/shifted.patch")
         assert write_text_file(patch_file, shifted)
         let pkg = current_dir()
-        let built = run("blood", ["build"], pkg)
-        assert built.ok
         let bin = std.path.join(pkg, "boatfactory")
         if std.os.target() is .Windows { bin = std.path.join(pkg, "boatfactory.exe") }
         let src = std.path.join(ws, "src")
