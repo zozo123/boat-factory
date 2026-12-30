@@ -448,6 +448,35 @@ pub fn run_blind_reviewer_boat(
     (verdict, winner, resolved_model, rid, "", boats_created, boats_stopped)
 }
 
+
+// One Boat checks that both reviewer providers can answer before any writer Boat starts.
+pub fn preflight_blind_reviewers(run_id: str, r1_h: str, r2_h: str, size: str, boats_created_in: Vec<str>, boats_stopped_in: Vec<str>) -> (str, Vec<str>, Vec<str>) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let boats_created = boats_created_in.clone()
+    let boats_stopped = boats_stopped_in.clone()
+    let opts = default_boat_opts(false, "blind-preflight")
+    opts.size = size.clone()
+    opts.ttl = 300
+    opts.run_id = run_id.clone()
+    opts.idempotency_key = fractal_boat_key(run_id, "bpf", "reviewers")
+    let rc = boat_create_opts(opts)
+    if rc.error != "" { return ("reviewer preflight could not create a Boat: ${rc.error}", boats_created, boats_stopped) }
+    let id = rc.body.clone()
+    boats_created.push(id.clone())
+    let problem = ""
+    for h in [r1_h.clone(), r2_h.clone()] {
+        if problem != "" { continue }
+        let (prov, model, herr) = resolve_harness(h)
+        if herr != "" { problem = herr.clone(); continue }
+        let (_, _, perr, _) = boat_prompt_turn(id, "Reply with exactly: ok", prov, model, true)
+        if perr != "" {
+            problem = "reviewer ${h} cannot run on this Boat account: ${perr}"
+        }
+    }
+    let clean = boat_stop_and_delete(id)
+    if clean == "deleted" || clean == "ok" || clean == "already-gone" { boats_stopped.push(id.clone()) }
+    (problem, boats_created, boats_stopped)
+}
+
 pub fn cmd_blind(args: Vec<str>) -> u8 needs { std.sys.Host } {
     if args.contains("--help") || args.contains("-h") {
         blind_usage()
@@ -538,6 +567,15 @@ pub fn cmd_blind(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
     let boats_created: Vec<str> = []
     let boats_stopped: Vec<str> = []
+
+    let (pf, bc0, bs0) = preflight_blind_reviewers(run_id, r1_h, r2_h, size, boats_created, boats_stopped)
+    boats_created = bc0
+    boats_stopped = bs0
+    if pf != "" {
+        err("blind: ${pf}\n")
+        err("blind: no writer Boats were started. Pick reviewer harnesses whose providers can answer on this Boat account, from families distinct from each other and from both writers.\n")
+        return 1
+    }
 
     let (ca, bc1, bs1) = run_blind_writer_candidate(run_id, "a", w1_h, ws_b64, ws.path, ws.base_sha, task, verify_cmd, size, ttl, from_snap, run_dir, boats_created, boats_stopped)
     boats_created = bc1

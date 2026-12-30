@@ -280,8 +280,8 @@ pub fn windows_alias_segment(seg: str) -> bool {
     let seen = false
     for part in parts {
         if seen && part != "" {
-            let c = part[0..1]
-            if c >= "0" && c <= "9" { return true }
+            let pb = std.bytes.of_str(part)
+            if pb[0] >= 48 && pb[0] <= 57 { return true }
         }
         seen = true
     }
@@ -292,9 +292,21 @@ pub fn is_unsafe_patch_path(raw: str) -> bool {
     let p = strip_outer_quotes(raw)
     if p == "" || p == "/dev/null" { return false }
     if p.starts_with("/") || p.starts_with("\\") { return true }
-    if p.len() >= 2 && p[1..2] == ":" { return true }
+    let pb = std.bytes.of_str(p)
+    if pb.len() >= 2 && pb[1] == 58 { return true }
     let lo = ascii_lower(p)
     if lo.starts_with(".github/workflows/") || lo.starts_with(".github\\workflows\\") { return true }
+    // Case-folding filesystems treat some non-ASCII letters as ASCII, so a look-alike
+    // under .github can land in .github/workflows. Reject non-ASCII there.
+    let ascii_b = std.bytes.Bytes.new()
+    let has_non_ascii = false
+    for b in std.bytes.of_str(p) {
+        if b < 128 { ascii_b.push_byte(b) } else { has_non_ascii = true }
+    }
+    let lo_ascii = ascii_lower(ascii_b.into_str_lossy())
+    if has_non_ascii && (lo_ascii.starts_with(".github/") || lo_ascii.starts_with(".github\\") || lo_ascii == ".github" || lo_ascii.starts_with(".github")) {
+        return true
+    }
     let segs = p.split("/")
     for seg in segs {
         let s = ascii_lower(seg)
@@ -565,6 +577,37 @@ test "validate_patch_paths rejects trailing plain sections, C-escaped targets, a
 // and untracked files, the same files packed for the Boats), then checks the paths and file
 // modes of the resulting tree. This uses git's own patch parser, so it does not depend on
 // how the patch text spells paths. Returns (ok, reason).
+
+// Modes recorded for a path in one tree. Empty when the path is absent.
+pub fn tree_path_mode(g: Vec<str>, ws: str, env: Option<Vec<str>>, tree: str, path: str) -> str needs { std.sys.Process } {
+    let a = g.clone()
+    if tree == "" {
+        a.push("ls-files")
+        a.push("-s")
+        a.push("-z")
+        a.push("--")
+        a.push(path.clone())
+    } else {
+        a.push("ls-tree")
+        a.push("-z")
+        a.push(tree.clone())
+        a.push("--")
+        a.push(path.clone())
+    }
+    let r = run_env("git", a, ws, env)
+    if !r.ok { return "" }
+    for rec in r.stdout.split("\u{0}") {
+        if rec == "" { continue }
+        let mode = rec.split(" ")[0]
+        return mode.clone()
+    }
+    ""
+}
+
+pub fn mode_is_link(mode: str) -> bool {
+    mode == "120000" || mode == "160000"
+}
+
 pub fn check_patch_result_tree(ws: str, patch_text: str) -> (bool, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     if patch_text.trim() == "" { return (true, "") }
     let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
@@ -602,12 +645,40 @@ pub fn check_patch_result_tree_in(dir: str, ws: str, patch_text: str) -> (bool, 
     let g: Vec<str> = ["-c", "core.bare=false", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.eol=lf", "-c", "diff.ignoreSubmodules=none"]
     let rt = g.clone()
     rt.push("read-tree")
-    rt.push(head_tree)
+    rt.push(head_tree.clone())
     if !run_env("git", rt, ws, env).ok { return (false, "could not read HEAD into a temporary index") }
     let ad = g.clone()
     ad.push("add")
     ad.push("-A")
     if !run_env("git", ad, ws, env).ok { return (false, "could not stage the workspace into a temporary index") }
+    // On Windows, core.symlinks=false can leave a committed symlink missing or stored as a file.
+    // Put those HEAD entries back so the patch is checked against the symlink git recorded.
+    let hl = g.clone()
+    hl.push("ls-tree")
+    hl.push("-r")
+    hl.push("-z")
+    hl.push(head_tree.clone())
+    let listed = run_env("git", hl, ws, env)
+    if !listed.ok { return (false, "could not list the workspace HEAD tree") }
+    for rec in listed.stdout.split("\u{0}") {
+        if rec == "" { continue }
+        let mode = rec.split(" ")[0].clone()
+        if mode != "120000" && mode != "160000" { continue }
+        let tab = rec.split("\t")
+        if tab.len() < 2 { continue }
+        let path = tab[1].clone()
+        let meta = tab[0].split(" ")
+        if meta.len() < 3 { continue }
+        let oid = meta[2].clone()
+        let staged = tree_path_mode(g, ws, env, "", path)
+        if staged == mode { continue }
+        let ui = g.clone()
+        ui.push("update-index")
+        ui.push("--add")
+        ui.push("--cacheinfo")
+        ui.push("${mode},${oid},${path}")
+        if !run_env("git", ui, ws, env).ok { return (false, "could not restore a symlink or submodule in the temporary index") }
+    }
     let wt = g.clone()
     wt.push("write-tree")
     let snap_r = run_env("git", wt.clone(), ws, env)
@@ -651,7 +722,16 @@ pub fn check_patch_result_tree_in(dir: str, ws: str, patch_text: str) -> (bool, 
         }
     }
     for nm in names.stdout.split("\u{0}") {
-        if nm != "" && is_unsafe_patch_path(nm) { return (false, "unsafe changed path: ${nm}") }
+        if nm == "" { continue }
+        if is_unsafe_patch_path(nm) { return (false, "unsafe changed path: ${nm}") }
+        // Windows may stage a symlink as a regular file (core.symlinks=false).
+        // The committed tree still records 120000, so check HEAD, the snapshot, and the result.
+        let mh = tree_path_mode(g, ws, env, head_tree, nm)
+        let ms = tree_path_mode(g, ws, env, snap, nm)
+        let mr = tree_path_mode(g, ws, env, res, nm)
+        if mode_is_link(mh) || mode_is_link(ms) || mode_is_link(mr) {
+            return (false, "patch creates or changes a symlink or submodule")
+        }
     }
     (true, "")
 }
@@ -665,9 +745,15 @@ test "result tree check rejects hidden workflow paths, symlink edits, and accept
         assert write_text_file(std.path.join(ws, ".github/workflows/ci.yml"), "on: push\n")
         assert write_text_file(std.path.join(ws, "target.txt"), "hi\n")
         assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
-        assert run("ln", ["-s", "target.txt", std.path.join(ws, "config")], "").ok
         assert run("git", ["-C", ws.clone(), "add", "-A"], "").ok
+        assert write_text_file(std.path.join(ws, ".bf-link-target"), "target.txt")
+        let blob = run("git", ["-C", ws.clone(), "hash-object", "-w", ".bf-link-target"], "")
+        assert blob.ok
+        assert run("rm", ["-f", std.path.join(ws, ".bf-link-target")], "").ok
+        assert run("git", ["-C", ws.clone(), "update-index", "--add", "--cacheinfo", "120000,${blob.stdout.trim()},config"], "").ok
         assert run("git", ["-C", ws.clone(), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "b"], "").ok
+        let mode = run("git", ["-C", ws.clone(), "ls-tree", "HEAD", "config"], "")
+        assert mode.stdout.starts_with("120000 ")
         let good = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n"
         let (gok, gerr) = check_patch_result_tree(ws, good)
         assert gok && gerr == ""
@@ -745,15 +831,91 @@ test "result tree check still rejects unsafe paths when the process is in a subd
         assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
         assert run("git", ["-C", ws.clone(), "add", "-A"], "").ok
         assert run("git", ["-C", ws.clone(), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "b"], "").ok
-        let start = current_dir()
-        assert run("sh", ["-c", "true"], "").ok
         let shifted = "diff --git a/a.txt b/a.txt\n--- x/.github/workflows/ci.yml\n+++ x/.github/workflows/ci.yml\n@@ -1 +1 @@\n-on: push\n+on: [push, pull_request]\n"
-        // The check itself must not depend on the caller's directory: pass cwd explicitly by
-        // running it while this process stays where it is, and also from inside src via a child is not needed
-        // if the function pins cwd. Verify by changing directory if supported.
-        let (sok, serr) = check_patch_result_tree(ws, shifted)
-        assert !sok && serr.contains("unsafe changed path")
+        let patch_file = std.path.join(ws, "src/shifted.patch")
+        assert write_text_file(patch_file, shifted)
+        let pkg = current_dir()
+        let built = run("blood", ["build"], pkg)
+        assert built.ok
+        let bin = std.path.join(pkg, "boatfactory")
+        if std.os.target() is .Windows { bin = std.path.join(pkg, "boatfactory.exe") }
+        let src = std.path.join(ws, "src")
+        let child = run("sh", ["-c", "cd \"$1\" && \"$2\" __tree-check --workspace \"$3\" --patch \"$4\"", "sh", src.clone(), bin, ws.clone(), patch_file], "")
+        assert !child.ok
+        assert child.stdout.contains("unsafe changed path")
         remove_tree_quiet(ws)
-        let _ = start
     }
+}
+
+test "result tree check rejects a symlink edit when the symlink is missing from the working tree" {
+    provide { std.sys.Host } {
+        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+        let ws = std.path.join(scratch_temp_dir(), "bf-tree-missing-link-${stamp}")
+        ensure_dir(ws)
+        assert write_text_file(std.path.join(ws, "a.txt"), "one\n")
+        assert write_text_file(std.path.join(ws, "target.txt"), "hi\n")
+        assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+        assert run("git", ["-C", ws.clone(), "add", "-A"], "").ok
+        assert write_text_file(std.path.join(ws, ".bf-link-target"), "target.txt")
+        let blob = run("git", ["-C", ws.clone(), "hash-object", "-w", ".bf-link-target"], "")
+        assert blob.ok
+        assert run("rm", ["-f", std.path.join(ws, ".bf-link-target")], "").ok
+        assert run("git", ["-C", ws.clone(), "update-index", "--add", "--cacheinfo", "120000,${blob.stdout.trim()},config"], "").ok
+        assert run("git", ["-C", ws.clone(), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "b"], "").ok
+        let mode = run("git", ["-C", ws.clone(), "ls-tree", "HEAD", "config"], "")
+        assert mode.stdout.starts_with("120000 ")
+        assert run("rm", ["-f", std.path.join(ws, "config")], "").ok
+        let link = "--- a/config\t2020-01-01 00:00:00\n+++ b/config\t2020-01-01 00:00:00\n@@ -1 +1 @@\n-target.txt\n\\ No newline at end of file\n+/home/user/.bashrc\n\\ No newline at end of file\n"
+        let (lok, lerr) = check_patch_result_tree(ws, link)
+        assert !lok && lerr.contains("symlink")
+        remove_tree_quiet(ws)
+    }
+}
+
+test "workflow guard rejects Unicode look-alike paths" {
+    provide { std.sys.Host } {
+        assert is_unsafe_patch_path(".github/workflow\u{17F}/x.yml")
+        assert is_unsafe_patch_path(".github/wor\u{212A}flows/x.yml")
+        assert !is_unsafe_patch_path("docs/caf\u{E9}.md")
+        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+        let ws = std.path.join(scratch_temp_dir(), "bf-tree-unicode-${stamp}")
+        ensure_dir(std.path.join(ws, ".github/workflows"))
+        assert write_text_file(std.path.join(ws, ".github/workflows/ci.yml"), "on: push\n")
+        assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+        assert run("git", ["-C", ws.clone(), "add", "-A"], "").ok
+        assert run("git", ["-C", ws.clone(), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "b"], "").ok
+        let patch = "diff --git a/.github/workflow\u{17F}/pwn.yml b/.github/workflow\u{17F}/pwn.yml\nnew file mode 100644\n--- /dev/null\n+++ b/.github/workflow\u{17F}/pwn.yml\n@@ -0,0 +1 @@\n+on: push\n"
+        let (pok, _) = validate_patch_paths(patch)
+        assert !pok
+        let (tok, terr) = check_patch_result_tree(ws, patch)
+        assert !tok && terr.contains("unsafe changed path")
+        remove_tree_quiet(ws)
+    }
+}
+
+test "workflow guard rejects zero-width characters inside .github" {
+    provide { std.sys.Host } {
+        assert is_unsafe_patch_path(".gith\u{200C}ub/workflows/x.yml")
+        assert is_unsafe_patch_path("\u{FEFF}.github/workflows/x.yml")
+        assert is_unsafe_patch_path(".github\u{200D}/workflows/x.yml")
+        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+        let ws = std.path.join(scratch_temp_dir(), "bf-tree-zw-${stamp}")
+        ensure_dir(std.path.join(ws, ".github/workflows"))
+        assert write_text_file(std.path.join(ws, ".github/workflows/ci.yml"), "on: push\n")
+        assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+        assert run("git", ["-C", ws.clone(), "add", "-A"], "").ok
+        assert run("git", ["-C", ws.clone(), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "b"], "").ok
+        let patch = "diff --git a/.gith\u{200C}ub/workflows/pwn.yml b/.gith\u{200C}ub/workflows/pwn.yml\nnew file mode 100644\n--- /dev/null\n+++ b/.gith\u{200C}ub/workflows/pwn.yml\n@@ -0,0 +1 @@\n+on: push\n"
+        let (tok, terr) = check_patch_result_tree(ws, patch)
+        assert !tok && terr.contains("unsafe changed path")
+        remove_tree_quiet(ws)
+    }
+}
+
+test "tilde followed by a non-ASCII character does not crash the path check" {
+    assert !is_unsafe_patch_path("notes~\u{E9}.txt")
+    assert is_unsafe_patch_path(".github/WORKFL~1/x.yml")
+    let patch = "diff --git a/x~\u{E9}.txt b/x~\u{E9}.txt\nnew file mode 100644\n--- /dev/null\n+++ b/x~\u{E9}.txt\n@@ -0,0 +1 @@\n+hi\n"
+    let (ok, _) = validate_patch_paths(patch)
+    assert ok
 }

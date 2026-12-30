@@ -379,7 +379,9 @@ pub fn cmd_diff(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
     let (paths_ok, paths_err) = validate_patch_paths(patch_body)
     if paths_ok && patch_body.trim() != "" {
         if target_ws != "" && exists(target_ws) {
-            let (tok, terr) = check_patch_result_tree(target_ws, patch_body)
+            let wi_tree = inspect_workspace(target_ws)
+            let tree_ws = if wi_tree.ok { wi_tree.path.clone() } else { target_ws.clone() }
+            let (tok, terr) = check_patch_result_tree(tree_ws, patch_body)
             if !tok { paths_ok = false; paths_err = terr }
         } else {
             paths_ok = false

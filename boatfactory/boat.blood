@@ -495,6 +495,30 @@ pub fn event_text(content: std.json.Cursor) -> str fails { std.json.Bad } {
     ""
 }
 
+pub fn boat_prompt_event_error(id: str) -> str needs { std.sys.Process, std.sys.Env } {
+    let best = ""
+    let best_ts = -1.0
+    let r = boat_call("GET", "/sandboxes/${id}/events", "")
+    if r.error != "" { return "" }
+    try {
+        let top = std.json.Cursor.new(std.bytes.of_str(r.body))
+        if top.get_field("events")? is .Some(evs0) {
+            let evs = evs0
+            let i: f64 = 0.0
+            while evs.next_elem()? is .Some(e) {
+                i += 1.0
+                if e.str_or("type", "")? != "prompt" { continue }
+                let .Some(data) = e.get_field("data")? else { continue }
+                let err_text = data.str_or("error", "")?.trim().clone()
+                if err_text == "" { continue }
+                let ts = e.f64_or("timestamp", i)?
+                if ts >= best_ts { best_ts = ts; best = err_text.clone() }
+            }
+        }
+    } catch { std.json.Bad { .. } => () }
+    best
+}
+
 pub fn boat_latest_reply(id: str) -> str needs { std.sys.Process, std.sys.Env } {
     let best = ""
     let best_ts = -1.0
@@ -590,6 +614,7 @@ pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_con
         return ("", resolved_model, "prompt timed out waiting for completion (last status: ${status})", true)
     }
     if status == "failed" || status == "error" || status == "cancelled" {
+        if run_err == "" { run_err = boat_prompt_event_error(id) }
         let detail = if run_err != "" { "prompt ended with status ${status}: ${run_err}" } else { "prompt ended with status ${status}" }
         return ("", resolved_model, add_provider_setup_hint(detail), true)
     }

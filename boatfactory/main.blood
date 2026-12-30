@@ -154,6 +154,7 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
         "blind" => cmd_blind(rest),
         "queue" => cmd_queue(rest),
         "relay" => cmd_relay(rest),
+        "__tree-check" => cmd_tree_check(rest),
         "version" | "--version" | "-V" => { out("boatfactory ${VERSION}\n"); 0 },
         _ => { err("unknown command ${cmd}\n\n"); center(); 2 },
     }
@@ -199,4 +200,15 @@ test "built-in copies match the repo files" {
         assert normalize_lf(read_or(std.path.join(root, "AGENTS.md"), "")) == normalize_lf(AGENTS_RULES)
         assert normalize_lf(read_or(std.path.join(root, "skills/boatfactory/SKILL.md"), "")) == normalize_lf(SKILL_BOATFACTORY)
     }
+}
+
+// Hidden helper so a test can run the result-tree check from a child process.
+pub fn cmd_tree_check(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let ws = flag_value(args, "--workspace").trim().clone()
+    let patch = flag_value(args, "--patch").trim().clone()
+    if ws == "" || patch == "" { return 2 }
+    let body = read_or(patch, "")
+    let (ok, reason) = check_patch_result_tree(ws, body)
+    out("${if ok { "ok" } else { "reject" }} ${reason}\n")
+    if ok { 0 } else { 1 }
 }
