@@ -57,39 +57,41 @@ The separate check is enforced. If the check is missing, skipped, or runs on the
 
 ## YOLO cooling search
 
-`boatfactory yolo` searches hard tasks by cooling through three phases over CrystalFab, printing the current phase and real settings each round:
+`boatfactory yolo` runs a multi-walker cooling search over CrystalFab, printing real Boat counts per phase and keeping every attempt (failures included) in the run's ledger folder:
 
-1. **Liquid** (high exploration, broad edits, voluntary shared board of findings, fast check labeled `lightly-checked`).
-2. **Fleets** (medium exploration, survivors share inside a fleet, stronger check).
-3. **Crystal** (near-zero exploration, small repairs only, isolated full check, optional destructive pass `--break-cmd`).
+1. **Liquid** (default `4` parallel writer Boats from base with varied approaches, fast check labeled `lightly-checked`).
+2. **Fleets** (promotes the best candidate plus one seeded random survivor from a different lineage as `2` parallel fleets; each continues from its actual parent patch and shares notes only within its fleet).
+3. **Crystal** (`1` leader, small repairs from its actual patch, isolated full check, optional `--break-cmd` destructive pass on a separate `noEnv=true` Boat).
 
-**YOLO is search-only.** It reserves Boats and time for the unchanged final gate: **two separate `noEnv=true` checker Boats** running against your original repository snapshot (the voluntary board never reaches the checkers, and patches that edit check scripts or CI workflows are blocked), an evidence summary readable in under a minute, and a hold until a person runs `boatfactory promote --receipt <receipt.json> --human-ok`.
+**YOLO is search-only.** It reserves final-checker Boats first and enforces the unchanged gate: **two distinct `noEnv=true` checker Boats** on your original repository snapshot (the shared board never reaches checkers, and patches editing check scripts, CI workflows, or bare test-runner suites like `pytest`/`tests/` are blocked), a 1-minute evidence summary with winner lineage, and a hold until a person runs `boatfactory promote --receipt <receipt.json> --human-ok`.
 
 ```bash
 boatfactory yolo --workspace . --prompt task.md \
   --fast-cmd "pytest -q tests/smoke.py" \
+  --fleet-cmd "pytest -q tests/core.py" \
   --verify-cmd "pytest" \
-  --break-cmd "pytest tests/fuzz.py" \
-  --max-boats 12 --max-rounds 6 --max-minutes 30
+  --liquid-boats 4 --max-boats 16 --max-minutes 30
 ```
 
 <p align="center">
-  <img src="assets/yolo-cooling-run.png" alt="Real Liquid -> Fleets -> Crystal cooling trace and 60-seed held-out win rates across 5 benchmarks on 30 noEnv=true Boats." width="100%" />
+  <img src="assets/yolo-cooling-run.png" alt="Left: Real live 4-writer boatfactory yolo run (16/16 Boats, lineage base -> liq-3 -> flt-1 -> cry-0). Right: Separate Python search-rule simulation across 5 test problems (60 fresh seeds)." width="100%" />
 </p>
 
-| Held-out benchmark (60 fresh seeds, equal cost) | Parallel restarts | Standard relay | `boatfactory yolo` | Win rate vs relay |
+The table below shows a **separate Python simulation** of the cooling search rule on 5 mathematical/scientific test problems (60 fresh held-out seeds each, equal unified cost across 30 `noEnv=true` Boats — not live CLI coding runs):
+
+| Held-out test problem (Python simulation, 60 seeds) | Parallel restarts | Standard relay | Cooling rule (sim) | Win rate vs relay |
 | --- | --- | --- | --- | --- |
-| Spin Glass 8×8 (physics) | `-0.203` | `-0.297` | **`-0.547`** | **100%** (`p_holm < 0.0001`) |
-| TCR–pMHC Binding (biophysics) | `-0.274` | `-0.383` | **`-0.512`** | **78%** (`p_holm < 0.0001`) |
-| NK Rugged N=24 (evolution) | `0.372` | `0.342` | **`0.330`** | **65%** |
-| Navier-Stokes 2D (fluid PDE) | `-0.225` | `-0.352` | **`-0.388`** | **62%** |
-| HP Protein Folding L=20 | `-2.000` | `-3.000` | **`-3.000`** (Q1 `-5.0`) | **60%** |
+| Spin Glass 8×8 (physics) | `-0.203` | `-0.297` | **`-0.547`** | **100%** (60W/0L, `p_holm < 0.0001`) |
+| TCR–pMHC Binding (biophysics) | `-0.274` | `-0.383` | **`-0.512`** | **78%** (47W/13L, `p_holm < 0.0001`) |
+| NK Rugged N=24 (evolution) | `0.372` | `0.342` | **`0.330`** | **65%** (39W/21L) |
+| Navier-Stokes 2D (fluid PDE) | `-0.225` | `-0.352` | **`-0.388`** | **62%** (37W/23L) |
+| HP Protein Folding L=28 | `-2.000` | `-3.000` | **`-3.000`** (Q1 `-5.0`) | **60%** (25W/17L, 18 ties) |
 
 <p align="center">
-  <img src="assets/yolo-navier-stokes.png" alt="Real 64x64 2D incompressible Navier-Stokes vorticity field evolution computed on a noEnv=true Boat and 60-seed forcing optimization scores." width="100%" />
+  <img src="assets/yolo-navier-stokes.png" alt="Top: 64x64 2D Navier-Stokes vorticity field under fixed representative forcing on a noEnv=true Boat. Bottom-right: Separate 60-seed Python forcing-search simulation." width="100%" />
 </p>
 
-Full ablation table, dropped ideas (kinetic proofreading, parallel tempering, Lévy flights, affinity maturation, chaperone rescue, wildcard promotion), and citations live in [docs/yolo-research.md](docs/yolo-research.md).
+Full ablation table, live 4-writer run details, dropped ideas, and references live in [docs/yolo-research.md](docs/yolo-research.md).
 
 ## Install
 

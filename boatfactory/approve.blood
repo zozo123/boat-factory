@@ -170,6 +170,8 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                     }
                     if !dry_ok {
                         reason = "yolo receipt must explicitly record dry=false"
+                    } else if c.str_or("decision", "")?.trim() != "held" {
+                        reason = "yolo receipt decision must be 'held'"
                     } else if c.str_or("evidence_summary", "")?.trim() == "" {
                         reason = "yolo receipt missing evidence_summary"
                     } else if c.str_or("base_sha", "")?.trim() == "" {
@@ -181,6 +183,14 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                         if reason == "" { reason = bool_field_reason(c, "second_check_ok", "yolo receipt missing second_check_ok")? }
                         if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "yolo receipt missing distinct_checkers")? }
                         if reason == "" { reason = bool_field_reason(c, "no_credentials", "yolo receipt missing no_credentials")? }
+                        let cb1 = c.str_or("checker_boat", "")?.trim().clone()
+                        let cb2 = c.str_or("second_checker_boat", "")?.trim().clone()
+                        if reason == "" && (cb1 == "" || cb2 == "" || cb1 == cb2) {
+                            reason = "yolo receipt requires two distinct non-empty checker_boat ids"
+                        }
+                        if reason == "" && c.bool_or("breaker_ran", false)? {
+                            reason = bool_field_reason(c, "breaker_ok", "yolo receipt breaker_ran=true requires breaker_ok=true")?
+                        }
                         if reason == "" {
                             if c.get_field("checker_exit_code")? is .Some(ev1) {
                                 if !(ev1.kind()? is std.json.Kind.Number) || ev1.as_i64()? != 0 {

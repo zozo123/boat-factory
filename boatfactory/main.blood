@@ -156,6 +156,7 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
         "queue" => cmd_queue(rest),
         "relay" => cmd_relay(rest),
         "yolo" => cmd_yolo(rest),
+        "__yolo-attempt" => cmd_yolo_attempt(rest),
         "__tree-check" => cmd_tree_check(rest),
         "version" | "--version" | "-V" => { out("boatfactory ${VERSION}\n"); 0 },
         _ => { err("unknown command ${cmd}\n\n"); center(); 2 },
@@ -165,7 +166,7 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
 pub fn main() -> u8 needs { std.sys.Host } {
     let args = std.os.args()
     // The hidden detach helper must stay fast and must not swap binaries mid-launch.
-    let helper = args.len() > 0 && args[0] == DETACH_HELPER_CMD
+    let helper = args.len() > 0 && (args[0] == DETACH_HELPER_CMD || args[0] == "__yolo-attempt")
     if !helper {
         let _ = self_update()
     }
