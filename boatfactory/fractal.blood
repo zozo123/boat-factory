@@ -617,7 +617,7 @@ pub fn fractal_is_hex40(s: str) -> bool {
 pub fn fractal_git(dir: str, args: Vec<str>) -> Proc needs { std.sys.Process } {
     // Ignore the user's global attributes file and line-ending conversion so the rebuilt diff is exact.
     let no_attrs = std.path.join(dir, ".bf-no-attributes")
-    let full: Vec<str> = ["-C", dir.clone(), "-c", "user.name=boatfactory", "-c", "user.email=boat@boatfactory", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=${no_attrs}", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]
+    let full: Vec<str> = ["-C", dir.clone(), "-c", "user.name=boatfactory", "-c", "user.email=boat@boatfactory", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=${no_attrs}", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false", "-c", "core.eol=lf", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "-c", "diff.context=3", "-c", "apply.whitespace=nowarn", "-c", "core.excludesFile=${no_attrs}"]
     for a in args { full.push(a.clone()) }
     run("git", full, "")
 }
@@ -626,55 +626,66 @@ pub fn fractal_git(dir: str, args: Vec<str>) -> Proc needs { std.sys.Process } {
 // packed workspace -> base commit; apply accepted child patches -> children commit K;
 // reset the tree to base and apply the full patch; return diff from K to the result.
 // Fails closed on any decode, unpack, apply, or diff error.
-pub fn fractal_parent_own_diff(ws_path: str, accepted_patches: Vec<str>, clean_patch: str, node_dir: str) -> (bool, str, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+pub fn fractal_parent_own_diff(ws_b64: str, accepted_patches: Vec<str>, clean_patch: str, node_dir: str) -> (bool, str, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
     let dir = std.path.join(scratch_temp_dir(), "bf-fractal-review-${stamp}")
     ensure_dir(dir)
-    let result = fractal_parent_own_diff_in(dir, ws_path, accepted_patches, clean_patch)
+    let result = fractal_parent_own_diff_in(dir, ws_b64, accepted_patches, clean_patch)
     remove_tree_quiet(dir)
     result
 }
 
-pub fn fractal_parent_own_diff_in(dir: str, ws_path: str, accepted_patches: Vec<str>, clean_patch: str) -> (bool, str, str) needs { std.sys.Process, std.sys.Fs } {
-    // Same file set as pack_workspace_b64: tracked plus untracked non-ignored files, with current contents.
-    let listed = run("git", ["-C", ws_path.clone(), "ls-files", "-co", "--exclude-standard"], "")
-    if !listed.ok { return (false, "", "could not list workspace files: ${listed.stderr.trim()}") }
-    let keep: Vec<str> = []
-    for line in listed.stdout.split("\n") {
-        let f = if line.ends_with("\r") { line[0..line.len() - 1].clone() } else { line.clone() }
-        if f == "" { continue }
-        if exists(std.path.join(ws_path, f)) { keep.push(f) }
+pub fn fractal_parent_own_diff_in(dir: str, ws_b64: str, accepted_patches: Vec<str>, clean_patch: str) -> (bool, str, str) needs { std.sys.Process, std.sys.Fs } {
+    // Unpack the same snapshot archive that was uploaded to the Boats, not the live workspace,
+    // which the user may edit while the run is going.
+    let tar_path = std.path.join(dir, "workspace.tar.gz")
+    try {
+        let bytes = std.enc.base64_decode_vec(std.bytes.of_str(ws_b64), std.enc.Base64.Standard)?
+        std.sys.Fs.write(tar_path, bytes)?
+    } catch {
+        std.Malformed { .. } => { return (false, "", "workspace snapshot is not valid base64") },
+        std.sys.IoError { .. } => { return (false, "", "could not write workspace snapshot") },
     }
     let repo = std.path.join(dir, "repo")
     ensure_dir(repo)
-    if keep.len() > 0 {
-        let list_path = std.path.join(dir, "files.lst")
-        if !write_text_file(list_path, std.text.join(keep, "
-")) { return (false, "", "could not write file list") }
-        let tar_path = std.path.join(dir, "workspace.tar")
-        let t = run("tar", ["-cf", tar_path.clone(), "-C", ws_path.clone(), "-T", list_path.clone()], "")
-        if !t.ok { return (false, "", "workspace copy failed: ${t.stderr.trim()}") }
-        let u = run("tar", ["-xf", tar_path.clone(), "-C", repo.clone()], "")
-        if !u.ok { return (false, "", "workspace unpack failed: ${u.stderr.trim()}") }
-    }
+    let u = run("tar", ["-xzf", tar_path.clone(), "-C", repo.clone()], "")
+    if !u.ok { return (false, "", "workspace snapshot unpack failed: ${u.stderr.trim()}") }
     if !fractal_git(repo, ["init", "-q"]).ok { return (false, "", "git init failed") }
+    // Keep bytes exactly as stored: no end-of-line conversion from .gitattributes (text=auto, eol=...).
+    let info = std.path.join(repo, ".git/info")
+    ensure_dir(info)
+    if !write_text_file(std.path.join(info, "attributes"), "* -text\n* merge=text\n* -working-tree-encoding\n") { return (false, "", "could not pin local git attributes") }
     fractal_git(repo, ["add", "-A"])
     if !fractal_git(repo, ["commit", "-q", "--allow-empty", "-m", "base"]).ok { return (false, "", "base commit failed") }
     let base = fractal_git(repo, ["rev-parse", "HEAD"]).stdout.trim().clone()
+    // Build the children tree K by merging each child, applied on its own to the base, into K.
+    // Applying child patches one after another can land a hunk in a different place than the
+    // child's own checkers saw, once an earlier sibling shifts lines.
+    let k_tree = fractal_git(repo, ["rev-parse", "${base}:"]).stdout.trim().clone()
+    if !fractal_is_hex40(k_tree) { return (false, "", "could not read the base tree") }
     let i: u64 = 0
     while i < accepted_patches.len() {
         let cp = accepted_patches[i].clone()
         if cp.trim() != "" {
             let pp = std.path.join(dir, "child-${i}.patch")
             if !write_text_file(pp, cp) { return (false, "", "could not write child patch") }
-            let ap = fractal_git(repo, ["apply", "--3way", pp.clone()])
+            if !fractal_git(repo, ["read-tree", base.clone()]).ok { return (false, "", "could not reset to base") }
+            let ap = fractal_git(repo, ["apply", "--cached", pp.clone()])
             if !ap.ok { return (false, "", "child patch ${i} did not apply locally: ${short(ap.stderr.trim(), 200)}") }
+            let ct = fractal_git(repo, ["write-tree"])
+            if !ct.ok { return (false, "", "could not record child tree ${i}") }
+            let mt = fractal_git(repo, ["merge-tree", "--write-tree", "--merge-base=${base}", k_tree.clone(), ct.stdout.trim().clone()])
+            if !mt.ok { return (false, "", "accepted child patches ${i} conflict when combined") }
+            let merged = mt.stdout.split("\n")[0].trim().clone()
+            if !fractal_is_hex40(merged) { return (false, "", "merge of child patch ${i} returned no tree") }
+            k_tree = merged
         }
         i += 1
     }
-    fractal_git(repo, ["add", "-A"])
-    if !fractal_git(repo, ["commit", "-q", "--allow-empty", "-m", "children"]).ok { return (false, "", "children commit failed") }
-    let kids = fractal_git(repo, ["rev-parse", "HEAD"]).stdout.trim().clone()
+    let kc = fractal_git(repo, ["commit-tree", k_tree.clone(), "-p", base.clone(), "-m", "children"])
+    if !kc.ok { return (false, "", "could not record the children commit") }
+    let kids = kc.stdout.trim().clone()
+    if !fractal_is_hex40(kids) { return (false, "", "children commit is not a commit id") }
     let fp = std.path.join(dir, "full.patch")
     if !write_text_file(fp, clean_patch) { return (false, "", "could not write full patch") }
     if !fractal_git(repo, ["read-tree", base.clone()]).ok { return (false, "", "could not reset to base") }
@@ -682,8 +693,13 @@ pub fn fractal_parent_own_diff_in(dir: str, ws_path: str, accepted_patches: Vec<
     if !fa.ok { return (false, "", "full patch did not apply locally: ${short(fa.stderr.trim(), 200)}") }
     let full_tree = fractal_git(repo, ["write-tree"])
     if !full_tree.ok { return (false, "", "could not record the full result tree") }
+    let names = fractal_git(repo, ["diff", "--name-only", "--no-renames", "-z", base.clone(), full_tree.stdout.trim().clone()])
+    if !names.ok { return (false, "", "could not list changed paths") }
+    for nm in names.stdout.split("\u{0}") {
+        if nm != "" && is_unsafe_patch_path(nm) { return (false, "", "unsafe changed path: ${nm}") }
+    }
     // --text forces text output even when .gitattributes marks a file -diff or binary.
-    let d = fractal_git(repo, ["--no-replace-objects", "diff", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--cached", kids.clone()])
+    let d = fractal_git(repo, ["--no-replace-objects", "diff", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "-U3", "--cached", kids.clone()])
     if !d.ok { return (false, "", "diff failed: ${short(d.stderr.trim(), 200)}") }
     if fractal_patch_has_binary(d.stdout) { return (false, "", "review diff contains a binary section the reviewer cannot read") }
     // Round trip: the review diff applied on top of K must reproduce the full result tree exactly.
@@ -708,6 +724,71 @@ pub fn fractal_patch_has_binary(patch: str) -> bool {
         if t.starts_with("GIT binary patch") || (t.starts_with("Binary files ") && t.ends_with(" differ")) { return true }
     }
     false
+}
+
+
+// Combined patch of all accepted child patches, merged independently onto the base snapshot.
+// Returns (ok, combined patch from base to the merged children tree, error).
+pub fn fractal_children_patch(ws_b64: str, accepted_patches: Vec<str>) -> (bool, str, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+    let dir = std.path.join(scratch_temp_dir(), "bf-fractal-combine-${stamp}")
+    ensure_dir(dir)
+    let result = fractal_children_patch_in(dir, ws_b64, accepted_patches)
+    remove_tree_quiet(dir)
+    result
+}
+
+pub fn fractal_children_patch_in(dir: str, ws_b64: str, accepted_patches: Vec<str>) -> (bool, str, str) needs { std.sys.Process, std.sys.Fs } {
+    let repo = std.path.join(dir, "repo")
+    let (sok, serr) = fractal_unpack_snapshot(dir, repo, ws_b64)
+    if !sok { return (false, "", serr) }
+    let base = fractal_git(repo, ["rev-parse", "HEAD"]).stdout.trim().clone()
+    let k_tree = fractal_git(repo, ["rev-parse", "${base}:"]).stdout.trim().clone()
+    if !fractal_is_hex40(base) || !fractal_is_hex40(k_tree) { return (false, "", "could not read the base tree") }
+    let i: u64 = 0
+    while i < accepted_patches.len() {
+        let cp = accepted_patches[i].clone()
+        if cp.trim() != "" {
+            let pp = std.path.join(dir, "child-${i}.patch")
+            if !write_text_file(pp, cp) { return (false, "", "could not write child patch") }
+            if !fractal_git(repo, ["read-tree", base.clone()]).ok { return (false, "", "could not reset to base") }
+            let ap = fractal_git(repo, ["apply", "--cached", pp.clone()])
+            if !ap.ok { return (false, "", "child patch ${i} did not apply locally: ${short(ap.stderr.trim(), 200)}") }
+            let ct = fractal_git(repo, ["write-tree"])
+            if !ct.ok { return (false, "", "could not record child tree ${i}") }
+            let mt = fractal_git(repo, ["merge-tree", "--write-tree", "--merge-base=${base}", k_tree.clone(), ct.stdout.trim().clone()])
+            if !mt.ok { return (false, "", "accepted child patches ${i} conflict when combined") }
+            let merged = mt.stdout.split("\n")[0].trim().clone()
+            if !fractal_is_hex40(merged) { return (false, "", "merge of child patch ${i} returned no tree") }
+            k_tree = merged
+        }
+        i += 1
+    }
+    let d = fractal_git(repo, ["--no-replace-objects", "diff", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "-U3", "--full-index", base.clone(), k_tree.clone()])
+    if !d.ok { return (false, "", "could not diff the combined children") }
+    (true, d.stdout.clone(), "")
+}
+
+// Writes and unpacks the workspace snapshot archive, then makes the base commit.
+pub fn fractal_unpack_snapshot(dir: str, repo: str, ws_b64: str) -> (bool, str) needs { std.sys.Process, std.sys.Fs } {
+    let tar_path = std.path.join(dir, "workspace.tar.gz")
+    try {
+        let bytes = std.enc.base64_decode_vec(std.bytes.of_str(ws_b64), std.enc.Base64.Standard)?
+        std.sys.Fs.write(tar_path, bytes)?
+    } catch {
+        std.Malformed { .. } => { return (false, "workspace snapshot is not valid base64") },
+        std.sys.IoError { .. } => { return (false, "could not write workspace snapshot") },
+    }
+    ensure_dir(repo)
+    let u = run("tar", ["-xzf", tar_path.clone(), "-C", repo.clone()], "")
+    if !u.ok { return (false, "workspace snapshot unpack failed: ${u.stderr.trim()}") }
+    if !fractal_git(repo, ["init", "-q"]).ok { return (false, "git init failed") }
+    let info = std.path.join(repo, ".git/info")
+    ensure_dir(info)
+    if !write_text_file(std.path.join(info, "attributes"), "* -text\n* merge=text\n* -working-tree-encoding\n") { return (false, "could not pin local git attributes") }
+    fractal_git(repo, ["add", "-A"])
+    if !fractal_git(repo, ["commit", "-q", "--allow-empty", "-m", "base"]).ok { return (false, "base commit failed") }
+    (true, "")
 }
 
 // Runs one live fractal node: 1 writer Boat + 2 distinct noEnv=true checker Boats + 1 fresh adversarial reviewer Boat.
@@ -829,26 +910,28 @@ pub fn run_live_fractal_leaf(
             }
         }
         if rec.error == "" {
-            // Apply all verified child patches into the parent writer Boat before synthesis, then commit
-            // them so the reviewer can look at this node's own changes separately from the children.
-            let pi: u64 = 0
-            while pi < accepted_patches.len() && rec.error == "" {
-                let cp = accepted_patches[pi].clone()
-                if cp.trim() != "" {
-                    let cpb64 = std.enc.base64_str(std.bytes.of_str(cp), std.enc.Base64.Standard)
-                    let (pok, perr, _) = upload_b64_to_boat(wid, "/tmp/bf_child_${pi}.b64", cpb64)
+            // Combine verified child patches locally by merging, then apply the one combined patch
+            // to the parent writer Boat, so the Boat gets exactly the tree the review rebuild uses.
+            let n_children: i64 = 0
+            for cp in accepted_patches { if cp.trim() != "" { n_children += 1 } }
+            if n_children > 0 {
+                let (cok, combined, cerr) = fractal_children_patch(ws_b64, accepted_patches)
+                if !cok {
+                    rec.error = "could not combine verified child patches: ${cerr}"
+                } else if combined.trim() != "" {
+                    let cpb64 = std.enc.base64_str(std.bytes.of_str(combined), std.enc.Base64.Standard)
+                    let (pok, perr, _) = upload_b64_to_boat(wid, "/tmp/bf_children.b64", cpb64)
                     if !pok {
-                        rec.error = "child patch ${pi} upload failed: ${perr}"
+                        rec.error = "combined child patch upload failed: ${perr}"
                     } else {
-                        let ap = boat_command_retry(wid, "base64 -d /tmp/bf_child_${pi}.b64 > /tmp/bf_child_${pi}.patch && rm -f /tmp/bf_child_${pi}.b64 && cd /home/user/bf-repo && git apply --3way /tmp/bf_child_${pi}.patch && rm -f /tmp/bf_child_${pi}.patch", 60, 2)
+                        let ap = boat_command_retry(wid, "base64 -d /tmp/bf_children.b64 > /tmp/bf_children.patch && rm -f /tmp/bf_children.b64 && cd /home/user/bf-repo && git apply --binary /tmp/bf_children.patch && rm -f /tmp/bf_children.patch", 60, 2)
                         if ap.error != "" || ap.exit_code != 0 {
-                            rec.error = "child patch ${pi} conflict/apply failed (exit ${ap.exit_code}): ${short(ap.stderr.trim(), 240)}"
+                            rec.error = "combined child patch apply failed (exit ${ap.exit_code}): ${short(ap.stderr.trim(), 240)}"
                         } else {
-                            applied_children += 1
+                            applied_children = n_children
                         }
                     }
                 }
-                pi += 1
             }
             if rec.error == "" && applied_children > 0 {
                 let cc = boat_command_retry(wid, "cd /home/user/bf-repo && git add -A && git commit -q --allow-empty -m bf-children", 60, 2)
@@ -901,20 +984,39 @@ ${short(mem, 1500)}
             }
         }
     }
-    // Review scope: with applied child patches, review only this node's own changes. Each child
-    // patch was already reviewed on its own node. The review patch is rebuilt on this machine from
-    // the packed workspace, the accepted child patches, and the full patch, so the writer Boat
-    // cannot choose what the reviewer sees. Without children, review the full patch.
-    let review_patch = clean_patch.clone()
+    // Review scope: every node's review patch is rebuilt on this machine from the workspace, the
+    // accepted child patches, and the full patch, so a writer Boat cannot choose what the reviewer
+    // sees (for example by swapping git to emit an encoded binary patch). With applied child
+    // patches, the reviewer sees only this node's own changes; each child patch was already
+    // reviewed on its own node. Without children, the reviewer sees the full change from the base.
+    let review_patch = ""
     if rec.error == "" && fractal_patch_has_binary(clean_patch) {
-        rec.error = "patch contains a binary section the reviewer and secret scan cannot read"
+        rec.error = "patch contains a binary section the secret scan cannot read"
     }
-    if rec.error == "" && applied_children > 0 {
-        let (rok, rpatch, rerr) = fractal_parent_own_diff(ws.path, accepted_patches, clean_patch, node_dir)
+    if rec.error == "" {
+        let (rok, rpatch, rerr) = fractal_parent_own_diff(ws_b64, accepted_patches, clean_patch, node_dir)
         if !rok {
-            rec.error = "could not rebuild this node's own changes for review: ${rerr}"
+            rec.error = "could not rebuild this node's changes for review: ${rerr}"
+        } else if rpatch.trim() == "" && applied_children > 0 {
+            // The parent only combined verified children and changed nothing itself. Review the full change.
+            let (fok, fpatch, ferr) = fractal_parent_own_diff(ws_b64, [], clean_patch, node_dir)
+            if !fok {
+                rec.error = "could not rebuild the combined change for review: ${ferr}"
+            } else {
+                review_patch = fpatch.clone()
+            }
         } else {
             review_patch = rpatch.clone()
+        }
+        if rec.error == "" && review_patch.trim() == "" {
+            rec.error = "rebuilt review diff is empty"
+        }
+        if rec.error == "" {
+            let rhits = scan_text(review_patch, "patch")
+            if rhits.len() > 0 {
+                rec.sec_ok = false
+                rec.error = "security scan flagged review diff: ${std.text.join(rhits, ", ")}"
+            }
         }
     }
     let wclean = boat_stop_and_delete(wid)
@@ -1545,13 +1647,13 @@ test "fractal parent review diff is rebuilt locally and shows only the parent's 
         let child = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n"
         // Full patch = child change plus a parent-only new file evil.txt.
         let full = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n\ndiff --git a/evil.txt b/evil.txt\nnew file mode 100644\n--- /dev/null\n+++ b/evil.txt\n@@ -0,0 +1 @@\n+hidden\n"
-        let (ok, own, err) = fractal_parent_own_diff(ws, [child.clone()], full, ws)
-        assert ok && err == ""
+        let (ok, own, err) = fractal_parent_own_diff(packed, [child.clone()], full, ws)
+        assert err == ""
         assert own.contains("evil.txt")
         assert !own.contains("a.txt")
         // A full patch that does not apply fails closed.
         let bad = "diff --git a/missing.txt b/missing.txt\n--- a/missing.txt\n+++ b/missing.txt\n@@ -1 +1 @@\n-x\n+y\n"
-        let (ok2, _, _) = fractal_parent_own_diff(ws, [child.clone()], bad, ws)
+        let (ok2, _, _) = fractal_parent_own_diff(packed, [child.clone()], bad, ws)
         assert !ok2
         assert fractal_is_hex40("4fe98fbe88b984f8edeb40d6648ed8f5382ce823")
         assert !fractal_is_hex40("") && !fractal_is_hex40("HEAD") && !fractal_is_hex40("4fe98fbe88b984f8edeb40d6648ed8f5382ce82z")
@@ -1567,16 +1669,89 @@ test "fractal review diff shows parent changes hidden by gitattributes and rejec
         assert write_text_file(std.path.join(ws, "a.txt"), "one\n")
         assert write_text_file(std.path.join(ws, "src/app.py"), "print(1)\n")
         assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+        let (packed, pack_err) = pack_workspace_b64(ws)
+        assert pack_err == ""
         let child = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n"
         let full = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n\ndiff --git a/src/.gitattributes b/src/.gitattributes\nnew file mode 100644\n--- /dev/null\n+++ b/src/.gitattributes\n@@ -0,0 +1 @@\n+app.py -diff\n\ndiff --git a/src/app.py b/src/app.py\n--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1,2 @@\n print(1)\n+hidden_marker = 2\n"
-        let (ok, own, err) = fractal_parent_own_diff(ws, [child.clone()], full, ws)
-        assert ok && err == ""
+        let (ok, own, err) = fractal_parent_own_diff(packed, [child.clone()], full, ws)
+        assert err == ""
         assert own.contains("hidden_marker = 2")
         assert !own.contains("Binary files")
         assert !own.contains("a.txt")
         assert fractal_patch_has_binary("diff --git a/x b/x\nGIT binary patch\nliteral 3\n")
         assert fractal_patch_has_binary("Binary files a/x and b/x differ\n")
         assert !fractal_patch_has_binary(full)
+        remove_tree_quiet(ws)
+    }
+}
+
+test "fractal review rebuild keeps CRLF bytes under autocrlf and text=auto, and rebuilds leaf diffs" {
+    provide { std.sys.Host } {
+        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+        let root = std.path.join(scratch_temp_dir(), "bf-fractal-crlf-${stamp}")
+        let ws = std.path.join(root, "ws")
+        ensure_dir(ws)
+        assert write_text_file(std.path.join(ws, "a.txt"), "one\r\ntwo\r\n")
+        assert write_text_file(std.path.join(ws, ".gitattributes"), "* text=auto\n")
+        assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+        let (packed, pack_err) = pack_workspace_b64(ws)
+        assert pack_err == ""
+        // Global Git for Windows default: core.autocrlf=true.
+        let gc = std.path.join(root, "gitconfig")
+        assert write_text_file(gc, "[core]\n\tautocrlf = true\n")
+        let child = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-one\r\n+uno\r\n two\r\n"
+        let _ = gc.clone()
+        let full = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-one\r\n+uno\r\n two\r\n\ndiff --git a/p.txt b/p.txt\nnew file mode 100644\n--- /dev/null\n+++ b/p.txt\n@@ -0,0 +1 @@\n+parent_marker\n"
+        let (ok, own, err) = fractal_parent_own_diff(packed, [child.clone()], full, ws)
+        assert err == ""
+        assert own.contains("parent_marker")
+        assert !own.contains("a.txt")
+        // Leaf: no children, rebuilt diff equals the full change from the base and is text.
+        let leaf = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-one\r\n+uno\r\n two\r\n"
+        let (lok, ldiff, lerr) = fractal_parent_own_diff(packed, [], leaf, ws)
+        assert lok && lerr == ""
+        assert ldiff.contains("+uno") && ldiff.contains("-one")
+        assert !fractal_patch_has_binary(ldiff)
+        remove_tree_quiet(root)
+    }
+}
+
+test "fractal sibling child patches merge independently and conflicting siblings fail closed" {
+    provide { std.sys.Host } {
+        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+        let ws = std.path.join(scratch_temp_dir(), "bf-fractal-sib-${stamp}")
+        ensure_dir(ws)
+        assert write_text_file(std.path.join(ws, "f.txt"), "block\nx\nblock\nx\n")
+        assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+        let (packed, pack_err) = pack_workspace_b64(ws)
+        assert pack_err == ""
+        let c1 = "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1,4 +1,4 @@\n block\n-x\n+first\n block\n x\n"
+        let c2 = "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1,4 +1,4 @@\n block\n x\n block\n-x\n+second\n"
+        let (ok, combined, err) = fractal_children_patch(packed, [c1.clone(), c2.clone()])
+        assert err == ""
+        assert combined.contains("+first") && combined.contains("+second")
+        let c3 = "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1,4 +1,4 @@\n block\n-x\n+other\n block\n x\n"
+        let (cok, _, _) = fractal_children_patch(packed, [c1.clone(), c3.clone()])
+        assert !cok
+        remove_tree_quiet(ws)
+    }
+}
+
+test "fractal sibling merge ignores merge=union from snapshot gitattributes and fails on conflict" {
+    provide { std.sys.Host } {
+        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+        let ws = std.path.join(scratch_temp_dir(), "bf-fractal-union-${stamp}")
+        ensure_dir(ws)
+        assert write_text_file(std.path.join(ws, "f.txt"), "block\nx\nblock\nx\n")
+        assert write_text_file(std.path.join(ws, ".gitattributes"), "f.txt merge=union\n")
+        assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+        let (packed, pack_err) = pack_workspace_b64(ws)
+        assert pack_err == ""
+        let c1 = "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1,4 +1,4 @@\n block\n-x\n+first\n block\n x\n"
+        let c3 = "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1,4 +1,4 @@\n block\n-x\n+other\n block\n x\n"
+        let (cok, combined, _) = fractal_children_patch(packed, [c1.clone(), c3.clone()])
+        assert !cok
+        assert !combined.contains("+other")
         remove_tree_quiet(ws)
     }
 }

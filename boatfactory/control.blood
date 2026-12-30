@@ -213,6 +213,18 @@ pub fn apply_patch_verified(
     if !human_ok {
         return (false, "held", "explicit human approval required: re-run with --human-ok (never pushes to git)", run_id, ws.path)
     }
+    // working-tree-encoding in .gitattributes can make git apply write different bytes than the reviewed patch.
+    let attr_files = run("git", ["-C", ws.path.clone(), "ls-files", "-co", "--exclude-standard"], "")
+    let has_wte = read_or(patch_path, "").contains("working-tree-encoding")
+    for af in attr_files.stdout.split("\n") {
+        let afn = af.trim()
+        if afn == ".gitattributes" || afn.ends_with("/.gitattributes") {
+            if read_or(std.path.join(ws.path, afn), "").contains("working-tree-encoding") { has_wte = true }
+        }
+    }
+    if has_wte {
+        return (false, "rejected", "working-tree-encoding in .gitattributes can change applied bytes; apply the patch manually after review", run_id, ws.path)
+    }
     let chk = run("git", ["-C", ws.path.clone(), "apply", "--check", patch_path.clone()], "")
     if !chk.ok {
         return (false, "rejected", "git apply --check failed: ${chk.stderr.trim()}", run_id, ws.path)

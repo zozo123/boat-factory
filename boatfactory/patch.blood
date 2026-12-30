@@ -122,7 +122,7 @@ pub fn upload_workspace_to_boat(sandbox_id: str, b64: str, base_sha: str, keep_e
     } else {
         "rm -rf /home/user/bf-repo && mkdir -p /home/user/bf-repo"
     }
-    let script = "${prep} && base64 -d /tmp/bf_ws.tar.gz.b64 | tar -xzf - -C /home/user/bf-repo && rm -f /tmp/bf_ws.tar.gz.b64 && cd /home/user/bf-repo && rm -rf .git && git init -q && git config user.email 'boat@boatfactory' && git config user.name 'boatfactory' && git add -A && git commit -q --allow-empty -m 'boatfactory-base:${base_sha}'"
+    let script = "${prep} && base64 -d /tmp/bf_ws.tar.gz.b64 | tar -xzf - -C /home/user/bf-repo && rm -f /tmp/bf_ws.tar.gz.b64 && cd /home/user/bf-repo && rm -rf .git && git init -q && mkdir -p .git/info && printf '* -working-tree-encoding\n' > .git/info/attributes && git config user.email 'boat@boatfactory' && git config user.name 'boatfactory' && git add -A && git commit -q --allow-empty -m 'boatfactory-base:${base_sha}'"
     let r = boat_command_retry(sandbox_id, script, 90, 2)
     if r.error != "" { return (false, "workspace unpack failed: ${r.error}", r.infra_error) }
     if r.exit_code != 0 { return (false, "workspace unpack exited ${r.exit_code}: ${r.stderr.trim()}", false) }
@@ -403,6 +403,11 @@ pub fn validate_patch_paths(patch: str) -> (bool, str) {
                 new_rem = nc
                 in_hunk = old_rem > 0 || new_rem > 0
             }
+        } else if line.starts_with("rename from ") || line.starts_with("rename to ") || line.starts_with("copy from ") || line.starts_with("copy to ") {
+            let raw = if line.starts_with("rename from ") { line[12..line.len()].trim().clone() } else if line.starts_with("rename to ") { line[10..line.len()].trim().clone() } else if line.starts_with("copy from ") { line[10..line.len()].trim().clone() } else { line[8..line.len()].trim().clone() }
+            if raw.contains("\\") || is_unsafe_patch_path(raw) {
+                return (false, "unsafe path in rename or copy: ${line}")
+            }
         } else if line.starts_with("--- ") || line.starts_with("+++ ") {
             let rest = strip_outer_quotes(line[4..line.len()].trim())
             if rest == "/dev/null" { continue }
@@ -449,4 +454,16 @@ test "validate_patch_paths blocks .git, workflows, and unparseable headers; patc
     assert files == 1
     assert added == 2
     assert removed == 1
+}
+
+test "validate_patch_paths rejects rename and copy targets in unsafe paths" {
+    let bad = "diff --git a/ci.yml b/.github/workflows/ci.yml\nsimilarity index 100%\ncopy from ci.yml\ncopy to .github/workflows/ci.yml\n"
+    let (ok1, _) = validate_patch_paths(bad)
+    assert !ok1
+    let bad2 = "diff --git a/a.txt b/../x.txt\nsimilarity index 100%\nrename from a.txt\nrename to ../x.txt\n"
+    let (ok2, _) = validate_patch_paths(bad2)
+    assert !ok2
+    let good = "diff --git a/a.txt b/b.txt\nsimilarity index 100%\nrename from a.txt\nrename to b.txt\n"
+    let (ok3, _) = validate_patch_paths(good)
+    assert ok3
 }
