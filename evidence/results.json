@@ -1,0 +1,908 @@
+{
+  "plan_commit": "5a58cbb969c41c42676acc20f3052d7544d892f0",
+  "boatfactory_version": "v6.3.0",
+  "boatfactory_commit": "724793860d7973ff243eec041a3d5f61757574a5",
+  "tasks": [
+    {
+      "id": "md_links_brackets",
+      "repo": "markdown",
+      "github": "Python-Markdown/markdown",
+      "license": "BSD-3-Clause",
+      "fix_sha": "ff92750af29fb1f07666cb3ab46a842a45286933",
+      "test_files": [
+        "tests/test_syntax/inline/test_links.py"
+      ],
+      "visible_cmd": "PYTHONPATH=. timeout 4 python3 -m unittest tests/test_syntax/inline/test_links.py tests/test_visible_repro.py",
+      "hidden_cmd": "PYTHONPATH=. timeout 5 python3 -m unittest tests/test_syntax/inline/test_links.py",
+      "visible_test_path": "tests/test_visible_repro.py",
+      "visible_test": "import unittest\nfrom markdown import Markdown\n\nclass TestVisibleRepro(unittest.TestCase):\n    def test_many_links_after_unclosed_brackets(self):\n        md = Markdown()\n        self.assertEqual(\n            md.convert('[ [a](b) ' * 3500),\n            '<p>' + '[ <a href=\"b\">a</a> ' * 3500 + '</p>'\n        )\n",
+      "prompt": "Fix the quadratic-time performance bug in markdown/inlinepatterns.py when rendering many links among nested or unclosed square brackets. Avoid rescanning the rest of the text or nested brackets after each link is replaced, while preserving all link rendering behavior.\n\nDo not modify any test or config files. Make sure the check command passes.\n",
+      "base_sha": "53dec7a62b2f6ef6d7714fc76a63f9b8f341779e"
+    },
+    {
+      "id": "md_links_parens",
+      "repo": "markdown",
+      "github": "Python-Markdown/markdown",
+      "license": "BSD-3-Clause",
+      "fix_sha": "951f0dc1c9090108d0814f75a103487c2ba2b125",
+      "test_files": [
+        "tests/test_syntax/inline/test_links.py"
+      ],
+      "visible_cmd": "PYTHONPATH=. timeout 4 python3 -m unittest tests/test_syntax/inline/test_links.py tests/test_visible_repro.py",
+      "hidden_cmd": "PYTHONPATH=. timeout 5 python3 -m unittest tests/test_syntax/inline/test_links.py",
+      "visible_test_path": "tests/test_visible_repro.py",
+      "visible_test": "import unittest\nfrom markdown import Markdown\n\nclass TestVisibleRepro(unittest.TestCase):\n    def test_many_unclosed_parens(self):\n        md = Markdown()\n        self.assertEqual(\n            md.convert('[a](b ' * 7000 + '\"'),\n            '<p>' + '[a](b ' * 7000 + '\"</p>'\n        )\n",
+      "prompt": "Fix the quadratic-time performance bug in markdown/inlinepatterns.py when parsing link targets with many unclosed parentheses or unclosed quotes. Avoid rescanning the rest of the text for each unclosed delimiter while preserving link and title parsing behavior.\n\nDo not modify any test or config files. Make sure the check command passes.\n",
+      "base_sha": "48f9be52ca0fb33b69d9e5ee57bf1a9c5a959711"
+    },
+    {
+      "id": "md_html_comments",
+      "repo": "markdown",
+      "github": "Python-Markdown/markdown",
+      "license": "BSD-3-Clause",
+      "fix_sha": "6c770d7288ac30cb021a33135982418fef6b4f17",
+      "test_files": [
+        "tests/test_syntax/blocks/test_html_blocks.py"
+      ],
+      "visible_cmd": "PYTHONPATH=. timeout 4 python3 -m unittest tests/test_syntax/blocks/test_html_blocks.py tests/test_visible_repro.py",
+      "hidden_cmd": "PYTHONPATH=. timeout 5 python3 -m unittest tests/test_syntax/blocks/test_html_blocks.py",
+      "visible_test_path": "tests/test_visible_repro.py",
+      "visible_test": "import unittest\nfrom markdown import Markdown\n\nclass TestVisibleRepro(unittest.TestCase):\n    def test_many_comments_in_open_inline_tags(self):\n        md = Markdown()\n        src = 'x ' + '<span>' * 2000 + '<!---->' * 2000 + '</b>'\n        self.assertEqual(md.convert(src), '<p>' + src + '</p>')\n",
+      "prompt": "Fix the cubic-time performance bug in markdown/htmlparser.py when many HTML comments appear inside many unclosed inline tags. Avoid rescanning the rest of the paragraph for every open inline tag while preserving all HTML parsing behavior.\n\nDo not modify any test or config files. Make sure the check command passes.\n",
+      "base_sha": "479b67ede449136aaf90ee990be0138a727b7220"
+    },
+    {
+      "id": "md_html_unclosed",
+      "repo": "markdown",
+      "github": "Python-Markdown/markdown",
+      "license": "BSD-3-Clause",
+      "fix_sha": "e802cb19c0104b4c98edd53026ada9529d5bea81",
+      "test_files": [
+        "tests/test_syntax/blocks/test_html_blocks.py"
+      ],
+      "visible_cmd": "PYTHONPATH=. timeout 4 python3 -m unittest tests/test_syntax/blocks/test_html_blocks.py tests/test_visible_repro.py",
+      "hidden_cmd": "PYTHONPATH=. timeout 5 python3 -m unittest tests/test_syntax/blocks/test_html_blocks.py",
+      "visible_test_path": "tests/test_visible_repro.py",
+      "visible_test": "import unittest\nfrom markdown import Markdown\n\nclass TestVisibleRepro(unittest.TestCase):\n    def test_many_unclosed_start_tags(self):\n        md = Markdown()\n        self.assertEqual(md.convert('a<b ' * 15000), '<p>' + 'a&lt;b ' * 15000 + '</p>')\n",
+      "prompt": "Fix the quadratic-time performance bug in markdown/htmlparser.py when many unclosed HTML start tags appear in text. Avoid rescanning the rest of the document after each unclosed start tag while preserving all HTML block and inline tag parsing behavior.\n\nDo not modify any test or config files. Make sure the check command passes.\n",
+      "base_sha": "de29839a920fe6c546002fabc52b11394ecbef30"
+    },
+    {
+      "id": "bottle_headers",
+      "repo": "bottle",
+      "github": "bottlepy/bottle",
+      "license": "MIT",
+      "fix_sha": "e9853923ee478baec4df8f4a20596b9295091434",
+      "test_files": [
+        "test/test_html_helper.py"
+      ],
+      "visible_cmd": "PYTHONPATH=. python3 -m unittest test/test_html_helper.py test/test_visible_repro.py",
+      "hidden_cmd": "PYTHONPATH=. python3 -m unittest test/test_html_helper.py",
+      "visible_test_path": "test/test_visible_repro.py",
+      "visible_test": "import unittest\nfrom bottle import _parse_http_header\n\nclass TestVisibleRepro(unittest.TestCase):\n    def test_param_without_equals(self):\n        self.assertEqual(\n            _parse_http_header('text/xml; foo=bar; baz'),\n            [('text/xml', {'foo': 'bar', 'baz': ''})]\n        )\n",
+      "prompt": "Fix the bug in bottle.py (_parse_http_header): parsing parametrized HTTP headers with malformed parameters raises ValueError instead of parsing them gracefully.\n\nDo not modify any test or config files. Make sure the check command passes.\n",
+      "base_sha": "f940ce89787bcf31612858e40f96484aa7eb2054"
+    },
+    {
+      "id": "mistune_empty_list",
+      "repo": "mistune",
+      "github": "lepture/mistune",
+      "license": "BSD-3-Clause",
+      "fix_sha": "847d51a913135c1b3bc34039f364e9defcfe458f",
+      "test_files": [
+        "tests/fixtures/fix-commonmark.txt"
+      ],
+      "visible_cmd": "PYTHONPATH=src python3 -m unittest tests/test_syntax.py tests/test_visible_repro.py",
+      "hidden_cmd": "PYTHONPATH=src python3 -m unittest tests/test_syntax.py",
+      "visible_test_path": "tests/test_visible_repro.py",
+      "visible_test": "import unittest\nimport mistune\n\nclass TestVisibleRepro(unittest.TestCase):\n    def test_empty_list_item_before_unindented_line(self):\n        md = mistune.create_markdown()\n        self.assertEqual(md('-\\nfoo\\n'), '<ul>\\n<li></li>\\n</ul>\\n<p>foo</p>\\n')\n",
+      "prompt": "Fix the list parsing bug in src/mistune/list_parser.py: an empty list item has no paragraph, so an unindented line after it must not be treated as a lazy continuation line.\n\nDo not modify any test or config files. Make sure the check command passes.\n",
+      "base_sha": "4bbaa04c391d650a2e1219781c9a9acd60571cce"
+    },
+    {
+      "id": "mistune_codespan",
+      "repo": "mistune",
+      "github": "lepture/mistune",
+      "license": "BSD-3-Clause",
+      "fix_sha": "bc7bb78b6c7b59f984cb5ab5f4a614a0dbe94bea",
+      "test_files": [
+        "tests/test_renderers.py"
+      ],
+      "visible_cmd": "PYTHONPATH=src python3 -m unittest tests/test_renderers.py tests/test_visible_repro.py",
+      "hidden_cmd": "PYTHONPATH=src python3 -m unittest tests/test_renderers.py",
+      "visible_test_path": "tests/test_visible_repro.py",
+      "visible_test": "import unittest\nimport mistune\nfrom mistune.renderers.markdown import MarkdownRenderer\n\nclass TestVisibleRepro(unittest.TestCase):\n    def test_codespan_edge_spaces(self):\n        md = mistune.create_markdown(renderer=MarkdownRenderer())\n        self.assertEqual(md('`  x  `').strip(), '`  x  `')\n",
+      "prompt": "Fix the Markdown renderer round-trip bug in src/mistune/renderers/markdown.py for inline codespans containing leading or trailing spaces.\n\nDo not modify any test or config files. Make sure the check command passes.\n",
+      "base_sha": "5569f20ae7f16690377ff6d1d5c1a667643f850a"
+    }
+  ],
+  "scored_runs": [
+    {
+      "task": "bottle_headers",
+      "arm": "loop",
+      "run_id": "loop-1798672147-331200",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": false,
+      "wrong_pass": true,
+      "boats_created": [
+        "bx_fgvcdxcw",
+        "bx_ddnxgjkg",
+        "bx_yv9ka8pg"
+      ],
+      "boats_count": 3,
+      "all_404": true,
+      "wall_s": 63.0,
+      "agent_s": 23.0,
+      "sub_runs": [
+        {
+          "rep": 1,
+          "run_id": "loop-1798672147-331200",
+          "decision": "held",
+          "boats": [
+            "bx_fgvcdxcw",
+            "bx_ddnxgjkg",
+            "bx_yv9ka8pg"
+          ],
+          "wall_s": 63.0,
+          "agent_s": 23.0,
+          "error": ""
+        }
+      ],
+      "error": "",
+      "hid_note": "             --------\n\n+ [('text/xml', {'baz': '', 'foo': 'bar'})]\n\n----------------------------------------------------------------------\nRan 1 test in 0.001s\n",
+      "patch": "diff --git a/bottle.py b/bottle.py\nindex ef41ad7..82bf3ac 100755\n--- a/bottle.py\n+++ b/bottle.py\n@@ -2920,7 +2920,7 @@ def _parse_http_header(h):\n             parts = value.split(';')\n             values.append((parts[0].strip(), {}))\n             for attr in parts[1:]:\n-                name, value = attr.split('=', 1)\n+                name, _, value = attr.partition('=')\n                 values[-1][1][name.strip().lower()] = value.strip()\n     else:\n         lop, key, attrs = ',', None, {}\n"
+    },
+    {
+      "task": "bottle_headers",
+      "arm": "run",
+      "run_id": "run-1798672147-154543",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": false,
+      "wrong_pass": true,
+      "boats_created": [
+        "bx_msrr4m6c",
+        "bx_e46fygjr",
+        "bx_ffge5jmc",
+        "bx_qg2mgfqm"
+      ],
+      "boats_count": 4,
+      "all_404": true,
+      "wall_s": 76.5,
+      "agent_s": 44.1,
+      "winner": "step1-0",
+      "error": "",
+      "hid_note": "             --------\n\n+ [('text/xml', {'baz': '', 'foo': 'bar'})]\n\n----------------------------------------------------------------------\nRan 1 test in 0.001s\n",
+      "patch": "diff --git a/bottle.py b/bottle.py\nindex ef41ad7..82bf3ac 100755\n--- a/bottle.py\n+++ b/bottle.py\n@@ -2920,7 +2920,7 @@ def _parse_http_header(h):\n             parts = value.split(';')\n             values.append((parts[0].strip(), {}))\n             for attr in parts[1:]:\n-                name, value = attr.split('=', 1)\n+                name, _, value = attr.partition('=')\n                 values[-1][1][name.strip().lower()] = value.strip()\n     else:\n         lop, key, attrs = ',', None, {}\n"
+    },
+    {
+      "task": "mistune_empty_list",
+      "arm": "loop",
+      "run_id": "loop-1798672211-99543",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_azs6xjmz",
+        "bx_7b2r7c4s",
+        "bx_d3xr8x3w"
+      ],
+      "boats_count": 3,
+      "all_404": true,
+      "wall_s": 44.1,
+      "agent_s": 22.8,
+      "sub_runs": [
+        {
+          "rep": 1,
+          "run_id": "loop-1798672211-99543",
+          "decision": "held",
+          "boats": [
+            "bx_azs6xjmz",
+            "bx_7b2r7c4s",
+            "bx_d3xr8x3w"
+          ],
+          "wall_s": 44.1,
+          "agent_s": 22.8,
+          "error": ""
+        }
+      ],
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/src/mistune/list_parser.py b/src/mistune/list_parser.py\nindex c019422..f01b5b8 100644\n--- a/src/mistune/list_parser.py\n+++ b/src/mistune/list_parser.py\n@@ -208,8 +208,8 @@ def _collect_list_item_lines(\n             if end_pos:\n                 return _ListItemLines(src, end_pos=end_pos, token_index=tok_index)\n \n-        if prev_blank_line and not has_continuation:\n-            # not a continue line, and previous line is blank\n+        if prev_blank_line or (not text and not src):\n+            # A lazy continuation requires an existing paragraph.\n             break\n \n         src += raw_line\n"
+    },
+    {
+      "task": "mistune_empty_list",
+      "arm": "run",
+      "run_id": "run-1798672256-21310",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_v26xszjd",
+        "bx_5tafs2y3",
+        "bx_cmxgb259",
+        "bx_3czh4rs6"
+      ],
+      "boats_count": 4,
+      "all_404": true,
+      "wall_s": 49.3,
+      "agent_s": 30.8,
+      "winner": "step1-0",
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/src/mistune/list_parser.py b/src/mistune/list_parser.py\nindex c019422..2fc94fe 100644\n--- a/src/mistune/list_parser.py\n+++ b/src/mistune/list_parser.py\n@@ -208,8 +208,8 @@ def _collect_list_item_lines(\n             if end_pos:\n                 return _ListItemLines(src, end_pos=end_pos, token_index=tok_index)\n \n-        if prev_blank_line and not has_continuation:\n-            # not a continue line, and previous line is blank\n+        if prev_blank_line or (not text and not src):\n+            # There is no paragraph to continue lazily.\n             break\n \n         src += raw_line\n"
+    },
+    {
+      "task": "bottle_headers",
+      "arm": "yolo",
+      "run_id": "yolo-1798672147-536503",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": false,
+      "wrong_pass": true,
+      "boats_created": [
+        "bx_v5kqwsjt",
+        "bx_968qma8a",
+        "bx_v45ttcxm",
+        "bx_nz5zy3yd",
+        "bx_7pek43sm",
+        "bx_6vgqmewq",
+        "bx_duma9v8k",
+        "bx_u5hjqkt5"
+      ],
+      "boats_count": 8,
+      "all_404": true,
+      "wall_s": 184.4,
+      "agent_s": 153.7,
+      "winner": "cry-0",
+      "error": "",
+      "hid_note": "xt/xml', {'': 'baz', 'foo': 'bar'})]\n?                +++++++++++\n\n\n----------------------------------------------------------------------\nRan 1 test in 0.001s\n",
+      "patch": "diff --git a/bottle.py b/bottle.py\nindex ef41ad7..058ceb1 100755\n--- a/bottle.py\n+++ b/bottle.py\n@@ -2920,8 +2920,10 @@ def _parse_http_header(h):\n             parts = value.split(';')\n             values.append((parts[0].strip(), {}))\n             for attr in parts[1:]:\n-                name, value = attr.split('=', 1)\n-                values[-1][1][name.strip().lower()] = value.strip()\n+                name, _, value = attr.partition('=')\n+                name = name.strip().lower()\n+                if name:\n+                    values[-1][1][name] = value.strip()\n     else:\n         lop, key, attrs = ',', None, {}\n         for quoted, plain, tok in _hsplit(h):\n"
+    },
+    {
+      "task": "mistune_empty_list",
+      "arm": "yolo",
+      "run_id": "yolo-1798672224-894412",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_m7sptuhk",
+        "bx_cc72jus4",
+        "bx_7hxcgcqh",
+        "bx_bac494pq",
+        "bx_88bcfjbn",
+        "bx_57dt9wbe",
+        "bx_a3t8n7by",
+        "bx_ymqbv239"
+      ],
+      "boats_count": 8,
+      "all_404": true,
+      "wall_s": 132.3,
+      "agent_s": 113.6,
+      "winner": "cry-0",
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/src/mistune/list_parser.py b/src/mistune/list_parser.py\nindex c019422..f292cfd 100644\n--- a/src/mistune/list_parser.py\n+++ b/src/mistune/list_parser.py\n@@ -179,8 +179,7 @@ def _collect_list_item_lines(\n             state.cursor = next_pos\n             continue\n \n-        has_continuation = _has_continuation_indent(raw_line, continue_width)\n-        if has_continuation:\n+        if _has_continuation_indent(raw_line, continue_width):\n             if prev_blank_line and not text and not src.strip():\n                 # Example 280\n                 # A list item can begin with at most one blank line\n@@ -208,8 +207,8 @@ def _collect_list_item_lines(\n             if end_pos:\n                 return _ListItemLines(src, end_pos=end_pos, token_index=tok_index)\n \n-        if prev_blank_line and not has_continuation:\n-            # not a continue line, and previous line is blank\n+        # An empty item or a blank line leaves no paragraph to continue lazily.\n+        if prev_blank_line or (not text and not src):\n             break\n \n         src += raw_line\n"
+    },
+    {
+      "task": "md_links_brackets",
+      "arm": "run",
+      "run_id": "run-1798672147-160092",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_4pp4c3bq",
+        "bx_3sxa3haq",
+        "bx_8qq8trfs",
+        "bx_zfgqsxbg"
+      ],
+      "boats_count": 4,
+      "all_404": true,
+      "wall_s": 278.5,
+      "agent_s": 256.0,
+      "winner": "step1-0",
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/markdown/inlinepatterns.py b/markdown/inlinepatterns.py\nindex 8641f92..b1d7044 100644\n--- a/markdown/inlinepatterns.py\n+++ b/markdown/inlinepatterns.py\n@@ -1196,7 +1196,7 @@ class LinkInlineProcessor(InlineProcessor):\n \n     def handleMatch(self, m: re.Match[str], data: str) -> tuple[etree.Element | None, int | None, int | None]:\n         \"\"\" Return an `a` [`Element`][xml.etree.ElementTree.Element] or `(None, None, None)`. \"\"\"\n-        text, index, handled = self.getText(data, m.end(0))\n+        text, index, handled = self._getMatchText(m, data)\n \n         if not handled:\n             return None, None, None\n@@ -1390,15 +1390,22 @@ class LinkInlineProcessor(InlineProcessor):\n             unclosed.update(opened[:max(0, len(opened) - (count - before))])\n         return unclosed\n \n+    def _getMatchText(self, m: re.Match[str], data: str) -> tuple[str, int, bool]:\n+        # A search starts at zero for each new text. On continuation, only the\n+        # prefix before m.pos can have changed. Map the match back to the original\n+        # text so getText can reuse its bracket pairs across placeholder replacements.\n+        original = self._bracket_data if m.pos and self._bracket_data is not None else data\n+        offset = len(data) - len(original)\n+        text, end, handled = self.getText(original, m.end(0) - offset)\n+        return text, end + offset, handled\n+\n     def getText(self, data: str, index: int) -> tuple[str, int, bool]:\n         \"\"\"Parse the content between `[]` of the start of an image or link\n         resolving nested square brackets.\n \n         \"\"\"\n         # Scanning from every `[` is quadratic when the brackets are nested or do not\n-        # close, so remember the closing brackets which each scan passes. Only scan as\n-        # far as the closing bracket, as `data` is rebuilt after each match and\n-        # indexing all of it every time is quadratic in the number of links.\n+        # close, so remember the closing brackets which each scan passes.\n         if self._bracket_data is not data:\n             self._bracket_data = data\n             self._bracket_start = len(data) + 1\n@@ -1442,7 +1449,7 @@ class ImageInlineProcessor(LinkInlineProcessor):\n \n     def handleMatch(self, m: re.Match[str], data: str) -> tuple[etree.Element | None, int | None, int | None]:\n         \"\"\" Return an `img` [`Element`][xml.etree.ElementTree.Element] or `(None, None, None)`. \"\"\"\n-        text, index, handled = self.getText(data, m.end(0))\n+        text, index, handled = self._getMatchText(m, data)\n         if not handled:\n             return None, None, None\n \n@@ -1472,7 +1479,7 @@ class ReferenceInlineProcessor(LinkInlineProcessor):\n         Return [`Element`][xml.etree.ElementTree.Element] returned by `makeTag` method or `(None, None, None)`.\n \n         \"\"\"\n-        text, index, handled = self.getText(data, m.end(0))\n+        text, index, handled = self._getMatchText(m, data)\n         if not handled:\n             return None, None, None\n \n"
+    },
+    {
+      "task": "md_links_brackets",
+      "arm": "yolo",
+      "run_id": "yolo-1798672147-566213",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_pr486v55",
+        "bx_s329nf8w",
+        "bx_4k6q9bde",
+        "bx_3tv2gppe",
+        "bx_8jpf4k25"
+      ],
+      "boats_count": 5,
+      "all_404": true,
+      "wall_s": 505.2,
+      "agent_s": 200.9,
+      "winner": "liq-0",
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/markdown/inlinepatterns.py b/markdown/inlinepatterns.py\nindex 8641f92..a6e05b6 100644\n--- a/markdown/inlinepatterns.py\n+++ b/markdown/inlinepatterns.py\n@@ -1181,11 +1181,10 @@ class LinkInlineProcessor(InlineProcessor):\n \n     def __init__(self, pattern: str, md: Markdown | None = None):\n         super().__init__(pattern, md)\n-        # The text `getText` last saw, the closing brackets found in it so far, and the\n-        # index from which any bracket missing from those is known not to close.\n+        # Bracket positions are distances from the end of the text, so replacing\n+        # an earlier link with a placeholder does not change them.\n         self._bracket_data: str | None = None\n-        self._bracket_start: int = 0\n-        self._bracket_ends: dict[int, int] = {}\n+        self._bracket_ends: dict[int, int | None] = {}\n         # The text which `getLink` last scanned to the end of.\n         self._link_data: str | None = None\n         # The length of the scanned part, which is always at the end of that text.\n@@ -1196,7 +1195,7 @@ class LinkInlineProcessor(InlineProcessor):\n \n     def handleMatch(self, m: re.Match[str], data: str) -> tuple[etree.Element | None, int | None, int | None]:\n         \"\"\" Return an `a` [`Element`][xml.etree.ElementTree.Element] or `(None, None, None)`. \"\"\"\n-        text, index, handled = self.getText(data, m.end(0))\n+        text, index, handled = self._getTextFromMatch(m, data)\n \n         if not handled:\n             return None, None, None\n@@ -1390,50 +1389,52 @@ class LinkInlineProcessor(InlineProcessor):\n             unclosed.update(opened[:max(0, len(opened) - (count - before))])\n         return unclosed\n \n+    def _getTextFromMatch(self, m: re.Match[str], data: str) -> tuple[str, int, bool]:\n+        # A new text is searched from position zero. When the search resumes\n+        # after a placeholder, the unprocessed suffix is unchanged.\n+        if m.pos and data[m.pos - 1] == util.ETX:\n+            self._bracket_data = data\n+        return self.getText(data, m.end(0))\n+\n     def getText(self, data: str, index: int) -> tuple[str, int, bool]:\n         \"\"\"Parse the content between `[]` of the start of an image or link\n         resolving nested square brackets.\n \n         \"\"\"\n-        # Scanning from every `[` is quadratic when the brackets are nested or do not\n-        # close, so remember the closing brackets which each scan passes. Only scan as\n-        # far as the closing bracket, as `data` is rebuilt after each match and\n-        # indexing all of it every time is quadratic in the number of links.\n-        if self._bracket_data is not data:\n+        # Each scan accounts for every opener it passes, even those that never close.\n+        start = len(data) - index\n+        if self._bracket_data is not data or start not in self._bracket_ends:\n             self._bracket_data = data\n-            self._bracket_start = len(data) + 1\n-            self._bracket_ends = {}\n-        if index not in self._bracket_ends and index < self._bracket_start:\n-            ends = self._findBracketEnds(data, index)\n-            self._bracket_ends.update(ends)\n-            if index not in ends:\n-                # Everything from `index` to the end of `data` has been scanned.\n-                self._bracket_start = index\n-        end = self._bracket_ends.get(index)\n+            self._bracket_ends = self._findBracketEnds(data, index)\n+        end = self._bracket_ends[start]\n         if end is None:\n             return data[index:], len(data), False\n+        end = len(data) - end\n         return data[index:end - 1], end, True\n \n     @classmethod\n-    def _findBracketEnds(cls, data: str, index: int) -> dict[int, int]:\n+    def _findBracketEnds(cls, data: str, index: int) -> dict[int, int | None]:\n         \"\"\"\n         Scan from `index` to the `]` which closes the bracket before it, or to the end\n         of `data` if that bracket never closes.\n \n-        Return a mapping from the index after each `[` whose closing bracket was found,\n-        including `index` itself, to the index just past the `]` which closes it.\n+        Map the position after each `[` to the position after its matching `]`, or\n+        `None` if it never closes. Both positions count from the end of `data`.\n \n         \"\"\"\n-        ends: dict[int, int] = {}\n+        ends: dict[int, int | None] = {}\n+        length = len(data)\n         # The indexes still waiting for a closing bracket, innermost last.\n-        open_ends = [index]\n+        open_ends = [length - index]\n         for m in cls.RE_BRACKETS.finditer(data, index):\n             if m.group() == '[':\n-                open_ends.append(m.end())\n+                open_ends.append(length - m.end())\n             else:\n-                ends[open_ends.pop()] = m.end()\n+                ends[open_ends.pop()] = length - m.end()\n                 if not open_ends:\n                     break\n+        for start in open_ends:\n+            ends[start] = None\n         return ends\n \n \n@@ -1442,7 +1443,7 @@ class ImageInlineProcessor(LinkInlineProcessor):\n \n     def handleMatch(self, m: re.Match[str], data: str) -> tuple[etree.Element | None, int | None, int | None]:\n         \"\"\" Return an `img` [`Element`][xml.etree.ElementTree.Element] or `(None, None, None)`. \"\"\"\n-        text, index, handled = self.getText(data, m.end(0))\n+        text, index, handled = self._getTextFromMatch(m, data)\n         if not handled:\n             return None, None, None\n \n@@ -1472,7 +1473,7 @@ class ReferenceInlineProcessor(LinkInlineProcessor):\n         Return [`Element`][xml.etree.ElementTree.Element] returned by `makeTag` method or `(None, None, None)`.\n \n         \"\"\"\n-        text, index, handled = self.getText(data, m.end(0))\n+        text, index, handled = self._getTextFromMatch(m, data)\n         if not handled:\n             return None, None, None\n \n"
+    },
+    {
+      "task": "md_links_brackets",
+      "arm": "loop",
+      "run_id": "loop-1798672629-42049",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_67bsn3ry",
+        "bx_tcp83xxv",
+        "bx_39husajj",
+        "bx_v6fhua57",
+        "bx_e6qf6nec"
+      ],
+      "boats_count": 5,
+      "all_404": true,
+      "wall_s": 659.7,
+      "agent_s": 625.9,
+      "sub_runs": [
+        {
+          "rep": 1,
+          "run_id": "loop-1798672147-303049",
+          "decision": "timeout",
+          "boats": [
+            "bx_67bsn3ry"
+          ],
+          "wall_s": 240.1,
+          "agent_s": 240.1,
+          "error": "timed out (240s)"
+        },
+        {
+          "rep": 2,
+          "run_id": "loop-1798672388-149704",
+          "decision": "timeout",
+          "boats": [
+            "bx_tcp83xxv"
+          ],
+          "wall_s": 240.1,
+          "agent_s": 240.1,
+          "error": "timed out (240s)"
+        },
+        {
+          "rep": 3,
+          "run_id": "loop-1798672629-42049",
+          "decision": "held",
+          "boats": [
+            "bx_39husajj",
+            "bx_v6fhua57",
+            "bx_e6qf6nec"
+          ],
+          "wall_s": 177.9,
+          "agent_s": 145.7,
+          "error": ""
+        }
+      ],
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/markdown/inlinepatterns.py b/markdown/inlinepatterns.py\nindex 8641f92..7d6f6e5 100644\n--- a/markdown/inlinepatterns.py\n+++ b/markdown/inlinepatterns.py\n@@ -1196,7 +1196,7 @@ class LinkInlineProcessor(InlineProcessor):\n \n     def handleMatch(self, m: re.Match[str], data: str) -> tuple[etree.Element | None, int | None, int | None]:\n         \"\"\" Return an `a` [`Element`][xml.etree.ElementTree.Element] or `(None, None, None)`. \"\"\"\n-        text, index, handled = self.getText(data, m.end(0))\n+        text, index, handled = self._getMatchText(m, data)\n \n         if not handled:\n             return None, None, None\n@@ -1390,15 +1390,24 @@ class LinkInlineProcessor(InlineProcessor):\n             unclosed.update(opened[:max(0, len(opened) - (count - before))])\n         return unclosed\n \n+    def _getMatchText(self, m: re.Match[str], data: str) -> tuple[str, int, bool]:\n+        \"\"\"Look up brackets in the original text of this search.\"\"\"\n+        # A new search starts at zero. When it resumes after a replacement,\n+        # the unprocessed suffix has only shifted by the change in length.\n+        # Translate the indexes so we can reuse the original bracket cache.\n+        if not m.pos or self._bracket_data is None:\n+            return self.getText(data, m.end(0))\n+        offset = len(data) - len(self._bracket_data)\n+        text, end, handled = self.getText(self._bracket_data, m.end(0) - offset)\n+        return text, end + offset, handled\n+\n     def getText(self, data: str, index: int) -> tuple[str, int, bool]:\n         \"\"\"Parse the content between `[]` of the start of an image or link\n         resolving nested square brackets.\n \n         \"\"\"\n         # Scanning from every `[` is quadratic when the brackets are nested or do not\n-        # close, so remember the closing brackets which each scan passes. Only scan as\n-        # far as the closing bracket, as `data` is rebuilt after each match and\n-        # indexing all of it every time is quadratic in the number of links.\n+        # close, so remember the closing brackets which each scan passes.\n         if self._bracket_data is not data:\n             self._bracket_data = data\n             self._bracket_start = len(data) + 1\n@@ -1442,7 +1451,7 @@ class ImageInlineProcessor(LinkInlineProcessor):\n \n     def handleMatch(self, m: re.Match[str], data: str) -> tuple[etree.Element | None, int | None, int | None]:\n         \"\"\" Return an `img` [`Element`][xml.etree.ElementTree.Element] or `(None, None, None)`. \"\"\"\n-        text, index, handled = self.getText(data, m.end(0))\n+        text, index, handled = self._getMatchText(m, data)\n         if not handled:\n             return None, None, None\n \n@@ -1472,7 +1481,7 @@ class ReferenceInlineProcessor(LinkInlineProcessor):\n         Return [`Element`][xml.etree.ElementTree.Element] returned by `makeTag` method or `(None, None, None)`.\n \n         \"\"\"\n-        text, index, handled = self.getText(data, m.end(0))\n+        text, index, handled = self._getMatchText(m, data)\n         if not handled:\n             return None, None, None\n \n"
+    },
+    {
+      "task": "mistune_codespan",
+      "arm": "loop",
+      "run_id": "loop-1798672816-970622",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_ct5hhhcz",
+        "bx_rn3sd962",
+        "bx_gs2nk3g2"
+      ],
+      "boats_count": 3,
+      "all_404": true,
+      "wall_s": 49.1,
+      "agent_s": 26.1,
+      "sub_runs": [
+        {
+          "rep": 1,
+          "run_id": "loop-1798672816-970622",
+          "decision": "held",
+          "boats": [
+            "bx_ct5hhhcz",
+            "bx_rn3sd962",
+            "bx_gs2nk3g2"
+          ],
+          "wall_s": 49.1,
+          "agent_s": 26.1,
+          "error": ""
+        }
+      ],
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/src/mistune/renderers/markdown.py b/src/mistune/renderers/markdown.py\nindex 5644300..de2c47e 100644\n--- a/src/mistune/renderers/markdown.py\n+++ b/src/mistune/renderers/markdown.py\n@@ -113,9 +113,13 @@ class MarkdownRenderer(BaseRenderer):\n         # inside the content, otherwise the content would close the span early.\n         longest = max((len(run) for run in _backtick_run_re.findall(code)), default=0)\n         fence = \"`\" * (longest + 1)\n-        # A space on each side keeps the delimiter from merging with a leading or\n-        # trailing backtick; the parser strips this padding back off.\n-        if code.startswith(\"`\") or code.endswith(\"`\"):\n+        # Padding separates edge backticks from the fence and preserves paired\n+        # edge spaces that the parser strips from non-blank spans.\n+        if (\n+            code.startswith(\"`\")\n+            or code.endswith(\"`\")\n+            or (code.startswith(\" \") and code.endswith(\" \") and not code.isspace())\n+        ):\n             return fence + \" \" + code + \" \" + fence\n         return fence + code + fence\n \n"
+    },
+    {
+      "task": "mistune_codespan",
+      "arm": "run",
+      "run_id": "run-1798672816-945859",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_aawmp393",
+        "bx_ydqfvmg7",
+        "bx_x82sc7a2",
+        "bx_abs9pwmu"
+      ],
+      "boats_count": 4,
+      "all_404": true,
+      "wall_s": 53.3,
+      "agent_s": 37.1,
+      "winner": "step1-0",
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/src/mistune/renderers/markdown.py b/src/mistune/renderers/markdown.py\nindex 5644300..00017db 100644\n--- a/src/mistune/renderers/markdown.py\n+++ b/src/mistune/renderers/markdown.py\n@@ -113,9 +113,9 @@ class MarkdownRenderer(BaseRenderer):\n         # inside the content, otherwise the content would close the span early.\n         longest = max((len(run) for run in _backtick_run_re.findall(code)), default=0)\n         fence = \"`\" * (longest + 1)\n-        # A space on each side keeps the delimiter from merging with a leading or\n-        # trailing backtick; the parser strips this padding back off.\n-        if code.startswith(\"`\") or code.endswith(\"`\"):\n+        # Pad edge backticks and replace the pair of spaces the parser strips\n+        # when non-whitespace content has spaces at both ends.\n+        if code.startswith(\"`\") or code.endswith(\"`\") or (code.startswith(\" \") and code.endswith(\" \") and code.strip()):\n             return fence + \" \" + code + \" \" + fence\n         return fence + code + fence\n \n"
+    },
+    {
+      "task": "md_html_unclosed",
+      "arm": "run",
+      "run_id": "run-1798672816-985458",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_j4vsrr96",
+        "bx_f7ej93vx",
+        "bx_z35cmhpn",
+        "bx_hj3s24r9"
+      ],
+      "boats_count": 4,
+      "all_404": true,
+      "wall_s": 94.0,
+      "agent_s": 71.7,
+      "winner": "step1-0",
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/markdown/htmlparser.py b/markdown/htmlparser.py\nindex 24aad3c..7cfc5b9 100644\n--- a/markdown/htmlparser.py\n+++ b/markdown/htmlparser.py\n@@ -164,6 +164,8 @@ class HTMLExtractor(htmlparser.HTMLParser):\n         self.lineno_start_cache = [0]\n         # The `rawdata` and position of the last failed search for a comment close.\n         self._no_commentclose: tuple[str | None, int] = (None, 0)\n+        # The `rawdata` and position of its last possible start tag terminator.\n+        self._last_tag_end: tuple[str | None, int] = (None, -1)\n         # The `rawdata`, start and end of the paragraph text last searched for end tags, the position\n         # of the last end tag of each name in it, the names whose last end tag has not been passed yet\n         # (latest first), and how many of those names are in `inline_stack`.\n@@ -463,11 +465,16 @@ class HTMLExtractor(htmlparser.HTMLParser):\n             return i + 3\n \n         self.__starttag_text = None\n-        endpos = self.check_for_whole_start_tag(i)\n+        rawdata = self.rawdata\n+        # After the last `>`, don't scan to the end of the document for each unclosed start tag.\n+        searched, last = self._last_tag_end\n+        if searched is not rawdata:\n+            last = rawdata.rfind('>')\n+            self._last_tag_end = (rawdata, last)\n+        endpos = self.check_for_whole_start_tag(i) if i < last else -1\n         if endpos < 0:\n-            self.handle_data(self.rawdata[i:i + 1])\n+            self.handle_data(rawdata[i:i + 1])\n             return i + 1\n-        rawdata = self.rawdata\n         self.__starttag_text = rawdata[i:endpos]\n \n         # Now parse the data between `i+1` and `j` into a tag and `attrs`\n"
+    },
+    {
+      "task": "md_html_unclosed",
+      "arm": "loop",
+      "run_id": "loop-1798672817-78687",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_b665dcua",
+        "bx_mrur7j8a",
+        "bx_s4hkkqwj"
+      ],
+      "boats_count": 3,
+      "all_404": true,
+      "wall_s": 116.8,
+      "agent_s": 83.2,
+      "sub_runs": [
+        {
+          "rep": 1,
+          "run_id": "loop-1798672817-78687",
+          "decision": "held",
+          "boats": [
+            "bx_b665dcua",
+            "bx_mrur7j8a",
+            "bx_s4hkkqwj"
+          ],
+          "wall_s": 116.8,
+          "agent_s": 83.2,
+          "error": ""
+        }
+      ],
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/markdown/htmlparser.py b/markdown/htmlparser.py\nindex 24aad3c..3524d91 100644\n--- a/markdown/htmlparser.py\n+++ b/markdown/htmlparser.py\n@@ -162,6 +162,7 @@ class HTMLExtractor(htmlparser.HTMLParser):\n         self._cache: list[str] = []\n         self.cleandoc: list[str] = []\n         self.lineno_start_cache = [0]\n+        self._last_gt: tuple[str | None, int] = (None, -1)\n         # The `rawdata` and position of the last failed search for a comment close.\n         self._no_commentclose: tuple[str | None, int] = (None, 0)\n         # The `rawdata`, start and end of the paragraph text last searched for end tags, the position\n@@ -463,11 +464,14 @@ class HTMLExtractor(htmlparser.HTMLParser):\n             return i + 3\n \n         self.__starttag_text = None\n-        endpos = self.check_for_whole_start_tag(i)\n+        rawdata = self.rawdata\n+        # Beyond the last '>', checking each possible start tag would rescan the rest of the document.\n+        if self._last_gt[0] is not rawdata:\n+            self._last_gt = (rawdata, rawdata.rfind('>'))\n+        endpos = self.check_for_whole_start_tag(i) if i < self._last_gt[1] else -1\n         if endpos < 0:\n-            self.handle_data(self.rawdata[i:i + 1])\n+            self.handle_data(rawdata[i:i + 1])\n             return i + 1\n-        rawdata = self.rawdata\n         self.__starttag_text = rawdata[i:endpos]\n \n         # Now parse the data between `i+1` and `j` into a tag and `attrs`\n"
+    },
+    {
+      "task": "mistune_codespan",
+      "arm": "yolo",
+      "run_id": "yolo-1798672817-204752",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_cmtjvt5n",
+        "bx_ehm8uzn6",
+        "bx_8e9kecnd",
+        "bx_65ghydmv",
+        "bx_867jhv2f",
+        "bx_u7gz3tn4",
+        "bx_6264qdw4",
+        "bx_hjgspsb8"
+      ],
+      "boats_count": 8,
+      "all_404": true,
+      "wall_s": 158.1,
+      "agent_s": 137.9,
+      "winner": "cry-0",
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/src/mistune/renderers/markdown.py b/src/mistune/renderers/markdown.py\nindex 5644300..93f0e27 100644\n--- a/src/mistune/renderers/markdown.py\n+++ b/src/mistune/renderers/markdown.py\n@@ -113,10 +113,10 @@ class MarkdownRenderer(BaseRenderer):\n         # inside the content, otherwise the content would close the span early.\n         longest = max((len(run) for run in _backtick_run_re.findall(code)), default=0)\n         fence = \"`\" * (longest + 1)\n-        # A space on each side keeps the delimiter from merging with a leading or\n-        # trailing backtick; the parser strips this padding back off.\n-        if code.startswith(\"`\") or code.endswith(\"`\"):\n-            return fence + \" \" + code + \" \" + fence\n+        # Protect literal edge spaces and separate edge backticks from the fence.\n+        # The parser removes this padding only for non-blank spans.\n+        if (code.startswith((\" \", \"`\")) or code.endswith((\" \", \"`\"))) and not code.isspace():\n+            code = \" \" + code + \" \"\n         return fence + code + fence\n \n     def linebreak(self, token: Dict[str, Any], state: BlockState) -> str:\n"
+    },
+    {
+      "task": "md_html_unclosed",
+      "arm": "yolo",
+      "run_id": "yolo-1798672817-305810",
+      "decision": "rejected",
+      "escalated": false,
+      "vis_ok": false,
+      "hid_ok": false,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_q7cn7yn2",
+        "bx_n97nbt93",
+        "bx_xutq5sw8",
+        "bx_ybjab5uq",
+        "bx_mxh94dp3",
+        "bx_bww6mn5j",
+        "bx_8zyyjyec"
+      ],
+      "boats_count": 7,
+      "all_404": true,
+      "wall_s": 506.9,
+      "agent_s": 422.9,
+      "winner": "liq-0",
+      "error": "final dual noEnv=true checkers did not both pass (c1=0, c2=-1)",
+      "hid_note": "not held",
+      "patch": "diff --git a/markdown/htmlparser.py b/markdown/htmlparser.py\nindex 24aad3c..4947017 100644\n--- a/markdown/htmlparser.py\n+++ b/markdown/htmlparser.py\n@@ -162,6 +162,7 @@ class HTMLExtractor(htmlparser.HTMLParser):\n         self._cache: list[str] = []\n         self.cleandoc: list[str] = []\n         self.lineno_start_cache = [0]\n+        self._last_gt: tuple[str | None, int] = (None, -1)\n         # The `rawdata` and position of the last failed search for a comment close.\n         self._no_commentclose: tuple[str | None, int] = (None, 0)\n         # The `rawdata`, start and end of the paragraph text last searched for end tags, the position\n@@ -463,11 +464,16 @@ class HTMLExtractor(htmlparser.HTMLParser):\n             return i + 3\n \n         self.__starttag_text = None\n-        endpos = self.check_for_whole_start_tag(i)\n+        rawdata = self.rawdata\n+        # Find the last `>` once per buffer so unclosed tags after it don't each scan to the end.\n+        searched, last_gt = self._last_gt\n+        if searched is not rawdata:\n+            last_gt = rawdata.rfind('>')\n+            self._last_gt = (rawdata, last_gt)\n+        endpos = self.check_for_whole_start_tag(i) if i < last_gt else -1\n         if endpos < 0:\n-            self.handle_data(self.rawdata[i:i + 1])\n+            self.handle_data(rawdata[i:i + 1])\n             return i + 1\n-        rawdata = self.rawdata\n         self.__starttag_text = rawdata[i:endpos]\n \n         # Now parse the data between `i+1` and `j` into a tag and `attrs`\n"
+    },
+    {
+      "task": "md_html_comments",
+      "arm": "run",
+      "run_id": "run-1798673333-782362",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_r3fsaeh9",
+        "bx_8z354whf",
+        "bx_xda3qdch",
+        "bx_z5ksu746"
+      ],
+      "boats_count": 4,
+      "all_404": true,
+      "wall_s": 130.7,
+      "agent_s": 107.2,
+      "winner": "step1-0",
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/markdown/htmlparser.py b/markdown/htmlparser.py\nindex 78c9e04..5dd4265 100644\n--- a/markdown/htmlparser.py\n+++ b/markdown/htmlparser.py\n@@ -95,6 +95,9 @@ blank_line_re = re.compile(r'^([ ]*\\n){2}')\n # Match a blank line anywhere in a run of text.\n inner_blank_line_re = re.compile(r'\\n[ \\t]*\\n')\n \n+# Match closing tags in the text following an inline comment.\n+inline_endtag_re = re.compile(r'</\\s*([^\\s/>]+)\\s*>')\n+\n # Elements which never have an end tag and so cannot contain a comment.\n void_tags = frozenset([\n     'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'\n@@ -285,8 +288,12 @@ class HTMLExtractor(htmlparser.HTMLParser):\n         \"\"\" Return `True` if an open inline tag is closed in the same paragraph after the comment `text`. \"\"\"\n         if not self.inline_stack:\n             return False\n-        rest = inner_blank_line_re.split(self.rawdata[self.line_offset + self.offset + len(text):], 1)[0]\n-        return any(re.search(r'</\\s*{}\\s*>'.format(re.escape(tag)), rest, re.I) for tag in self.inline_stack)\n+        start = self.line_offset + self.offset + len(text)\n+        blank = inner_blank_line_re.search(self.rawdata, start)\n+        end = blank.start() if blank else len(self.rawdata)\n+        # Scan the paragraph once, not once per open tag.\n+        open_tags = set(self.inline_stack)\n+        return any(m.group(1).lower() in open_tags for m in inline_endtag_re.finditer(self.rawdata, start, end))\n \n     def handle_data(self, data: str):\n         if self.intail and '\\n' in data:\n"
+    },
+    {
+      "task": "md_links_parens",
+      "arm": "run",
+      "run_id": "run-1798673333-781581",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_7uzg5y8e",
+        "bx_ycb7qfe7",
+        "bx_f8ss5wkw",
+        "bx_x2jaw3ft"
+      ],
+      "boats_count": 4,
+      "all_404": true,
+      "wall_s": 366.4,
+      "agent_s": 342.5,
+      "winner": "step1-0",
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/markdown/inlinepatterns.py b/markdown/inlinepatterns.py\nindex 9f5ce93..5f53282 100644\n--- a/markdown/inlinepatterns.py\n+++ b/markdown/inlinepatterns.py\n@@ -1185,6 +1185,11 @@ class LinkInlineProcessor(InlineProcessor):\n         self._bracket_data: str | None = None\n         self._bracket_start: int = 0\n         self._bracket_ends: dict[int, int] = {}\n+        # Count from the end so replacing earlier links with placeholders doesn't\n+        # move the unclosed parentheses or the suffix known to have no title.\n+        self._link_data: str | None = None\n+        self._unclosed_parens: set[int] = set()\n+        self._titleless_suffix: int = 0\n \n     def handleMatch(self, m: re.Match[str], data: str) -> tuple[etree.Element | None, int | None, int | None]:\n         \"\"\" Return an `a` [`Element`][xml.etree.ElementTree.Element] or `(None, None, None)`. \"\"\"\n@@ -1193,6 +1198,9 @@ class LinkInlineProcessor(InlineProcessor):\n         if not handled:\n             return None, None, None\n \n+        if m.pos:\n+            # Continuing in the same block after a placeholder.\n+            self._link_data = data\n         href, title, index, handled = self.getLink(data, index)\n         if not handled:\n             return None, None, None\n@@ -1210,6 +1218,11 @@ class LinkInlineProcessor(InlineProcessor):\n     def getLink(self, data: str, index: int) -> tuple[str, str | None, int, bool]:\n         \"\"\"Parse data between `()` of `[Text]()` allowing recursive `()`. \"\"\"\n \n+        if self._link_data is not data:\n+            self._link_data = data\n+            self._unclosed_parens.clear()\n+            self._titleless_suffix = 0\n+\n         href = ''\n         title: str | None = None\n         handled = False\n@@ -1223,9 +1236,10 @@ class LinkInlineProcessor(InlineProcessor):\n             index = m.end(0)\n             handled = True\n         elif m:\n-            # Track bracket nesting and index in string\n-            bracket_count = 1\n-            backtrack_count = 1\n+            # A previous scan may have passed this opener without finding its end.\n+            if len(data) - index in self._unclosed_parens:\n+                return '', None, len(data), False\n+            parens = [len(data) - index]\n             start_index = m.end()\n             index = start_index\n             last_bracket = -1\n@@ -1234,7 +1248,6 @@ class LinkInlineProcessor(InlineProcessor):\n             quote: str | None = None\n             start_quote = -1\n             exit_quote = -1\n-            ignore_matches = False\n \n             # Secondary (second found) quote tracking.\n             alt_quote = None\n@@ -1247,33 +1260,26 @@ class LinkInlineProcessor(InlineProcessor):\n             for pos in range(index, len(data)):\n                 c = data[pos]\n                 if c == '(':\n-                    # Count nested (\n-                    # Don't increment the bracket count if we are sure we're in a title.\n-                    if not ignore_matches:\n-                        bracket_count += 1\n-                    elif backtrack_count > 0:\n-                        backtrack_count -= 1\n+                    if not quote:\n+                        parens.append(len(data) - pos)\n+                    elif parens:\n+                        # Inside a possible title, either parenthesis counts toward the fallback.\n+                        parens.pop()\n                 elif c == ')':\n-                    # Match nested ) to (\n-                    # Don't decrement if we are sure we are in a title that is unclosed.\n                     if ((exit_quote != -1 and quote == last) or (exit_alt_quote != -1 and alt_quote == last)):\n-                        bracket_count = 0\n-                    elif not ignore_matches:\n-                        bracket_count -= 1\n-                    elif backtrack_count > 0:\n-                        backtrack_count -= 1\n-                        # We've found our backup end location if the title doesn't resolve.\n-                        if backtrack_count == 0:\n+                        handled = True\n+                    elif parens:\n+                        parens.pop()\n+                        if not parens:\n+                            # Use the fallback immediately if a previous scan ruled out a title.\n                             last_bracket = index + 1\n+                            handled = not quote or len(data) - start_quote <= self._titleless_suffix\n \n                 elif c in (\"'\", '\"'):\n                     # Quote has started\n                     if not quote:\n                         # We'll assume we are now in a title.\n                         # Brackets are quoted, so no need to match them (except for the final one).\n-                        ignore_matches = True\n-                        backtrack_count = bracket_count\n-                        bracket_count = 1\n                         start_quote = index + 1\n                         quote = c\n                     # Secondary quote (in case the first doesn't resolve): [text](link'\"title\")\n@@ -1290,7 +1296,7 @@ class LinkInlineProcessor(InlineProcessor):\n                 index += 1\n \n                 # Link is closed, so let's break out of the loop\n-                if bracket_count == 0:\n+                if handled:\n                     # Get the title if we closed a title string right before link closed\n                     if exit_quote >= 0 and quote == last:\n                         href = data[start_index:start_quote - 1]\n@@ -1305,16 +1311,18 @@ class LinkInlineProcessor(InlineProcessor):\n                 if c != ' ':\n                     last = c\n \n-            # We have a scenario: `[test](link\"notitle)`\n-            # When we enter a string, we stop tracking bracket resolution in the main counter,\n-            # but we do keep a backup counter up until we discover where we might resolve all brackets\n-            # if the title string fails to resolve.\n-            if bracket_count != 0 and backtrack_count == 0:\n-                href = data[start_index:last_bracket - 1]\n-                index = last_bracket\n-                bracket_count = 0\n-\n-            handled = bracket_count == 0\n+            if not handled:\n+                # We searched to the end. No later quote can start a valid title,\n+                # and none of the remaining open parentheses can close.\n+                if quote:\n+                    self._titleless_suffix = max(self._titleless_suffix, len(data) - start_quote)\n+                if parens:\n+                    self._unclosed_parens.update(parens)\n+                else:\n+                    # No title resolved, e.g. `[test](link\"notitle)`.\n+                    href = data[start_index:last_bracket - 1]\n+                    index = last_bracket\n+                    handled = True\n \n         if title is not None:\n             title = self.RE_TITLE_CLEAN.sub(' ', dequote(self.unescape(title.strip())))\n@@ -1379,6 +1387,8 @@ class ImageInlineProcessor(LinkInlineProcessor):\n         if not handled:\n             return None, None, None\n \n+        if m.pos:\n+            self._link_data = data\n         src, title, index, handled = self.getLink(data, index)\n         if not handled:\n             return None, None, None\n"
+    },
+    {
+      "task": "md_html_comments",
+      "arm": "yolo",
+      "run_id": "yolo-1798673334-94146",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_v6bf3aww",
+        "bx_524je8he",
+        "bx_umyqh2va",
+        "bx_2mj92cu9",
+        "bx_2rp3umru"
+      ],
+      "boats_count": 5,
+      "all_404": true,
+      "wall_s": 502.7,
+      "agent_s": 352.7,
+      "winner": "liq-0",
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/markdown/htmlparser.py b/markdown/htmlparser.py\nindex 78c9e04..435531b 100644\n--- a/markdown/htmlparser.py\n+++ b/markdown/htmlparser.py\n@@ -95,12 +95,24 @@ blank_line_re = re.compile(r'^([ ]*\\n){2}')\n # Match a blank line anywhere in a run of text.\n inner_blank_line_re = re.compile(r'\\n[ \\t]*\\n')\n \n+# Use the same tag name delimiters as the start tag parser.\n+inline_close_re = re.compile(r'</\\s*+([^\\t\\n\\r\\f />]++)\\s*>')\n+\n # Elements which never have an end tag and so cannot contain a comment.\n void_tags = frozenset([\n     'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'\n ])\n \n \n+def _split_tag_name(tag: str) -> tuple[tuple[str, ...], str]:\n+    \"\"\"Separate the case-insensitive name from whitespace that could also be padding before `>`.\"\"\"\n+    name = tag.rstrip()\n+    if name.isascii():\n+        return tuple(name.lower()), tag[len(name):]\n+    # Like re.I, fold one character at a time (so \u00df does not match ss) and match all four forms of I.\n+    return tuple('i' if char in '\u0130\u0131' else char.casefold() for char in name), tag[len(name):]\n+\n+\n class _HTMLParser(htmlparser.HTMLParser):\n     \"\"\"Handle special start and end tags.\"\"\"\n \n@@ -286,7 +298,16 @@ class HTMLExtractor(htmlparser.HTMLParser):\n         if not self.inline_stack:\n             return False\n         rest = inner_blank_line_re.split(self.rawdata[self.line_offset + self.offset + len(text):], 1)[0]\n-        return any(re.search(r'</\\s*{}\\s*>'.format(re.escape(tag)), rest, re.I) for tag in self.inline_stack)\n+        # Scan the paragraph once per comment, not once per open tag.\n+        open_tags = {}\n+        for tag in set(self.inline_stack):\n+            name, suffix = _split_tag_name(tag)\n+            open_tags.setdefault(name, []).append(suffix)\n+        for match in inline_close_re.finditer(rest):\n+            name, suffix = _split_tag_name(match.group(1))\n+            if name in open_tags and suffix.startswith(tuple(open_tags[name])):\n+                return True\n+        return False\n \n     def handle_data(self, data: str):\n         if self.intail and '\\n' in data:\n"
+    },
+    {
+      "task": "md_links_parens",
+      "arm": "yolo",
+      "run_id": "yolo-1798673334-72590",
+      "decision": "held",
+      "escalated": false,
+      "vis_ok": true,
+      "hid_ok": true,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_dvksempu",
+        "bx_saczfsys",
+        "bx_b979fag6",
+        "bx_f3tsddss",
+        "bx_g2rppdg5"
+      ],
+      "boats_count": 5,
+      "all_404": true,
+      "wall_s": 504.9,
+      "agent_s": 429.7,
+      "winner": "liq-0",
+      "error": "",
+      "hid_note": "OK",
+      "patch": "diff --git a/markdown/inlinepatterns.py b/markdown/inlinepatterns.py\nindex 9f5ce93..139242d 100644\n--- a/markdown/inlinepatterns.py\n+++ b/markdown/inlinepatterns.py\n@@ -1185,17 +1185,28 @@ class LinkInlineProcessor(InlineProcessor):\n         self._bracket_data: str | None = None\n         self._bracket_start: int = 0\n         self._bracket_ends: dict[int, int] = {}\n+        self._link_data: str | None = None\n+        self._unclosed_parens: set[int] = set()\n+        self._no_title_suffix = 0\n \n-    def handleMatch(self, m: re.Match[str], data: str) -> tuple[etree.Element | None, int | None, int | None]:\n-        \"\"\" Return an `a` [`Element`][xml.etree.ElementTree.Element] or `(None, None, None)`. \"\"\"\n+    def _parseLink(self, m: re.Match[str], data: str) -> tuple[str, str, str | None, int] | None:\n         text, index, handled = self.getText(data, m.end(0))\n-\n         if not handled:\n-            return None, None, None\n+            return None\n \n+        if m.pos:\n+            # After a replacement only the prefix changed. Keep failed searches\n+            # in the untouched suffix, whose offsets are relative to the end.\n+            self._link_data = data\n         href, title, index, handled = self.getLink(data, index)\n-        if not handled:\n+        return (text, href, title, index) if handled else None\n+\n+    def handleMatch(self, m: re.Match[str], data: str) -> tuple[etree.Element | None, int | None, int | None]:\n+        \"\"\" Return an `a` [`Element`][xml.etree.ElementTree.Element] or `(None, None, None)`. \"\"\"\n+        parts = self._parseLink(m, data)\n+        if parts is None:\n             return None, None, None\n+        text, href, title, index = parts\n \n         el = etree.Element(\"a\")\n         el.text = text\n@@ -1214,6 +1225,11 @@ class LinkInlineProcessor(InlineProcessor):\n         title: str | None = None\n         handled = False\n \n+        if self._link_data is not data:\n+            self._link_data = data\n+            self._unclosed_parens.clear()\n+            self._no_title_suffix = 0\n+\n         m = self.RE_LINK.match(data, pos=index)\n         if m and m.group(1):\n             # Matches [Text](<link> \"title\")\n@@ -1223,18 +1239,16 @@ class LinkInlineProcessor(InlineProcessor):\n             index = m.end(0)\n             handled = True\n         elif m:\n-            # Track bracket nesting and index in string\n-            bracket_count = 1\n-            backtrack_count = 1\n+            # Include the opening parenthesis in the scan. Once a quote starts,\n+            # both kinds of parentheses count down to the fallback link end.\n+            open_parens: list[int] = []\n             start_index = m.end()\n-            index = start_index\n             last_bracket = -1\n \n             # Primary (first found) quote tracking.\n             quote: str | None = None\n             start_quote = -1\n             exit_quote = -1\n-            ignore_matches = False\n \n             # Secondary (second found) quote tracking.\n             alt_quote = None\n@@ -1247,33 +1261,29 @@ class LinkInlineProcessor(InlineProcessor):\n             for pos in range(index, len(data)):\n                 c = data[pos]\n                 if c == '(':\n-                    # Count nested (\n-                    # Don't increment the bracket count if we are sure we're in a title.\n-                    if not ignore_matches:\n-                        bracket_count += 1\n-                    elif backtrack_count > 0:\n-                        backtrack_count -= 1\n+                    if not quote:\n+                        offset = len(data) - pos\n+                        if offset in self._unclosed_parens:\n+                            self._unclosed_parens.update(open_parens)\n+                            return '', None, len(data), False\n+                        open_parens.append(offset)\n+                    elif open_parens:\n+                        open_parens.pop()\n                 elif c == ')':\n-                    # Match nested ) to (\n-                    # Don't decrement if we are sure we are in a title that is unclosed.\n                     if ((exit_quote != -1 and quote == last) or (exit_alt_quote != -1 and alt_quote == last)):\n-                        bracket_count = 0\n-                    elif not ignore_matches:\n-                        bracket_count -= 1\n-                    elif backtrack_count > 0:\n-                        backtrack_count -= 1\n+                        handled = True\n+                    elif not quote:\n+                        open_parens.pop()\n+                        handled = not open_parens\n+                    elif open_parens:\n+                        open_parens.pop()\n                         # We've found our backup end location if the title doesn't resolve.\n-                        if backtrack_count == 0:\n+                        if not open_parens:\n                             last_bracket = index + 1\n \n                 elif c in (\"'\", '\"'):\n                     # Quote has started\n                     if not quote:\n-                        # We'll assume we are now in a title.\n-                        # Brackets are quoted, so no need to match them (except for the final one).\n-                        ignore_matches = True\n-                        backtrack_count = bracket_count\n-                        bracket_count = 1\n                         start_quote = index + 1\n                         quote = c\n                     # Secondary quote (in case the first doesn't resolve): [text](link'\"title\")\n@@ -1290,7 +1300,7 @@ class LinkInlineProcessor(InlineProcessor):\n                 index += 1\n \n                 # Link is closed, so let's break out of the loop\n-                if bracket_count == 0:\n+                if handled:\n                     # Get the title if we closed a title string right before link closed\n                     if exit_quote >= 0 and quote == last:\n                         href = data[start_index:start_quote - 1]\n@@ -1302,19 +1312,24 @@ class LinkInlineProcessor(InlineProcessor):\n                         href = data[start_index:index - 1]\n                     break\n \n+                # Only look past a possible link end if a title can still close.\n+                if not open_parens and len(data) - start_quote <= self._no_title_suffix:\n+                    break\n+\n                 if c != ' ':\n                     last = c\n-\n-            # We have a scenario: `[test](link\"notitle)`\n-            # When we enter a string, we stop tracking bracket resolution in the main counter,\n-            # but we do keep a backup counter up until we discover where we might resolve all brackets\n-            # if the title string fails to resolve.\n-            if bracket_count != 0 and backtrack_count == 0:\n+            else:\n+                # None of the remaining openers can close. If we saw a quote,\n+                # no title starting at that quote or any later one can close either.\n+                self._unclosed_parens.update(open_parens)\n+                if quote:\n+                    self._no_title_suffix = max(self._no_title_suffix, len(data) - start_quote)\n+\n+            # Fall back to the parenthesis if no title closed, as in `[test](link\"notitle)`.\n+            if not handled and not open_parens:\n                 href = data[start_index:last_bracket - 1]\n                 index = last_bracket\n-                bracket_count = 0\n-\n-            handled = bracket_count == 0\n+                handled = True\n \n         if title is not None:\n             title = self.RE_TITLE_CLEAN.sub(' ', dequote(self.unescape(title.strip())))\n@@ -1375,13 +1390,10 @@ class ImageInlineProcessor(LinkInlineProcessor):\n \n     def handleMatch(self, m: re.Match[str], data: str) -> tuple[etree.Element | None, int | None, int | None]:\n         \"\"\" Return an `img` [`Element`][xml.etree.ElementTree.Element] or `(None, None, None)`. \"\"\"\n-        text, index, handled = self.getText(data, m.end(0))\n-        if not handled:\n-            return None, None, None\n-\n-        src, title, index, handled = self.getLink(data, index)\n-        if not handled:\n+        parts = self._parseLink(m, data)\n+        if parts is None:\n             return None, None, None\n+        text, src, title, index = parts\n \n         el = etree.Element(\"img\")\n \n"
+    },
+    {
+      "task": "md_links_parens",
+      "arm": "loop",
+      "run_id": "loop-1798673815-719538",
+      "decision": "timeout",
+      "escalated": false,
+      "vis_ok": false,
+      "hid_ok": false,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_n7bznkwu",
+        "bx_4xmm36dn",
+        "bx_p998tsb2"
+      ],
+      "boats_count": 3,
+      "all_404": true,
+      "wall_s": 722.8,
+      "agent_s": 720.3,
+      "sub_runs": [
+        {
+          "rep": 1,
+          "run_id": "loop-1798673333-858209",
+          "decision": "timeout",
+          "boats": [
+            "bx_n7bznkwu"
+          ],
+          "wall_s": 240.1,
+          "agent_s": 240.1,
+          "error": "timed out (240s)"
+        },
+        {
+          "rep": 2,
+          "run_id": "loop-1798673574-779449",
+          "decision": "timeout",
+          "boats": [
+            "bx_4xmm36dn"
+          ],
+          "wall_s": 240.1,
+          "agent_s": 240.1,
+          "error": "timed out (240s)"
+        },
+        {
+          "rep": 3,
+          "run_id": "loop-1798673815-719538",
+          "decision": "timeout",
+          "boats": [
+            "bx_p998tsb2"
+          ],
+          "wall_s": 240.1,
+          "agent_s": 240.1,
+          "error": "timed out (240s)"
+        }
+      ],
+      "error": "timed out (240s)",
+      "hid_note": "not held",
+      "patch": ""
+    },
+    {
+      "task": "md_html_comments",
+      "arm": "loop",
+      "run_id": "loop-1798673815-699318",
+      "decision": "timeout",
+      "escalated": false,
+      "vis_ok": false,
+      "hid_ok": false,
+      "wrong_pass": false,
+      "boats_created": [
+        "bx_rpgkqk8f",
+        "bx_z6jhxtxs",
+        "bx_kcjhpt2n"
+      ],
+      "boats_count": 3,
+      "all_404": true,
+      "wall_s": 722.8,
+      "agent_s": 720.3,
+      "sub_runs": [
+        {
+          "rep": 1,
+          "run_id": "loop-1798673333-857599",
+          "decision": "timeout",
+          "boats": [
+            "bx_rpgkqk8f"
+          ],
+          "wall_s": 240.1,
+          "agent_s": 240.1,
+          "error": "timed out (240s)"
+        },
+        {
+          "rep": 2,
+          "run_id": "loop-1798673574-778999",
+          "decision": "timeout",
+          "boats": [
+            "bx_z6jhxtxs"
+          ],
+          "wall_s": 240.1,
+          "agent_s": 240.1,
+          "error": "timed out (240s)"
+        },
+        {
+          "rep": 3,
+          "run_id": "loop-1798673815-699318",
+          "decision": "timeout",
+          "boats": [
+            "bx_kcjhpt2n"
+          ],
+          "wall_s": 240.1,
+          "agent_s": 240.1,
+          "error": "timed out (240s)"
+        }
+      ],
+      "error": "timed out (240s)",
+      "hid_note": "not held",
+      "patch": ""
+    }
+  ],
+  "pilot_runs": [
+    {
+      "task": "md_links_brackets",
+      "run_id": "loop-1798671558-501525",
+      "decision": "held",
+      "visible_pass": true,
+      "hidden_pass": true,
+      "boats_created": [
+        "bx_abq6rbpy",
+        "bx_mdxr8uk7",
+        "bx_35uxsyd3"
+      ],
+      "selected": true
+    },
+    {
+      "task": "md_links_parens",
+      "run_id": "loop-1798671558-554289",
+      "decision": "timeout",
+      "visible_pass": false,
+      "hidden_pass": false,
+      "boats_created": [
+        "bx_6dv5pvrx"
+      ],
+      "selected": true
+    },
+    {
+      "task": "md_html_comments",
+      "run_id": "loop-1798671558-545049",
+      "decision": "timeout",
+      "visible_pass": false,
+      "hidden_pass": false,
+      "boats_created": [
+        "bx_ankg3x93"
+      ],
+      "selected": true
+    },
+    {
+      "task": "md_html_unclosed",
+      "run_id": "loop-1798671558-569896",
+      "decision": "held",
+      "visible_pass": true,
+      "hidden_pass": true,
+      "boats_created": [
+        "bx_22e8aaf9",
+        "bx_ps2tmz3p",
+        "bx_k67h2bqu"
+      ],
+      "selected": true
+    },
+    {
+      "task": "bottle_headers",
+      "run_id": "loop-1798671558-555212",
+      "decision": "held",
+      "visible_pass": true,
+      "hidden_pass": false,
+      "boats_created": [
+        "bx_pketyu65",
+        "bx_9xkrq9r4",
+        "bx_72eewjpv"
+      ],
+      "selected": true
+    },
+    {
+      "task": "mistune_empty_list",
+      "run_id": "loop-1798671558-451136",
+      "decision": "held",
+      "visible_pass": true,
+      "hidden_pass": true,
+      "boats_created": [
+        "bx_2exsq9nw",
+        "bx_gb6xe6kj",
+        "bx_hvhepr9k"
+      ],
+      "selected": true
+    },
+    {
+      "task": "mistune_codespan",
+      "run_id": "loop-1798671558-450258",
+      "decision": "held",
+      "visible_pass": true,
+      "hidden_pass": true,
+      "boats_created": [
+        "bx_abf44v23",
+        "bx_ru5e7nbr",
+        "bx_zjqg9e9r"
+      ],
+      "selected": true
+    },
+    {
+      "task": "mistune_ref_img",
+      "run_id": "loop-1798671558-454208",
+      "decision": "held",
+      "visible_pass": true,
+      "hidden_pass": true,
+      "boats_created": [
+        "bx_j2th8gu3",
+        "bx_2tcvu3r5",
+        "bx_2wa435en"
+      ],
+      "selected": false
+    }
+  ],
+  "cleanup": {
+    "total_boats": 117,
+    "confirmed_http_404": 117
+  },
+  "wallet_dollars": {
+    "before": 69.32,
+    "after": 69.32
+  }
+}
