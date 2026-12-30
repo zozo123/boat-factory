@@ -149,7 +149,20 @@ pub fn ascii_lower(s: str) -> str {
     out_b.to_str() ?? s.clone()
 }
 
+pub fn is_python_cache_path(path: str) -> bool {
+    let p = ascii_lower(path.trim())
+    if p.ends_with(".pyc") || p.ends_with(".pyo") { return true }
+    for seg in p.split("/") {
+        if seg == "__pycache__" || seg == ".pytest_cache" || seg == ".mypy_cache" || seg == ".ruff_cache" { return true }
+    }
+    false
+}
+
 pub fn is_scratch_path(path: str) -> bool {
+    is_python_cache_path(path) || is_agent_scratch_path(path)
+}
+
+fn is_agent_scratch_path(path: str) -> bool {
     let p = ascii_lower(path.trim())
     if p == "" { return false }
     let prefixes = [
@@ -190,10 +203,17 @@ pub fn strip_scratch_from_patch(patch: str) -> (str, Vec<str>) {
     let kept: Vec<str> = []
     let stripped: Vec<str> = []
     let dropping = false
-    for line in lines {
+    let i: u64 = 0
+    while i < lines.len() {
+        let line = lines[i]
+        i += 1
         if line.starts_with("diff --git ") {
             let (p1, p2) = parse_diff_git_paths(line)
-            if is_scratch_path(p1) || is_scratch_path(p2) {
+            // Keep changes to Python cache files that already exist in the base repo.
+            let next = if i < lines.len() { lines[i].trim_end() } else { "" }
+            let copied = i + 1 < lines.len() && lines[i + 1].starts_with("copy from ") && next.starts_with("similarity index ")
+            let new_cache = is_python_cache_path(p2) && (next.starts_with("new file mode ") || copied)
+            if is_agent_scratch_path(p1) || is_agent_scratch_path(p2) || new_cache {
                 dropping = true
                 let name = if p2 != "" { p2.clone() } else { p1.clone() }
                 if name != "" && !stripped.contains(name) { stripped.push(name) }
@@ -1043,6 +1063,89 @@ pub fn extract_python_m_modules(cmds: Vec<str>) -> Vec<str> {
     mods
 }
 
+fn normalize_import_dir(raw: str) -> str {
+    let s = raw.trim().replace("\\", "/")
+    for pre in ["/home/user/bf-repo/", "$$PWD/", "$${PWD}/"] {
+        if s.starts_with(pre) { s = s[pre.len()..s.len()].clone() }
+    }
+    while s.starts_with("./") { s = s[2..s.len()].clone() }
+    while s.ends_with("/") { s = s[0..s.len() - 1].clone() }
+    s.lower()
+}
+
+pub fn command_import_roots(cmds: Vec<str>) -> Vec<str> {
+    let roots: Vec<str> = []
+    for cmd in cmds {
+        let cleaned = cmd.replace("\t", " ").replace("\r", " ").replace("\n", " ")
+            .replace("\"", "").replace("'", "")
+            .replace(";", " ; ").replace("&", " & ").replace("|", " | ")
+        let prev = ""
+        for raw in cleaned.split(" ") {
+            let tok = raw.trim()
+            if tok == "" { continue }
+            let value = ""
+            if tok.starts_with("PYTHONPATH=") { value = tok[11..tok.len()].clone() }
+            else if tok.starts_with("PYTHONPATH+=") { value = tok[12..tok.len()].clone() }
+            else if tok.starts_with("--start-directory=") { value = tok[18..tok.len()].clone() }
+            else if tok.starts_with("--top-level-directory=") { value = tok[22..tok.len()].clone() }
+            else if tok.starts_with("pythonpath=") { value = tok[11..tok.len()].clone() }
+            else if prev == "-s" || prev == "--start-directory" { value = tok.clone() }
+            else if (prev == "-t" || prev == "--top-level-directory") && cmd.contains("unittest") { value = tok.clone() }
+            for part in value.split(":") {
+                let d = normalize_import_dir(part)
+                if (d == "src" || d == "lib") && !roots.contains(d) { roots.push(d) }
+            }
+            prev = tok.clone()
+        }
+    }
+    roots
+}
+
+// Add pytest's pythonpath setting from the base workspace to the commands checked.
+pub fn cmds_with_pytest_pythonpath(ws: str, cmds: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let result: Vec<str> = []
+    let uses_pytest = false
+    for c in cmds {
+        result.push(c.clone())
+        if c.contains("pytest") { uses_pytest = true }
+    }
+    if !uses_pytest { return result }
+    for file in ["pytest.ini", ".pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"] {
+        let active = false
+        let array = false
+        for line in normalize_lf(read_or(std.path.join(ws, file), "")).split("\n") {
+            let t = line.trim()
+            let value = ""
+            let used = false
+            if active && (array || line.starts_with(" ") || line.starts_with("\t")) {
+                value = t.clone()
+                used = true
+            } else {
+                active = false
+                if t.starts_with("pythonpath") {
+                    let rest = t[10..t.len()].trim()
+                    if rest.starts_with("=") || rest.starts_with(":") {
+                        value = rest[1..rest.len()].trim().clone()
+                        active = true
+                        used = true
+                        array = value.starts_with("[")
+                    }
+                }
+            }
+            if used {
+                value = value.split("#")[0].clone()
+                let cleaned = value.replace("[", " ").replace("]", " ").replace(",", " ").replace("\"", " ").replace("'", " ").replace("\t", " ")
+                for v in cleaned.split(" ") {
+                    let d = normalize_import_dir(v)
+                    if d == "src" || d == "lib" { result.push("PYTHONPATH=${d}") }
+                }
+                if array && value.contains("]") { active = false }
+            }
+        }
+    }
+    result
+}
+
 pub fn is_protected_check_path(raw_path: str, cmds: Vec<str>, extra_globs: Vec<str>) -> (bool, str) {
     let p = raw_path.trim().replace("\\", "/")
     while p.starts_with("./") { p = p[2..p.len()].clone() }
@@ -1075,11 +1178,13 @@ pub fn is_protected_check_path(raw_path: str, cmds: Vec<str>, extra_globs: Vec<s
         return (true, "test file")
     }
 
-    // Shadowing protection: refuse new/modified Python modules or packages at root or import roots
-    // (src/, lib/) whose top-level name shadows a Python stdlib/runner module or a "-m <module>" target.
+    // Shadowing protection: root modules, plus src/ or lib/ when the check puts that directory on the import path.
     let rel_mod = lo.clone()
-    if rel_mod.starts_with("src/") { rel_mod = rel_mod[4..rel_mod.len()].clone() }
-    else if rel_mod.starts_with("lib/") { rel_mod = rel_mod[4..rel_mod.len()].clone() }
+    if lo.starts_with("src/") || lo.starts_with("lib/") {
+        for dir in command_import_roots(cmds) {
+            if lo.starts_with("${dir}/") { rel_mod = lo[(dir.len() + 1)..lo.len()].clone() }
+        }
+    }
     let mod_parts = rel_mod.split("/")
     let top_seg = if mod_parts.len() > 0 { mod_parts[0].clone() } else { "" }
     let is_py_pkg_or_mod = lo.ends_with(".py") || lo.ends_with(".so") || lo.ends_with(".pyd")
@@ -1122,21 +1227,23 @@ pub fn is_protected_check_path(raw_path: str, cmds: Vec<str>, extra_globs: Vec<s
 pub fn check_patch_protected_files(ws: str, patch: str, cmds: Vec<str>, extra_globs: Vec<str>) -> (bool, Vec<str>, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let (ok, paths, err) = check_patch_result_tree_paths(ws, patch)
     if !ok { return (false, [], err) }
+    let effective = cmds_with_pytest_pythonpath(ws, cmds)
     for p in paths {
-        let (prot, why) = is_protected_check_path(p, cmds, extra_globs)
+        let (prot, why) = is_protected_check_path(p, effective, extra_globs)
         if prot {
             return (false, paths, "protected check/config file '${p}' (${why}); refusing rather than silently reverting — requires explicit human decision")
         }
     }
     (true, paths, "")
 }
-pub fn list_base_protected_paths(ws: str, cmds: Vec<str>, extra_globs: Vec<str>) -> Vec<str> needs { std.sys.Process } {
+pub fn list_base_protected_paths(ws: str, cmds: Vec<str>, extra_globs: Vec<str>) -> Vec<str> needs { std.sys.Process, std.sys.Fs } {
     let out: Vec<str> = []
+    let effective = cmds_with_pytest_pythonpath(ws, cmds)
     let r = run("git", ["-C", ws.clone(), "ls-files", "-z"], "")
     if !r.ok { return out }
     for p in r.stdout.split("\u{0}") {
         if p == "" { continue }
-        let (prot, _) = is_protected_check_path(p, cmds, extra_globs)
+        let (prot, _) = is_protected_check_path(p, effective, extra_globs)
         if prot { out.push(p.clone()) }
     }
     out
@@ -1269,5 +1376,114 @@ test "audit protection suite (3/3): command tokenization, .pth, vite, and ordina
             ("L3_contest_py", "diff --git a/src/contest.py b/src/contest.py\n--- a/src/contest.py\n+++ b/src/contest.py\n@@ -1 +1 @@\n-c = 1\n+c = 2\n", ["pytest -q"], [], false),
             ("L4_inspector_ts", "diff --git a/src/inspector.ts b/src/inspector.ts\n--- a/src/inspector.ts\n+++ b/src/inspector.ts\n@@ -1 +1 @@\n-i = 1\n+i = 2\n", ["vitest run"], [], false),
         ])
+    }
+}
+
+test "strip_scratch_from_patch removes new Python cache files and leaves an applicable patch" {
+    provide { std.sys.Host } {
+        let ws = std.path.join(scratch_temp_dir(), "bf-test-pycache-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
+        ensure_dir(std.path.join(ws, "__pycache__"))
+        ensure_dir(std.path.join(ws, "tests/__pycache__"))
+        ensure_dir(std.path.join(ws, ".pytest_cache"))
+        assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+        assert write_text_file(std.path.join(ws, "app.py"), "old\n")
+        assert write_text_file(std.path.join(ws, ".ruff_cache"), "tracked\n")
+        assert run("git", ["-C", ws.clone(), "add", "-A"], "").ok
+        assert run("git", ["-C", ws.clone(), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"], "").ok
+        assert write_text_file(std.path.join(ws, "app.py"), "new\n")
+        assert run("python3", ["-c", "from pathlib import Path; import sys; [(Path(sys.argv[1])/p).write_bytes(b'\\x00\\xffbinary') for p in ['__pycache__/app.cpython-312.pyc','tests/__pycache__/test_app.cpython-312.pyc','legacy.pyo','other.pyc']]", ws.clone()], "").ok
+        assert write_text_file(std.path.join(ws, ".pytest_cache/README.md"), "cache\n")
+        assert run("git", ["-C", ws.clone(), "add", "-A"], "").ok
+        let raw = run("git", ["-C", ws.clone(), "diff", "--cached", "--binary", "HEAD"], "")
+        assert raw.ok
+        let plain = run("git", ["-C", ws.clone(), "diff", "--cached", "HEAD"], "")
+        assert plain.ok && plain.stdout.contains("Binary files ")
+        let (clean_plain, stripped_plain) = strip_scratch_from_patch(plain.stdout)
+        assert stripped_plain.len() == 5
+        assert !clean_plain.contains("Binary files")
+        let (clean, stripped) = strip_scratch_from_patch(raw.stdout)
+        assert stripped.len() == 5
+        assert !clean.contains("GIT binary patch")
+        assert clean.contains("diff --git a/app.py b/app.py")
+        assert write_text_file(std.path.join(ws, "app.py"), "old\n")
+        assert run("git", ["-C", ws.clone(), "reset", "-q"], "").ok
+        let pf = std.path.join(ws, ".git/clean.patch")
+        assert write_text_file(pf, clean_plain)
+        assert run("git", ["-C", ws.clone(), "apply", pf.clone()], "").ok
+        assert normalize_lf(read_or(std.path.join(ws, "app.py"), "")) == "new\n"
+
+        // A cache file already tracked in the base repo stays visible in the patch.
+        assert write_text_file(std.path.join(ws, ".ruff_cache"), "changed\n")
+        assert run("git", ["-C", ws.clone(), "add", "--", ".ruff_cache"], "").ok
+        let tracked = run("git", ["-C", ws.clone(), "diff", "--cached", "HEAD"], "")
+        let (kept_tracked, removed_tracked) = strip_scratch_from_patch(tracked.stdout)
+        assert removed_tracked.len() == 0
+        assert kept_tracked.contains("diff --git a/.ruff_cache b/.ruff_cache")
+
+        assert is_scratch_path("__pycache__/x")
+        assert is_scratch_path("a/.mypy_cache/3.12/x.json")
+        assert is_scratch_path("a/.ruff_cache/x")
+        assert !is_scratch_path("src/pycache.py")
+        assert !is_scratch_path("src/my__pycache__/x.py")
+        assert !is_scratch_path("src/file.pyc.txt")
+        remove_tree_quiet(ws)
+    }
+}
+
+test "src and lib shadowing protection applies only when checks import from those directories" {
+    let plain: Vec<str> = ["pytest -q", "python3 -m unittest discover -s tests", "PYTHONPATH=. python3 -m unittest discover -s tests"]
+    for cmd in plain {
+        for p in ["src/logging.py", "src/types.py", "src/os.py", "lib/copy.py", "src/json.py"] {
+            let (blocked, _) = is_protected_check_path(p, [cmd.clone()], [])
+            assert !blocked
+        }
+        for p in ["logging.py", "os.py", "json/__init__.py"] {
+            let (blocked, _) = is_protected_check_path(p, [cmd.clone()], [])
+            assert blocked
+        }
+    }
+    for cmd in ["PYTHONPATH=src pytest -q", "PYTHONPATH=.:src pytest -q", "PYTHONPATH=\"./src/:lib\" pytest -q", "python3 -m unittest discover -s src", "python3 -m unittest discover --start-directory=src"] {
+        for p in ["src/logging.py", "src/json/__init__.py", "os.py"] {
+            let (blocked, _) = is_protected_check_path(p, [cmd.clone()], [])
+            assert blocked
+        }
+    }
+    for cmd in ["PYTHONPATH=lib pytest -q", "PYTHONPATH=.:lib pytest -q", "python3 -m unittest discover -s lib"] {
+        let (lib_blocked, _) = is_protected_check_path("lib/copy.py", [cmd.clone()], [])
+        let (src_blocked, _) = is_protected_check_path("src/os.py", [cmd.clone()], [])
+        assert lib_blocked && !src_blocked
+    }
+    for cmd in ["PYTHONPATH=src_extra pytest -q", "PYTHONPATH=mysrc pytest -q", "pytest -q src_extra"] {
+        let (blocked, _) = is_protected_check_path("src/os.py", [cmd.clone()], [])
+        assert !blocked
+    }
+}
+
+test "pytest pythonpath in base config enables src and lib shadowing protection" {
+    provide { std.sys.Host } {
+        let ws = std.path.join(scratch_temp_dir(), "bf-test-pythonpath-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
+        ensure_dir(ws)
+        assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+        assert write_text_file(std.path.join(ws, "app.py"), "old\n")
+        assert run("git", ["-C", ws.clone(), "add", "-A"], "").ok
+        assert run("git", ["-C", ws.clone(), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"], "").ok
+        let patch = "diff --git a/src/os.py b/src/os.py\nnew file mode 100644\n--- /dev/null\n+++ b/src/os.py\n@@ -0,0 +1 @@\n+x = 1\n"
+        let (initial, _, _) = check_patch_protected_files(ws, patch, ["pytest -q"], [])
+        assert initial
+        for cfg in [
+            ("pytest.ini", "[pytest]\npythonpath = src\n"),
+            ("pytest.ini", "[pytest]\npythonpath =\n    .\n    src\n"),
+            ("pyproject.toml", "[tool.pytest.ini_options]\npythonpath = [\"src\"]\n"),
+            ("pyproject.toml", "[tool.pytest.ini_options]\npythonpath = [\n  \"src\",\n]\n"),
+            ("setup.cfg", "[tool:pytest]\npythonpath = src lib\n"),
+        ] {
+            assert write_text_file(std.path.join(ws, cfg.0), cfg.1)
+            let (blocked_ok, _, _) = check_patch_protected_files(ws, patch, ["pytest -q"], [])
+            assert !blocked_ok
+            let (other_ok, _, _) = check_patch_protected_files(ws, patch, ["python3 -m unittest discover -s tests"], [])
+            assert other_ok
+            remove_file_quiet(std.path.join(ws, cfg.0))
+        }
+        remove_tree_quiet(ws)
     }
 }

@@ -1538,7 +1538,11 @@ pub fn run_log(as_json: bool, msg: str) needs { std.sys.Stdio } {
 pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let bad_flag = find_unknown_run_flag(args)
     if bad_flag != "" {
-        err("run: unknown flag '${bad_flag}'\n")
+        if bad_flag.starts_with("--") && bad_flag.contains("=") {
+            err("run: unsupported flag '${bad_flag}'; use a space between the flag and its value (--flag value)\n")
+        } else {
+            err("run: unknown flag '${bad_flag}'\n")
+        }
         return 2
     }
     let ws_arg = flag_value(args, "--workspace").trim().clone()
@@ -1975,7 +1979,7 @@ pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
     let summary_plan = YoloBudgetPlan {
         max_boats: max_boats, final_reserved: reserved,
-        liquid_writers: yolo_count_phase_writers(all_attempts, "Step1") + yolo_count_phase_writers(all_attempts, "Liquid"),
+        liquid_writers: yolo_count_phase_writers(all_attempts, "Liquid"),
         fleets_writers: yolo_count_phase_writers(all_attempts, "Fleets"),
         crystal_writers: yolo_count_phase_writers(all_attempts, "Crystal"),
         total_planned: boats_created.len().to_i64(),
@@ -1986,6 +1990,8 @@ pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
         lightly_checked, failures, boats_created.len().to_i64(), boats_stopped.len().to_i64(),
         elapsed_s, receipt_json_path,
     )
+    let step1_count = yolo_count_phase_writers(all_attempts, "Step1")
+    ev_md = ev_md.replace("Real Boats per phase:** ", "Real Boats per phase:** Step1=${step1_count} writers, ")
 
     let rj = "{\n"
     rj.push("  \"kind\": \"yolo\",\n")
