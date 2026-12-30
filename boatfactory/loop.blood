@@ -525,6 +525,10 @@ pub fn run_single_harness_loop(
                 }
 
                 let (paths_ok, paths_err) = validate_patch_paths(clean_patch)
+                if paths_ok {
+                    let (tok, terr) = check_patch_result_tree(ws.path, clean_patch)
+                    if !tok { paths_ok = false; paths_err = "result tree check failed: ${terr}" }
+                }
                 if !paths_ok {
                     a.error = paths_err.clone()
                     a.failure_kind = "security_violation"

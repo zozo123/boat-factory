@@ -225,6 +225,12 @@ pub fn apply_patch_verified(
     if has_wte {
         return (false, "rejected", "working-tree-encoding in .gitattributes can change applied bytes; apply the patch manually after review", run_id, ws.path)
     }
+    // Shared result-tree check: apply the patch to a temporary index and inspect the
+    // resulting paths and file modes with git itself, not by reading the patch text.
+    let (tree_ok, tree_err) = check_patch_result_tree(ws.path, patch_text)
+    if !tree_ok {
+        return (false, "rejected", "result tree check failed: ${tree_err}", run_id, ws.path)
+    }
     let chk = run("git", ["-C", ws.path.clone(), "apply", "--check", patch_path.clone()], "")
     if !chk.ok {
         return (false, "rejected", "git apply --check failed: ${chk.stderr.trim()}", run_id, ws.path)
@@ -333,7 +339,7 @@ test "apply_patch_verified holds without human_ok, rejects tampered hash and mov
     }
 }
 
-pub fn cmd_diff(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+pub fn cmd_diff(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
     let as_json = args.contains("--json")
     let ws_override = flag_value(args, "--workspace").trim().clone()
     let target = ""
@@ -371,6 +377,15 @@ pub fn cmd_diff(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
     let actual_sha = if patch_path != "" && exists(patch_path) { sha256_file(patch_path) } else { "" }
     let hash_ok = patch_sha != "" && actual_sha == patch_sha
     let (paths_ok, paths_err) = validate_patch_paths(patch_body)
+    if paths_ok && patch_body.trim() != "" {
+        if target_ws != "" && exists(target_ws) {
+            let (tok, terr) = check_patch_result_tree(target_ws, patch_body)
+            if !tok { paths_ok = false; paths_err = terr }
+        } else {
+            paths_ok = false
+            paths_err = "workspace not found, so the result tree cannot be checked"
+        }
+    }
     let (diff_files, diff_added, diff_removed) = patch_diffstat(patch_body)
     let base_ok = false
     let head_sha = ""

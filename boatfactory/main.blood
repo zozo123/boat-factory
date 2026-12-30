@@ -45,6 +45,8 @@ pub fn center() needs { std.sys.Stdio } {
     out("  boatfactory logs         Read or tail (-f) a run's log (--lines N, --json)\n")
     out("  boatfactory diff         Preview verified patch, hashes, and git apply --check before approval [--json]\n")
     out("  boatfactory stop         Stop a background run and clean only its managed Boats [--json]\n")
+    out("  boatfactory blind        2 blind writers (distinct families) + 2 blind reviewers; fails closed on disagreement [--json]\n")
+    out("  boatfactory queue        Fail-closed merge queue (batches <= 3, O(log N) bisect on Linux Boats) [--json]\n")
     out("  boatfactory apply        Apply a verified patch locally (requires --human-ok; never git push) [--json]\n")
     out("  boatfactory gc           Delete only Boats labeled managed-by=boatfactory (--run <id>, --include-running, --dry-run, --json; active Boats skipped by default)\n")
     out("  boatfactory base build   Build a noEnv=true warm-start snapshot with dependencies installed [--json]\n\n")
@@ -149,6 +151,8 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
         "sources" => cmd_sources(rest),
         "promote" => cmd_promote(rest),
         "fractal" => cmd_fractal(rest),
+        "blind" => cmd_blind(rest),
+        "queue" => cmd_queue(rest),
         "relay" => cmd_relay(rest),
         "version" | "--version" | "-V" => { out("boatfactory ${VERSION}\n"); 0 },
         _ => { err("unknown command ${cmd}\n\n"); center(); 2 },

@@ -416,3 +416,96 @@ test "fractal parent finalization flips decision to rejected on leaked child Boa
     assert rec.decision == "rejected"
     assert rec.error != ""
 }
+
+
+test "property: merge queue bisect isolates bad items and never evicts good items" (seed: u64, mut t: std.Tape) {
+    let n = (t.pick(8) + 1).to_i64()
+    let bs = (t.pick(3) + 1).to_i64()
+    let bad_pos = t.pick(n.to_u64()).to_i64()
+    let st = queue_run_oracle(n, bs, [bad_pos], [])
+    // Exact partition of 0..n
+    assert st.accepted.len().to_i64() + st.evicted.len().to_i64() == n
+    // Bad item is always isolated and evicted
+    assert st.evicted.len() == 1 && st.evicted[0] == bad_pos
+    assert !st.accepted.contains(bad_pos)
+    // Every good item lands (never evicted for another item's failure)
+    let i: i64 = 0
+    while i < n {
+        if i != bad_pos { assert st.accepted.contains(i) }
+        i += 1
+    }
+    assert queue_oracle_passes(st.accepted, [bad_pos], [])
+}
+
+test "property: merge queue handles pairwise incompatibilities without evicting innocent items" (seed: u64, mut t: std.Tape) {
+    let n = (t.pick(6) + 2).to_i64()
+    let bs = (t.pick(3) + 1).to_i64()
+    let a = t.pick((n - 1).to_u64()).to_i64()
+    let b = a + 1 + t.pick((n - 1 - a).to_u64()).to_i64()
+    let st = queue_run_oracle(n, bs, [], [[a, b]])
+    // Earlier item lands, later incompatible item is evicted, all other items land
+    assert st.accepted.contains(a)
+    assert st.evicted.len() == 1 && st.evicted[0] == b
+    assert st.accepted.len().to_i64() == n - 1
+    assert queue_oracle_passes(st.accepted, [], [[a, b]])
+}
+
+test "property: blind writers receive identical prompts with zero cross-writer leakage" (seed: u64, mut t: std.Tape) {
+    let task_num = t.pick(10000)
+    let sha_num = t.pick(10000)
+    let task = "Fix bug #${task_num} cleanly"
+    let vc = "pytest -q"
+    let base = "abc${sha_num}"
+    let pa = build_blind_writer_prompt(task, vc, base)
+    let pb = build_blind_writer_prompt(task, vc, base)
+    assert pa == pb
+    assert !pa.contains("codex") && !pa.contains("claude") && !pa.contains("kimi") && !pa.contains("mistral")
+    assert !pa.contains("bx_")
+}
+
+test "property: blind reviewers see no writer identity and consensus fails closed" (seed: u64, mut t: std.Tape) {
+    let id1 = t.pick(10000)
+    let id2 = t.pick(10000)
+    let p1 = "diff --git a/f.py b/f.py\n-old\n+val_${id1}\n"
+    let p2 = "diff --git a/f.py b/f.py\n-old\n+val_${id2}\n"
+    let sha1 = sha256_text(p1)
+    let sha2 = sha256_text(p2)
+    let (_, c1, o1, e1, c2, o2, e2) = order_blind_candidates(p1, sha1, "ok", "", p2, sha2, "ok", "")
+    let (rp, tr) = build_blind_review_prompt(c1, c2, "pytest", o1, e1, o2, e2)
+    assert !tr
+    assert !rp.contains("codex") && !rp.contains("claude") && !rp.contains("kimi") && !rp.contains("mistral") && !rp.contains("bx_")
+    let w1 = (t.pick(3)).to_i64()
+    let w2 = (t.pick(3)).to_i64()
+    let v1 = if t.pick(2) == 1 { "approve" } else { "concerns" }
+    let v2 = if t.pick(2) == 1 { "approve" } else { "concerns" }
+    let (ok, win, _) = decide_blind_consensus(v1, w1, v2, w2, true)
+    if ok {
+        assert v1 == "approve" && v2 == "approve" && w1 == w2 && (win == 1 || win == 2)
+    }
+}
+
+test "property: blind_pair and merge_queue receipts never land without human OK" (seed: u64, mut t: std.Tape) {
+    let is_blind = t.pick(2) == 1
+    let dry_flag = t.pick(2) == 1
+    let agreed = t.pick(2) == 1
+    let rec = if is_blind {
+        "{\"kind\":\"blind_pair\",\"dry\":${dry_flag},\"base_sha\":\"aaa\",\"patch_sha256\":\"bbb\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"distinct_writer_families\":true,\"distinct_reviewer_families\":true,\"cross_family_review\":true,\"blind_review_agreed\":${agreed},\"reviewer1_verdict\":\"approve\",\"reviewer2_verdict\":\"approve\",\"reviewer1_boat\":\"bx_r1\",\"reviewer2_boat\":\"bx_r2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"a\",\"b\"],\"boats_stopped\":[\"a\",\"b\"]}"
+    } else {
+        "{\"kind\":\"merge_queue\",\"dry\":${dry_flag},\"base_sha\":\"aaa\",\"patch_sha256\":\"bbb\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"sec_scanned\":true,\"batch_size\":3,\"batch_size_within_cap\":true,\"accepted_count\":${if agreed { 2i64 } else { 0i64 }},\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"a\",\"b\"],\"boats_stopped\":[\"a\",\"b\"]}"
+    }
+    let f = receipt_facts(rec)
+    let passes = receipt_passes(f)
+    if dry_flag || !agreed {
+        assert !passes
+    } else {
+        assert passes
+    }
+    // Never allowed without human_ok
+    let g_no_human = decide_check(passes, true, false, if passes { 0 } else { 1 }, "receipt")
+    assert !g_no_human.allowed
+    // Even with human_ok, dry or unverified receipts are rejected
+    let g_human = decide_check(passes, true, true, if passes { 0 } else { 1 }, "receipt")
+    if dry_flag || !agreed {
+        assert !g_human.allowed
+    }
+}

@@ -693,6 +693,8 @@ pub fn fractal_parent_own_diff_in(dir: str, ws_b64: str, accepted_patches: Vec<s
     if !fa.ok { return (false, "", "full patch did not apply locally: ${short(fa.stderr.trim(), 200)}") }
     let full_tree = fractal_git(repo, ["write-tree"])
     if !full_tree.ok { return (false, "", "could not record the full result tree") }
+    let (tm_ok, tm_err) = fractal_tree_modes_ok(repo, base, full_tree.stdout.trim().clone())
+    if !tm_ok { return (false, "", tm_err) }
     let names = fractal_git(repo, ["diff", "--name-only", "--no-renames", "-z", base.clone(), full_tree.stdout.trim().clone()])
     if !names.ok { return (false, "", "could not list changed paths") }
     for nm in names.stdout.split("\u{0}") {
@@ -715,6 +717,22 @@ pub fn fractal_parent_own_diff_in(dir: str, ws_b64: str, accepted_patches: Vec<s
         return (false, "", "review diff does not reproduce the checked patch")
     }
     (true, d.stdout.clone(), "")
+}
+
+
+// Checks raw diff entries between base and tree and rejects any symlink (120000) or gitlink (160000) mode.
+pub fn fractal_tree_modes_ok(repo: str, base: str, tree: str) -> (bool, str) needs { std.sys.Process } {
+    let raw = fractal_git(repo, ["diff", "--raw", "--no-renames", "-z", base.clone(), tree.clone()])
+    if !raw.ok { return (false, "could not inspect changed tree modes") }
+    for rec in raw.stdout.split("\u{0}") {
+        if rec.starts_with(":") {
+            // Format: :<oldmode> <newmode> <oldsha> <newsha> <status>
+            if rec.starts_with(":120000 ") || rec.starts_with(":160000 ") || rec.contains(" 120000 ") || rec.contains(" 160000 ") {
+                return (false, "unsafe symlink or gitlink mode in rebuilt tree")
+            }
+        }
+    }
+    (true, "")
 }
 
 // True when a patch carries a binary section, which hides its content from the reviewer and the secret scan.
@@ -764,6 +782,8 @@ pub fn fractal_children_patch_in(dir: str, ws_b64: str, accepted_patches: Vec<st
         }
         i += 1
     }
+    let (km_ok, km_err) = fractal_tree_modes_ok(repo, base, k_tree)
+    if !km_ok { return (false, "", km_err) }
     let d = fractal_git(repo, ["--no-replace-objects", "diff", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "-U3", "--full-index", base.clone(), k_tree.clone()])
     if !d.ok { return (false, "", "could not diff the combined children") }
     (true, d.stdout.clone(), "")
@@ -1027,6 +1047,10 @@ ${short(mem, 1500)}
         return (rec, "")
     }
     let (pok, perr) = validate_patch_paths(clean_patch)
+    if pok {
+        let (tok, terr) = check_patch_result_tree(ws.path, clean_patch)
+        if !tok { pok = false; perr = "result tree check failed: ${terr}" }
+    }
     if !pok {
         rec.error = "patch path policy rejected: ${perr}"
         return (rec, "")

@@ -249,6 +249,27 @@ boatfactory fractal --dry
 boatfactory fractal --workspace . --spec tree.json --verify-cmd "pytest" --max-depth 2 --max-fanout 2 --max-boats 12
 ```
 
+## Blind pairs and merge queue
+
+These two commands adopt the build, review, and landing pattern from [@poteto's multi-agent setup](https://x.com/poteto/status/2137749795133354178): keep rules in code and tests rather than long prompt prose, separate building from reviewing across independent model families, and bisect failing batches instead of landing broken commits.
+
+- **Blind pair (`blind`):** a **blind pair** runs two writer Boats from different model families on the exact same task and workspace snapshot. Neither writer sees the other's work or knows another writer exists. Each writer's patch is rebuilt locally from the snapshot, scanned for secrets and unsafe paths (including symlinks and submodules), and verified on two distinct `noEnv=true` Linux checker Boats. Surviving patches are anonymized as `Candidate 1` and `Candidate 2` (with no writer model, harness, or Boat ID) and judged by two fresh reviewer Boats from distinct model families that do not overlap either writer. It fails closed if neither writer passes checkers or if the reviewers disagree.
+- **Merge queue (`queue`):** a **merge queue** is a one-shot landing gate (not a background scheduler; CrystalFab stays the only engine) that takes verified receipts, checks that every receipt passes `promote` rules and matches the current workspace commit and patch hash, and combines them in batches of up to 3 (`--batch-size 1..3`, or `--solo` for risky changes). Each batch is checked on two distinct `noEnv=true` Linux checker Boats. If a batch fails, the queue splits it in half (**bisect**) until every bad change — including two changes that pass alone but fail together — is isolated and evicted with a recorded reason, while the clean changes land into one combined patch held for `--human-ok`.
+- **OS coverage:** Boats run Linux only, so `blind` and `queue` verify patches on Linux. macOS and Windows coverage comes from this repo's GitHub Actions CI matrix, not from Boats.
+- **What we skip:** we do not run a persistent 3-project daemon (use `fanout` or `fractal` when you want parallel tracks) or a live blind A/B prompt-eval harness (running dozens of Boats per prompt tweak does not fit a low-cost CLI; instead, mechanical rules live in Blood code and property tests).
+
+```bash
+# Offline dry demos (0 Boats; dry receipts can never be promoted)
+boatfactory blind --dry
+boatfactory queue --dry
+
+# Live blind pair: 2 blind writers + 2 blind reviewers (4 distinct model families)
+boatfactory blind --workspace . --prompt task.md --verify-cmd "pytest" --writers codex,claude --reviewers kimi,mistral
+
+# Live merge queue: combine up to 3 verified runs per batch, bisect on failure, hold for --human-ok
+boatfactory queue --workspace . --verify-cmd "pytest" --items run-1,run-2,run-3 --batch-size 3
+```
+
 ## Clean up
 
 Every Boat that `boatfactory` creates is labeled `managed-by=boatfactory`. `gc` and `stop` only touch Boats with that label.
@@ -274,6 +295,8 @@ By default, `gc` skips active Boats. Add `--run <run-id>` to limit cleanup to on
 | `base build` | Save a snapshot with dependencies installed. |
 | `run` | One task: writer Boat, two distinct compute Boats, human gate. |
 | `fractal` | Recursive Boat tree: bounded depth, fan-out, and budget; per-level checkers + adversarial review; root-only human gate. |
+| `blind` | Blind pair: 2 blind writers (distinct families) + 2 blind reviewers; fails closed on disagreement. |
+| `queue` | Fail-closed merge queue (batches <= 3, O(log N) bisect on Linux Boats); holds clean combined patch for `--human-ok`. |
 | `relay` | Fresh agents in sequence. Each starts from only the best solution so far. |
 | `fleet`, `autocaptain` | One ensemble, or a grid of ensembles. |
 | `store`, `limits` | Store Boat timing test, account limits. |

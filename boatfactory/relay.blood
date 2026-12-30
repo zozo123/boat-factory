@@ -574,6 +574,10 @@ pub fn run_live_leg(
     let _ = write_text_file(std.path.join(leg_dir, "solution"), solution)
     if solution.trim() != "" {
         let (paths_ok, paths_err) = validate_patch_paths(solution)
+        if paths_ok {
+            let (tok, terr) = check_patch_result_tree(ws.path, solution)
+            if !tok { paths_ok = false; paths_err = "result tree check failed: ${terr}" }
+        }
         if !paths_ok {
             leg.error = paths_err
             leg.sec_ok = false

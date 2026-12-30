@@ -142,9 +142,9 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                     || c.get_field("patch_sha256")? is .Some(_)
                     || c.get_field("checker_boat")? is .Some(_)
                     || c.get_field("second_check_ok")? is .Some(_)
-                if reason == "" && kind != "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "fleet" && kind != "store" {
+                if reason == "" && kind != "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "blind_pair" && kind != "merge_queue" && kind != "fleet" && kind != "store" {
                     reason = "receipt has unknown kind '${kind}'"
-                } else if reason == "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && has_loop_fields {
+                } else if reason == "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "blind_pair" && kind != "merge_queue" && has_loop_fields {
                     reason = "receipt has loop/relay/fractal fields with non-loop kind '${kind}'"
                 }
                 if reason == "" && kind == "workspace_loop" {
@@ -220,6 +220,99 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                         }
                     }
                 }
+                if reason == "" && kind == "blind_pair" {
+                    let dry_ok = false
+                    if c.get_field("dry")? is .Some(dv) {
+                        if dv.kind()? is std.json.Kind.Bool && !dv.as_bool()? { dry_ok = true }
+                    }
+                    if !dry_ok {
+                        reason = "blind_pair receipt must explicitly record dry=false"
+                    } else if c.str_or("base_sha", "")?.trim() == "" {
+                        reason = "blind_pair receipt missing base_sha"
+                    } else if c.str_or("patch_sha256", "")?.trim() == "" {
+                        reason = "blind_pair receipt missing patch_sha256"
+                    } else {
+                        reason = bool_field_reason(c, "second_check_ok", "blind_pair receipt missing second_check_ok")?
+                        if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "blind_pair receipt missing distinct_checkers")? }
+                        if reason == "" { reason = bool_field_reason(c, "no_credentials", "blind_pair receipt missing no_credentials")? }
+                        if reason == "" { reason = bool_field_reason(c, "distinct_writer_families", "blind_pair receipt missing distinct_writer_families")? }
+                        if reason == "" { reason = bool_field_reason(c, "distinct_reviewer_families", "blind_pair receipt missing distinct_reviewer_families")? }
+                        if reason == "" { reason = bool_field_reason(c, "cross_family_review", "blind_pair receipt missing cross_family_review")? }
+                        if reason == "" { reason = bool_field_reason(c, "blind_review_agreed", "blind_pair receipt did not reach blind reviewer consensus")? }
+                        if reason == "" && c.str_or("reviewer1_verdict", "")?.trim() != "approve" {
+                            reason = "blind_pair reviewer 1 did not approve"
+                        }
+                        if reason == "" && c.str_or("reviewer2_verdict", "")?.trim() != "approve" {
+                            reason = "blind_pair reviewer 2 did not approve"
+                        }
+                        let rb1 = c.str_or("reviewer1_boat", "")?.trim().clone()
+                        let rb2 = c.str_or("reviewer2_boat", "")?.trim().clone()
+                        if reason == "" && (rb1 == "" || rb2 == "" || rb1 == rb2) {
+                            reason = "blind_pair receipt requires two distinct reviewer Boats"
+                        }
+                        if reason == "" {
+                            if c.get_field("checker_exit_code")? is .Some(ev1) {
+                                if !(ev1.kind()? is std.json.Kind.Number) || ev1.as_i64()? != 0 {
+                                    reason = "blind_pair receipt recorded non-zero checker_exit_code"
+                                }
+                            } else { reason = "blind_pair receipt missing checker_exit_code" }
+                        }
+                        if reason == "" {
+                            if c.get_field("second_checker_exit_code")? is .Some(ev2) {
+                                if !(ev2.kind()? is std.json.Kind.Number) || ev2.as_i64()? != 0 {
+                                    reason = "blind_pair receipt recorded non-zero second_checker_exit_code"
+                                }
+                            } else { reason = "blind_pair receipt missing second_checker_exit_code" }
+                        }
+                    }
+                }
+                if reason == "" && kind == "merge_queue" {
+                    let dry_ok = false
+                    if c.get_field("dry")? is .Some(dv) {
+                        if dv.kind()? is std.json.Kind.Bool && !dv.as_bool()? { dry_ok = true }
+                    }
+                    if !dry_ok {
+                        reason = "merge_queue receipt must explicitly record dry=false"
+                    } else if c.str_or("base_sha", "")?.trim() == "" {
+                        reason = "merge_queue receipt missing base_sha"
+                    } else if c.str_or("patch_sha256", "")?.trim() == "" {
+                        reason = "merge_queue receipt missing patch_sha256"
+                    } else {
+                        reason = bool_field_reason(c, "second_check_ok", "merge_queue receipt missing second_check_ok")?
+                        if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "merge_queue receipt missing distinct_checkers")? }
+                        if reason == "" { reason = bool_field_reason(c, "no_credentials", "merge_queue receipt missing no_credentials")? }
+                        if reason == "" { reason = bool_field_reason(c, "batch_size_within_cap", "merge_queue receipt missing batch_size_within_cap")? }
+                        if reason == "" {
+                            if c.get_field("batch_size")? is .Some(bv) {
+                                if !(bv.kind()? is std.json.Kind.Number) || bv.as_i64()? < 1 || bv.as_i64()? > 3 {
+                                    reason = "merge_queue receipt batch_size out of range 1..3"
+                                }
+                            } else { reason = "merge_queue receipt missing batch_size" }
+                        }
+                        if reason == "" {
+                            if c.get_field("accepted_count")? is .Some(av) {
+                                if !(av.kind()? is std.json.Kind.Number) || av.as_i64()? <= 0 {
+                                    reason = "merge_queue receipt accepted zero changes"
+                                }
+                            } else { reason = "merge_queue receipt missing accepted_count" }
+                        }
+                        if reason == "" {
+                            if c.get_field("checker_exit_code")? is .Some(ev1) {
+                                if !(ev1.kind()? is std.json.Kind.Number) || ev1.as_i64()? != 0 {
+                                    reason = "merge_queue receipt recorded non-zero checker_exit_code"
+                                }
+                            } else { reason = "merge_queue receipt missing checker_exit_code" }
+                        }
+                        if reason == "" {
+                            if c.get_field("second_checker_exit_code")? is .Some(ev2) {
+                                if !(ev2.kind()? is std.json.Kind.Number) || ev2.as_i64()? != 0 {
+                                    reason = "merge_queue receipt recorded non-zero second_checker_exit_code"
+                                }
+                            } else { reason = "merge_queue receipt missing second_checker_exit_code" }
+                        }
+                    }
+                }
+
                 if reason == "" { reason = counts_reason(c)? }
             }
         } else if c.get_field("all_ok")? is .Some(v) {
