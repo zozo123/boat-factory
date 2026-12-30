@@ -249,8 +249,11 @@ pub fn run_usage() needs { std.sys.Stdio } {
 }
 
 pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
-    let task = flag_value(args, "--task").trim().clone()
     let expect = flag_value(args, "--expect").trim().clone()
+    if expect == "" && (args.contains("--workspace") || args.contains("--prompt") || args.contains("--verify-cmd") || args.contains("--effort") || args.contains("--detach") || args.contains("--dry") || args.contains("--protect") || extract_positional_task(args) != "" || flag_value(args, "--task").trim() != "") {
+        return cmd_unified_run(args)
+    }
+    let task = flag_value(args, "--task").trim().clone()
     let out_path = flag_value(args, "--out").trim().clone()
     if out_path == "" { out_path = "out/program.py".clone() }
     let harness_arg = flag_value(args, "--harness").trim().clone()
@@ -503,6 +506,6 @@ test "enforced separate checker blocks same-boat or skipped check" {
 test "missing task or expect exits nonzero" {
     provide { std.sys.Host } {
         assert cmd_run([]) == 2
-        assert cmd_run(["--task", "sum of 1 to 3"]) == 2
+        assert cmd_run(["--expect", "6"]) == 2
     }
 }

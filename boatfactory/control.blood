@@ -12,6 +12,17 @@ pub fn resolve_self_bin() -> str needs { std.sys.Env, std.sys.Process } {
     "boatfactory"
 }
 
+pub fn yolo_spawn_args(run_id: str, ws_path: str, prompt_file: str, verify_cmd: str, args: Vec<str>, size: str, ttl: i64, out_dir: str) -> Vec<str> {
+    let out_args: Vec<str> = ["yolo", "--run-id", run_id.clone(), "--workspace", ws_path.clone(), "--prompt", prompt_file.clone(), "--verify-cmd", verify_cmd.clone(), "--size", size.clone(), "--ttl", "${ttl}"]
+    if out_dir != "" { out_args.push("--out"); out_args.push(out_dir.clone()) }
+    for f in ["--fast-cmd", "--fleet-cmd", "--break-cmd", "--harness", "--model", "--liquid-boats", "--max-boats", "--max-minutes", "--seed"] {
+        let v = flag_value(args, f).trim().clone()
+        if v != "" { out_args.push(f.clone()); out_args.push(v) }
+    }
+    for pg in parse_protect_flags(args) { out_args.push("--protect"); out_args.push(pg) }
+    out_args
+}
+
 pub fn cmd_spawn(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let detach = args.contains("--detach") || args.contains("-d")
     let as_json = args.contains("--json")

@@ -1360,3 +1360,619 @@ test "yolo refuses --max-boats below minimum and builds base-protected final che
         assert fcmd.contains("deadbeef") && fcmd.contains("git checkout") && fcmd.contains("pytest -q") && fcmd.contains("exit 97")
     }
 }
+
+// =============================================================================
+// Unified Front-Door: boatfactory run (evidence-based escalation router)
+//   Step 1: 1 writer + 1 check (small). Stop immediately on pass or infra error.
+//   Step 2: Only on task failure (and --effort normal|max): escalate to Liquid -> Fleets -> Crystal,
+//           carrying Step 1's failed patch and failure reason into the attempt history.
+//   Step 3: Unchanged final gate — git-based protected-file check + 2 distinct noEnv=true checkers + API-confirmed cleanup + --human-ok.
+// =============================================================================
+
+pub fn detect_verify_cmd(ws_path: str) -> (str, str) needs { std.sys.Fs } {
+    let found: Vec<str> = []
+    if exists(std.path.join(ws_path, "boatfactory/package.blood")) || exists(std.path.join(ws_path, "package.blood")) {
+        found.push("blood test")
+    }
+    if exists(std.path.join(ws_path, "Cargo.toml")) {
+        found.push("cargo test")
+    }
+    if exists(std.path.join(ws_path, "go.mod")) {
+        found.push("go test ./...")
+    }
+    if exists(std.path.join(ws_path, "package.json")) {
+        found.push("npm test")
+    }
+    if exists(std.path.join(ws_path, "pytest.ini")) {
+        found.push("pytest -q")
+    } else if exists(std.path.join(ws_path, "pyproject.toml")) || exists(std.path.join(ws_path, "setup.cfg")) || exists(std.path.join(ws_path, "tests")) {
+        found.push("python3 -m unittest discover")
+    }
+    if found.len() == 1 {
+        return (found[0].clone(), "")
+    }
+    if found.len() == 0 {
+        return ("", "could not auto-detect --verify-cmd (no known test runner found); pass --verify-cmd \"<cmd>\"")
+    }
+    ("", "multiple test runners found (${std.text.join(found, ", ")}); pass --verify-cmd \"<cmd>\" explicitly")
+}
+
+pub fn yolo_effort_caps(effort_in: str, raw_max: i64, has_break: bool) -> (i64, i64, i64, str) {
+    let e = if effort_in.trim() == "" { "normal".clone() } else { effort_in.trim().lower() }
+    if e != "low" && e != "normal" && e != "max" {
+        return (0, 0, 0, "invalid --effort '${effort_in}' (expected low, normal, or max)")
+    }
+    let default_max: i64 = if e == "low" { 5 } else if e == "max" { 24 } else { 16 }
+    let eff_max = if raw_max > 0 { raw_max } else { default_max }
+    let min_b: i64 = yolo_reserved_boats(has_break) + 2
+    if eff_max < min_b {
+        return (0, 0, 0, "--max-boats ${eff_max} is below the minimum of ${min_b} Boats required (1 writer + 1 check + ${yolo_reserved_boats(has_break)} reserved final checkers)")
+    }
+    let clamped = if eff_max > 100 { 100 } else { eff_max }
+    let liq: i64 = if e == "low" { 0 } else if e == "max" { 4 } else { 3 }
+    let extra_cry: i64 = if e == "max" { 1 } else { 0 }
+    (clamped, liq, extra_cry, "")
+}
+
+pub fn yolo_attempt_is_infra_error(a: YoloAttempt) -> bool {
+    let r = a.failure_reason.lower()
+    r.contains("create failed") || r.contains("wait ready") || r.contains("upload failed") || r.contains("extract failed") || r.contains("prompt failed") || r.contains("http 5") || r.contains("http 429") || r.contains("timeout") || r.contains("connection") || r.contains("no readable attempt.json") || r.contains("exit=127") || r.contains("command not found")
+}
+
+pub fn extract_positional_task(args: Vec<str>) -> str {
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a.starts_with("--") {
+            if a == "--dry" || a == "--json" || a == "--detach" || a == "--human-ok" {
+                i += 1
+            } else {
+                i += 2
+            }
+            continue
+        }
+        return a.trim().clone()
+    }
+    ""
+}
+
+pub fn run_detach_args(run_id: str, args: Vec<str>) -> Vec<str> {
+    let out_args: Vec<str> = ["run", "--run-id", run_id.clone()]
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--detach" { i += 1; continue }
+        if a == "--run-id" { i += 2; continue }
+        out_args.push(a)
+        i += 1
+    }
+    out_args
+}
+
+pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let ws_arg = flag_value(args, "--workspace").trim().clone()
+    if ws_arg == "" { ws_arg = ".".clone() }
+    let prompt_file = flag_value(args, "--prompt").trim().clone()
+    let task_text = flag_value(args, "--task").trim().clone()
+    if task_text == "" { task_text = extract_positional_task(args) }
+    if prompt_file == "" && task_text == "" {
+        err("usage: boatfactory run \"<task>\" [--workspace <dir>] [--verify-cmd \"<cmd>\"] [--effort low|normal|max] [--protect <glob>] [--detach] [--dry]\n")
+        return 2
+    }
+
+    let ws = inspect_workspace(ws_arg)
+    if !ws.ok {
+        err("run workspace error: ${ws.error}\n")
+        return 2
+    }
+
+    let verify_cmd = flag_value(args, "--verify-cmd").trim().clone()
+    let auto_detected = false
+    if verify_cmd == "" {
+        let (det, derr) = detect_verify_cmd(ws.path)
+        if derr != "" {
+            err("run: ${derr}\n")
+            return 2
+        }
+        verify_cmd = det
+        auto_detected = true
+    }
+
+    let effort = flag_value(args, "--effort").trim().clone()
+    if effort == "" { effort = "normal".clone() }
+    let has_break = flag_value(args, "--break-cmd").trim() != ""
+    let raw_max = parse_i64_or(flag_value(args, "--max-boats"), 0)
+    let (max_boats, liq_cap, _, e_err) = yolo_effort_caps(effort, raw_max, has_break)
+    if e_err != "" {
+        err("run: ${e_err}\n")
+        return 2
+    }
+
+    let prompt_text = if prompt_file != "" { read_or(prompt_file, "").trim().clone() } else { task_text.clone() }
+    if prompt_text == "" {
+        err("run: task/prompt is empty\n")
+        return 2
+    }
+
+    let fast_cmd = flag_value(args, "--fast-cmd").trim().clone()
+    let fleet_cmd = flag_value(args, "--fleet-cmd").trim().clone()
+    let break_cmd = flag_value(args, "--break-cmd").trim().clone()
+    let protect_globs = parse_protect_flags(args)
+    let harness = if flag_value(args, "--harness").trim() != "" { flag_value(args, "--harness").trim().clone() } else { "codex".clone() }
+    let model = flag_value(args, "--model").trim().clone()
+    let size = if flag_value(args, "--size").trim() != "" { flag_value(args, "--size").trim().clone() } else { "small".clone() }
+    let ttl = parse_i64_or(flag_value(args, "--ttl"), 600)
+    let max_minutes = parse_i64_or(flag_value(args, "--max-minutes"), 30)
+    let seed = parse_i64_or(flag_value(args, "--seed"), 42)
+    let out_dir_flag = flag_value(args, "--out").trim().clone()
+    let dry = args.contains("--dry")
+    let as_json = args.contains("--json")
+    let detach = args.contains("--detach")
+    let reserved = yolo_reserved_boats(has_break)
+
+    if dry {
+        if auto_detected && !as_json { out("[run] auto-detected --verify-cmd \"${verify_cmd}\"\n") }
+        if as_json {
+            out("{\"mode\":\"run\",\"dry\":true,\"workspace\":${json_quote(ws.path)},\"verify_cmd\":${json_quote(verify_cmd)},\"auto_detected_verify\":${if auto_detected { "true" } else { "false" }},\"effort\":${json_quote(effort)},\"max_boats\":${max_boats},\"step1\":\"1 writer + 1 check\",\"step2_escalate_on\":${json_quote(if effort == "low" { "disabled (low effort)" } else { "task failure only (Liquid=${liq_cap} -> Fleets -> Crystal)" })},\"final_reserved\":${reserved},\"final_gate\":\"2x noEnv=true checkers + --human-ok\"}\n")
+        } else {
+            out("[run --dry] boatfactory run plan (0 Boats created, no approvable receipt)\n")
+            out("  workspace: ${ws.path} (base ${ws.base_sha})\n")
+            out("  verify_cmd: ${verify_cmd}${if auto_detected { " (auto-detected)" } else { "" }}\n")
+            out("  effort: ${effort} (max_boats=${max_boats}, final_reserved=${reserved})\n")
+            out("  Step 1: 1 writer + 1 check. Stops immediately on pass or infra error.\n")
+            out("  Step 2: ${if effort == "low" { "disabled (--effort low)" } else { "only on task failure -> Liquid(${liq_cap}) -> Fleets -> Crystal, carrying Step 1 failure context" }}\n")
+            out("  Step 3: git-based protected-file check + 2 distinct noEnv=true final checkers + API-confirmed cleanup + --human-ok\n")
+        }
+        return 0
+    }
+
+    let existing_rid = flag_value(args, "--run-id").trim().clone()
+    let run_id = if existing_rid != "" { existing_rid } else { new_run_id("run") }
+
+    if detach {
+        let rdir = ledger_run_dir(run_id)
+        ensure_dir(rdir)
+        let log_p = ledger_log_path(run_id)
+        let meta = empty_run_meta(run_id)
+        meta.status = "starting"
+        meta.workspace = ws.path.clone()
+        meta.base_sha = ws.base_sha.clone()
+        meta.prompt_file = prompt_file.clone()
+        meta.verify_cmd = verify_cmd.clone()
+        meta.harnesses = harness.clone()
+        meta.size = size.clone()
+        meta.ttl = ttl
+        meta.started_at = now_utc()
+        meta.updated_at = meta.started_at.clone()
+        meta.patch_path = ledger_patch_path(run_id)
+        meta.receipt_path = ledger_receipt_json_path(run_id)
+        let _ = save_run_meta(meta)
+        let exe = resolve_self_bin()
+        let child_args = run_detach_args(run_id, args)
+        let det = spawn_detached(exe, child_args, log_p, false)
+        if !det.ok {
+            meta.status = "failed"
+            meta.error = det.error.clone()
+            meta.finished_at = now_utc()
+            let _ = save_run_meta(meta)
+            err("run --detach failed: ${det.error}\n")
+            return 1
+        }
+        meta.pid = det.pid
+        meta.status = "running"
+        meta.updated_at = now_utc()
+        let _ = save_run_meta(meta)
+        out("started ${run_id} (pid ${det.pid})\n")
+        out("  status: boatfactory ps / boatfactory logs ${run_id}\n")
+        out("  stop:   boatfactory stop ${run_id}\n")
+        return 0
+    }
+
+    let (_, _, herr) = resolve_harness_with_model(harness, model)
+    if herr != "" { err("run harness error: ${herr}\n"); return 2 }
+    let (lim_ok, _, auto_stagger, lim_err) = boat_preflight_and_pace(if effort == "low" { 2 } else { liq_cap * 2 })
+    if !lim_ok { err("run limits preflight failed: ${lim_err}\n"); return 1 }
+    let (ws_b64, pack_err) = pack_workspace_b64(ws.path)
+    if pack_err != "" { err("run failed to pack workspace: ${pack_err}\n"); return 1 }
+
+    let t_start = now_unix_s()
+    let reserved_s = yolo_reserved_seconds(max_minutes)
+    let search_deadline = t_start + (max_minutes * 60) - reserved_s
+    let out_dir = if out_dir_flag != "" { out_dir_flag.clone() } else { ledger_run_dir(run_id) }
+    let attempts_root = std.path.join(out_dir, "attempts")
+    ensure_dir(attempts_root)
+    let ws_b64_file = std.path.join(out_dir, "ws.tar.gz.b64")
+    let _ = write_text_file(ws_b64_file, ws_b64)
+    let patch_path = std.path.join(out_dir, "patch.diff")
+    let receipt_json_path = std.path.join(out_dir, "receipt.json")
+    let receipt_md_path = std.path.join(out_dir, "receipt.md")
+
+    let meta = empty_run_meta(run_id)
+    meta.pid = std.sys.Process.pid().to_i64()
+    meta.status = "running"
+    meta.workspace = ws.path.clone()
+    meta.base_sha = ws.base_sha.clone()
+    meta.prompt_file = prompt_file.clone()
+    meta.verify_cmd = verify_cmd.clone()
+    meta.harnesses = harness.clone()
+    meta.size = size.clone()
+    meta.ttl = ttl
+    meta.started_at = now_utc()
+    meta.updated_at = meta.started_at.clone()
+    meta.patch_path = patch_path.clone()
+    meta.receipt_path = receipt_json_path.clone()
+    let _ = save_run_meta(meta)
+
+    let cfg = YoloConfig {
+        workspace: ws.path.clone(),
+        prompt_file: prompt_file.clone(),
+        verify_cmd: verify_cmd.clone(),
+        fast_cmd: fast_cmd.clone(),
+        fleet_cmd: fleet_cmd.clone(),
+        break_cmd: break_cmd.clone(),
+        protect_globs: protect_globs.clone(),
+        harness: harness.clone(),
+        model: model.clone(),
+        size: size.clone(),
+        ttl: ttl,
+        liquid_boats: liq_cap,
+        max_boats: max_boats,
+        max_minutes: max_minutes,
+        seed: seed,
+        out_dir: out_dir.clone(),
+        dry: false,
+        as_json: as_json,
+    }
+
+    if auto_detected { out("[run] auto-detected --verify-cmd \"${verify_cmd}\"\n") }
+    out("[run] Step 1 (small): 1 writer + 1 check (effort=${effort}, max_boats=${max_boats}, final_reserved=${reserved})\n")
+
+    let all_attempts: Vec<YoloAttempt> = []
+    let board: Vec<YoloNote> = []
+    let boats_created: Vec<str> = []
+    let boats_stopped: Vec<str> = []
+    let checks_run: Vec<str> = []
+    let lightly_checked: Vec<str> = []
+    let failures: Vec<str> = []
+
+    // STEP 1: 1 writer + 1 check
+    let s1_spec = YoloAttempt {
+        attempt_id: "step1-0", parent_id: "base", root_id: "step1-0", phase: "Step1",
+        fleet_id: -1, approach: "minimal-direct: smallest clean change that satisfies the task",
+        passed: false, checks_passed: 0, score_ok: false, score: "", patch_bytes: 0,
+        patch_sha256: "", patch_path: "", failure_reason: "", check_output: "",
+        writer_boat: "", checker_boat: "", boats_created: [], boats_stopped: [],
+    }
+    let s1_prompt = yolo_build_attempt_prompt(prompt_text, verify_cmd, ws.base_sha, "Step1", "minimal direct fix (production code only; do not modify tests or config files)", s1_spec.approach, "base", "", [])
+    let s1_res = yolo_launch_parallel_batch(run_id, ws.path, ws.base_sha, ws_b64_file, cfg, verify_cmd, attempts_root, [s1_spec.clone()], [s1_prompt], [""], 0, search_deadline)
+    let s1 = if s1_res.len() > 0 { s1_res[0].clone() } else { s1_spec.clone() }
+    all_attempts.push(s1.clone())
+    for b in s1.boats_created { if !boats_created.contains(b) { boats_created.push(b.clone()) } }
+    for b in s1.boats_stopped { if !boats_stopped.contains(b) { boats_stopped.push(b.clone()) } }
+    checks_run.push("Step1 step1-0 writer=${s1.writer_boat} checker=${s1.checker_boat}: ${if s1.passed { "PASS" } else { "FAIL" }}")
+    if !s1.passed && s1.failure_reason != "" { failures.push("Step1 step1-0: ${short(s1.failure_reason, 180)}") }
+
+    let winner_id = ""
+    let winner_patch = ""
+    let winner_sha = ""
+    let crystal_writer = ""
+    let run_err = ""
+    let escalated = false
+
+    let rem_boats = max_boats - reserved - boats_created.len().to_i64()
+    if s1.passed && s1.patch_bytes > 0 {
+        out("[run] Step 1 passed on first try — skipping Step 2 escalation, going straight to final checkers\n")
+        winner_id = s1.attempt_id.clone()
+        winner_patch = read_or(s1.patch_path, "")
+        winner_sha = s1.patch_sha256.clone()
+        crystal_writer = s1.writer_boat.clone()
+    } else if yolo_attempt_is_infra_error(s1) {
+        out("[run] Step 1 hit an infrastructure error — stopping without escalating\n")
+        run_err = "infra error in Step 1: ${s1.failure_reason}"
+    } else if effort == "low" || rem_boats < 4 || now_unix_s() >= search_deadline {
+        run_err = if s1.failure_reason != "" { s1.failure_reason.clone() } else { "Step 1 failed and escalation budget was not available" }
+    } else {
+        // STEP 2: Escalate on task failure, carrying Step 1's failed patch & failure reason
+        escalated = true
+        let s2_plan = yolo_plan_budget(rem_boats + reserved, liq_cap, max_minutes, has_break)
+        out("[run] escalating Step 1 -> Step 2 (Liquid=${s2_plan.liquid_writers} -> Fleets=${s2_plan.fleets_writers} -> Crystal=${s2_plan.crystal_writers}): ${short(s1.failure_reason, 140)}\n")
+        board.push(YoloNote {
+            attempt_id: s1.attempt_id.clone(), parent_id: "base", phase: "Step1", fleet_id: -1,
+            approach: s1.approach.clone(), result: "FAIL", failure_reason: s1.failure_reason.clone(),
+        })
+        let s1_notes = yolo_board_read(board, 0, -1)
+        let liq_cmd = if fast_cmd != "" { fast_cmd.clone() } else { verify_cmd.clone() }
+        let liq_specs: Vec<YoloAttempt> = []
+        let liq_prompts: Vec<str> = []
+        let liq_parents: Vec<str> = []
+        let li: i64 = 0
+        while li < s2_plan.liquid_writers {
+            let aid = "liq-${li}"
+            let app = yolo_approach_for(li + 1)
+            let use_s1 = li == 0 && s1.patch_bytes > 0 && exists(s1.patch_path)
+            liq_specs.push(YoloAttempt {
+                attempt_id: aid.clone(), parent_id: if use_s1 { "step1-0" } else { "base" }, root_id: aid.clone(),
+                phase: "Liquid", fleet_id: -1, approach: app.clone(), passed: false, checks_passed: 0,
+                score_ok: false, score: "", patch_bytes: 0, patch_sha256: "", patch_path: "",
+                failure_reason: "", check_output: "", writer_boat: "", checker_boat: "",
+                boats_created: [], boats_stopped: [],
+            })
+            liq_prompts.push(yolo_build_attempt_prompt(prompt_text, verify_cmd, ws.base_sha, "Liquid", "broad exploration (avoid Step 1 failure; do not modify tests or config files)", app, if use_s1 { "step1-0" } else { "base" }, s1.failure_reason, s1_notes))
+            liq_parents.push(if use_s1 { s1.patch_path.clone() } else { "" })
+            li += 1
+        }
+        let liq_res = yolo_launch_parallel_batch(run_id, ws.path, ws.base_sha, ws_b64_file, cfg, liq_cmd, attempts_root, liq_specs, liq_prompts, liq_parents, auto_stagger, search_deadline)
+        for a in liq_res {
+            all_attempts.push(a.clone())
+            for b in a.boats_created { if !boats_created.contains(b) { boats_created.push(b.clone()) } }
+            for b in a.boats_stopped { if !boats_stopped.contains(b) { boats_stopped.push(b.clone()) } }
+            lightly_checked.push("${a.attempt_id} (Liquid): ${if a.passed { "PASS" } else { "FAIL" }} on ${a.checker_boat}")
+            checks_run.push("Liquid ${a.attempt_id} writer=${a.writer_boat} checker=${a.checker_boat}: ${if a.passed { "PASS" } else { "FAIL" }}")
+            if !a.passed && a.failure_reason != "" { failures.push("Liquid ${a.attempt_id}: ${short(a.failure_reason, 180)}") }
+            board.push(YoloNote {
+                attempt_id: a.attempt_id.clone(), parent_id: a.parent_id.clone(), phase: "Liquid",
+                fleet_id: -1, approach: a.approach.clone(),
+                result: if a.passed { "PASS (${a.patch_bytes}B)" } else { "FAIL" },
+                failure_reason: a.failure_reason.clone(),
+            })
+        }
+
+        let promoted = yolo_promote_to_fleets(liq_res, seed)
+        if s2_plan.fleets_writers > 0 && promoted.len() > 0 && now_unix_s() < search_deadline {
+            let flt_cmd = if fleet_cmd != "" { fleet_cmd.clone() } else { verify_cmd.clone() }
+            let nf = if promoted.len().to_i64() < s2_plan.fleets_writers { promoted.len().to_i64() } else { s2_plan.fleets_writers }
+            let flt_specs: Vec<YoloAttempt> = []
+            let flt_prompts: Vec<str> = []
+            let flt_parents: Vec<str> = []
+            let fi: i64 = 0
+            while fi < nf {
+                let par = promoted[fi.to_u64()].clone()
+                let aid = "flt-${fi}"
+                let app = if fi == 0 { "fleet-0-refine-leader" } else { "fleet-1-refine-wildcard" }
+                flt_specs.push(YoloAttempt {
+                    attempt_id: aid.clone(), parent_id: par.attempt_id.clone(), root_id: par.root_id.clone(),
+                    phase: "Fleets", fleet_id: fi, approach: app.clone(), passed: false, checks_passed: 0,
+                    score_ok: false, score: "", patch_bytes: 0, patch_sha256: "", patch_path: "",
+                    failure_reason: "", check_output: "", writer_boat: "", checker_boat: "",
+                    boats_created: [], boats_stopped: [],
+                })
+                flt_prompts.push(yolo_build_attempt_prompt(prompt_text, verify_cmd, ws.base_sha, "Fleets", "mid (focused refinement; do not modify tests or config files)", app, par.attempt_id, par.failure_reason, yolo_board_read(board, 0, -1)))
+                flt_parents.push(par.patch_path.clone())
+                fi += 1
+            }
+            let flt_res = yolo_launch_parallel_batch(run_id, ws.path, ws.base_sha, ws_b64_file, cfg, flt_cmd, attempts_root, flt_specs, flt_prompts, flt_parents, auto_stagger, search_deadline)
+            for a in flt_res {
+                all_attempts.push(a.clone())
+                for b in a.boats_created { if !boats_created.contains(b) { boats_created.push(b.clone()) } }
+                for b in a.boats_stopped { if !boats_stopped.contains(b) { boats_stopped.push(b.clone()) } }
+                lightly_checked.push("${a.attempt_id} (Fleets): ${if a.passed { "PASS" } else { "FAIL" }} on ${a.checker_boat}")
+                checks_run.push("Fleets ${a.attempt_id} (parent=${a.parent_id}) writer=${a.writer_boat} checker=${a.checker_boat}: ${if a.passed { "PASS" } else { "FAIL" }}")
+                if !a.passed && a.failure_reason != "" { failures.push("Fleets ${a.attempt_id}: ${short(a.failure_reason, 180)}") }
+            }
+        }
+
+        let ranked_all = yolo_rank_attempts(all_attempts)
+        if ranked_all.len() > 0 && now_unix_s() < search_deadline {
+            let leader = ranked_all[0].clone()
+            let cry_spec = YoloAttempt {
+                attempt_id: "cry-0", parent_id: leader.attempt_id.clone(), root_id: leader.root_id.clone(),
+                phase: "Crystal", fleet_id: 0, approach: "crystal-surgical-polish", passed: false,
+                checks_passed: 0, score_ok: false, score: "", patch_bytes: 0, patch_sha256: "",
+                patch_path: "", failure_reason: "", check_output: "", writer_boat: "", checker_boat: "",
+                boats_created: [], boats_stopped: [],
+            }
+            let cry_prompt = yolo_build_attempt_prompt(prompt_text, verify_cmd, ws.base_sha, "Crystal", "low (small surgical repairs to production code only; do not modify tests or config files)", "crystal-surgical-polish", leader.attempt_id, leader.failure_reason, [])
+            let cry_res = yolo_launch_parallel_batch(run_id, ws.path, ws.base_sha, ws_b64_file, cfg, verify_cmd, attempts_root, [cry_spec], [cry_prompt], [leader.patch_path.clone()], 0, search_deadline)
+            if cry_res.len() > 0 {
+                let ca = cry_res[0].clone()
+                all_attempts.push(ca.clone())
+                for b in ca.boats_created { if !boats_created.contains(b) { boats_created.push(b.clone()) } }
+                for b in ca.boats_stopped { if !boats_stopped.contains(b) { boats_stopped.push(b.clone()) } }
+                checks_run.push("Crystal ${ca.attempt_id} (parent=${ca.parent_id}) writer=${ca.writer_boat} checker=${ca.checker_boat}: ${if ca.passed { "PASS" } else { "FAIL" }}")
+                if ca.passed && ca.patch_bytes > 0 {
+                    winner_id = ca.attempt_id.clone()
+                    winner_patch = read_or(ca.patch_path, "")
+                    winner_sha = ca.patch_sha256.clone()
+                    crystal_writer = ca.writer_boat.clone()
+                } else if leader.passed && leader.patch_bytes > 0 {
+                    winner_id = leader.attempt_id.clone()
+                    winner_patch = read_or(leader.patch_path, "")
+                    winner_sha = leader.patch_sha256.clone()
+                    crystal_writer = leader.writer_boat.clone()
+                } else {
+                    run_err = if ca.failure_reason != "" { ca.failure_reason.clone() } else { "Step 2 did not produce a passing patch" }
+                }
+            }
+        } else if ranked_all.len() > 0 && ranked_all[0].passed && ranked_all[0].patch_bytes > 0 {
+            let leader = ranked_all[0].clone()
+            out("[run] search deadline reached before Crystal; sending best passing candidate (${leader.attempt_id}) to reserved final checkers\n")
+            winner_id = leader.attempt_id.clone()
+            winner_patch = read_or(leader.patch_path, "")
+            winner_sha = leader.patch_sha256.clone()
+            crystal_writer = leader.writer_boat.clone()
+        } else {
+            run_err = "Step 2 produced no passing candidates"
+        }
+    }
+
+    // STEP 3: Unchanged enforced final gate (git-based protected-file check + 2 distinct noEnv=true checkers + API-confirmed cleanup)
+    let gate_leak_clean = false
+    let sec_ok = false
+    let compute_ok = false
+    let second_check_ok = false
+    let distinct_checkers = false
+    let no_credentials = false
+    let chk1_id = ""
+    let chk1_ec: i64 = -1
+    let chk2_id = ""
+    let chk2_ec: i64 = -1
+    let breaker_ran = false
+    let breaker_ok = true
+
+    if winner_patch.trim() != "" {
+        let _ = write_text_file(patch_path, winner_patch)
+        let all_cmds: Vec<str> = [verify_cmd.clone(), fast_cmd.clone(), fleet_cmd.clone(), break_cmd.clone()]
+        let (gl_ok, _, gl_err) = check_patch_protected_files(ws.path, winner_patch, all_cmds, protect_globs)
+        let sf = scan_text(winner_patch, "patch")
+        gate_leak_clean = gl_ok
+        sec_ok = sf.len() == 0 && gate_leak_clean
+        if !gl_ok { run_err = gl_err }
+        else if sf.len() > 0 { run_err = "security scan flagged patch" }
+
+        if sec_ok && has_break {
+            breaker_ran = true
+            let brk = run_checker_once(ws_b64, ws.base_sha, winner_patch, break_cmd, size, ttl, "", run_id, crystal_writer, boat_create_key(run_id, "run-brk"))
+            if brk.sandbox_id != "" {
+                ledger_record_boat_id(run_id, brk.sandbox_id)
+                boats_created.push(brk.sandbox_id.clone())
+                if brk.cleanup == "deleted" { boats_stopped.push(brk.sandbox_id.clone()) }
+            }
+            breaker_ok = brk.compute_ok && brk.no_credentials && brk.exit_code == 0
+            checks_run.push("breaker (noEnv=true) on ${brk.sandbox_id}: exit=${brk.exit_code} (${if breaker_ok { "PASS" } else { "FAIL" }})")
+            if !breaker_ok { run_err = "destructive pass caught bug (exit=${brk.exit_code})" }
+        }
+
+        if sec_ok && breaker_ok {
+            let base_prot = list_base_protected_paths(ws.path, all_cmds, protect_globs)
+            let final_cmd = yolo_final_checker_cmd(verify_cmd, ws.base_sha, base_prot)
+            let c1 = run_checker_once(ws_b64, ws.base_sha, winner_patch, final_cmd, size, ttl, "", run_id, crystal_writer, boat_create_key(run_id, "run-c1"))
+            if c1.sandbox_id != "" {
+                ledger_record_boat_id(run_id, c1.sandbox_id)
+                boats_created.push(c1.sandbox_id.clone())
+                if c1.cleanup == "deleted" { boats_stopped.push(c1.sandbox_id.clone()) }
+            }
+            chk1_id = c1.sandbox_id.clone()
+            chk1_ec = c1.exit_code
+            checks_run.push("final-checker-1 (noEnv=true) on ${chk1_id}: exit=${chk1_ec} (${if c1.compute_ok { "PASS" } else { "FAIL" }})")
+
+            let c2 = run_checker_once(ws_b64, ws.base_sha, winner_patch, final_cmd, size, ttl, "", run_id, crystal_writer, boat_create_key(run_id, "run-c2"))
+            if c2.sandbox_id != "" {
+                ledger_record_boat_id(run_id, c2.sandbox_id)
+                boats_created.push(c2.sandbox_id.clone())
+                if c2.cleanup == "deleted" { boats_stopped.push(c2.sandbox_id.clone()) }
+            }
+            chk2_id = c2.sandbox_id.clone()
+            chk2_ec = c2.exit_code
+            checks_run.push("final-checker-2 (noEnv=true) on ${chk2_id}: exit=${chk2_ec} (${if c2.compute_ok { "PASS" } else { "FAIL" }})")
+
+            distinct_checkers = chk1_id != "" && chk2_id != "" && chk1_id != chk2_id && chk1_id != crystal_writer && chk2_id != crystal_writer
+            no_credentials = c1.no_credentials && c2.no_credentials
+            compute_ok = c1.compute_ok && c1.no_credentials && c1.exit_code == 0
+            second_check_ok = c2.compute_ok && c2.no_credentials && c2.exit_code == 0 && distinct_checkers
+            if !compute_ok || !second_check_ok {
+                run_err = "final dual noEnv=true checkers did not both pass (c1=${chk1_ec}, c2=${chk2_ec})"
+            }
+        }
+    }
+
+    let (sw_created, sw_stopped, api_clean) = yolo_sweep_and_confirm_boats(run_id, boats_created, boats_stopped)
+    boats_created = sw_created
+    boats_stopped = sw_stopped
+    let elapsed_s = now_unix_s() - t_start
+    let cleaned_all = api_clean
+    let touched = yolo_patch_touched_paths(winner_patch)
+    let lineage = yolo_trace_lineage(all_attempts, winner_id)
+    let ready = compute_ok && second_check_ok && distinct_checkers && no_credentials && sec_ok && gate_leak_clean && breaker_ok && cleaned_all
+    let decision = if ready { "held" } else { "rejected" }
+
+    let summary_plan = YoloBudgetPlan {
+        max_boats: max_boats, final_reserved: reserved,
+        liquid_writers: if escalated { liq_cap } else { 1 },
+        fleets_writers: if escalated { 2 } else { 0 },
+        crystal_writers: if escalated { 1 } else { 0 },
+        total_planned: boats_created.len().to_i64(),
+        reserved_seconds: reserved_s,
+    }
+    let ev_md = yolo_evidence_summary(
+        run_id, decision, summary_plan, winner_id, lineage, touched, winner_sha, checks_run,
+        lightly_checked, failures, boats_created.len().to_i64(), boats_stopped.len().to_i64(),
+        elapsed_s, receipt_json_path,
+    )
+
+    let rj = "{\n"
+    rj.push("  \"kind\": \"yolo\",\n")
+    rj.push("  \"command\": \"boatfactory run\",\n")
+    rj.push("  \"run_id\": ${json_quote(run_id)},\n")
+    rj.push("  \"dry\": false,\n")
+    rj.push("  \"effort\": ${json_quote(effort)},\n")
+    rj.push("  \"escalated\": ${if escalated { "true" } else { "false" }},\n")
+    rj.push("  \"workspace\": ${json_quote(ws.path)},\n")
+    rj.push("  \"base_sha\": ${json_quote(ws.base_sha)},\n")
+    rj.push("  \"verify_cmd\": ${json_quote(verify_cmd)},\n")
+    rj.push("  \"decision\": ${json_quote(decision)},\n")
+    rj.push("  \"winner_attempt_id\": ${json_quote(winner_id)},\n")
+    rj.push("  \"winner_lineage\": [${str_list_json(lineage)}],\n")
+    rj.push("  \"patch_path\": ${json_quote(patch_path)},\n")
+    rj.push("  \"patch_sha256\": ${json_quote(winner_sha)},\n")
+    rj.push("  \"writer_boat\": ${json_quote(crystal_writer)},\n")
+    rj.push("  \"checker_boat\": ${json_quote(chk1_id)},\n")
+    rj.push("  \"second_checker_boat\": ${json_quote(chk2_id)},\n")
+    rj.push("  \"checker_exit_code\": ${chk1_ec},\n")
+    rj.push("  \"second_checker_exit_code\": ${chk2_ec},\n")
+    rj.push("  \"compute_ok\": ${if compute_ok { "true" } else { "false" }},\n")
+    rj.push("  \"second_check_ok\": ${if second_check_ok { "true" } else { "false" }},\n")
+    rj.push("  \"distinct_checkers\": ${if distinct_checkers { "true" } else { "false" }},\n")
+    rj.push("  \"no_credentials\": ${if no_credentials { "true" } else { "false" }},\n")
+    rj.push("  \"sec_ok\": ${if sec_ok { "true" } else { "false" }},\n")
+    rj.push("  \"gate_leak_clean\": ${if gate_leak_clean { "true" } else { "false" }},\n")
+    rj.push("  \"breaker_ran\": ${if breaker_ran { "true" } else { "false" }},\n")
+    rj.push("  \"breaker_ok\": ${if breaker_ok { "true" } else { "false" }},\n")
+    rj.push("  \"boats_created\": [${str_list_json(boats_created)}],\n")
+    rj.push("  \"boats_stopped\": [${str_list_json(boats_stopped)}],\n")
+    rj.push("  \"elapsed_s\": ${elapsed_s},\n")
+    rj.push("  \"attempts_dir\": ${json_quote(attempts_root)},\n")
+    rj.push("  \"evidence_summary\": ${json_quote(ev_md)},\n")
+    rj.push("  \"error\": ${json_quote(run_err)}\n")
+    rj.push("}\n")
+    let _ = write_text_file(receipt_json_path, rj)
+    let _ = write_text_file(receipt_md_path, ev_md)
+
+    meta.status = if ready { "held" } else { "failed" }
+    meta.decision = decision.clone()
+    meta.patch_sha256 = winner_sha.clone()
+    meta.boats_created = boats_created.clone()
+    meta.boats_stopped = boats_stopped.clone()
+    meta.finished_at = now_utc()
+    meta.updated_at = meta.finished_at.clone()
+    meta.error = run_err.clone()
+    let _ = save_run_meta(meta)
+
+    if as_json { out(rj) } else { out("\n${ev_md}") }
+    if ready { 0 } else { 1 }
+}
+
+test "unified run effort caps, verify-cmd auto-detection, and infra-vs-task classification" {
+    provide { std.sys.Host } {
+        let (m1, l1, _, e1) = yolo_effort_caps("low", 0, false)
+        assert e1 == "" && m1 == 5 && l1 == 0
+        let (m2, l2, _, e2) = yolo_effort_caps("normal", 0, false)
+        assert e2 == "" && m2 == 16 && l2 == 3
+        let (m3, l3, _, e3) = yolo_effort_caps("max", 0, false)
+        assert e3 == "" && m3 == 24 && l3 == 4
+        let (_, _, _, e4) = yolo_effort_caps("turbo", 0, false)
+        assert e4 != ""
+        let (_, _, _, e5) = yolo_effort_caps("normal", 3, false)
+        assert e5 != ""
+
+        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+        let d1 = std.path.join(scratch_temp_dir(), "bf-det-1-${stamp}")
+        ensure_dir(d1)
+        assert write_text_file(std.path.join(d1, "Cargo.toml"), "[package]\n")
+        let (c1, err1) = detect_verify_cmd(d1)
+        assert c1 == "cargo test" && err1 == ""
+        assert write_text_file(std.path.join(d1, "go.mod"), "module x\n")
+        let (_, err2) = detect_verify_cmd(d1)
+        assert err2.contains("multiple")
+        remove_tree_quiet(d1)
+
+        let inf = make_test_attempt("s1", "base", "s1", false, 0, "", 0)
+        inf.failure_reason = "writer create failed (http 503)"
+        assert yolo_attempt_is_infra_error(inf)
+        let miss = make_test_attempt("s1b", "base", "s1b", false, 0, "", 10)
+        miss.failure_reason = "stage check exit=127: bash: line 1: pytest: command not found"
+        assert yolo_attempt_is_infra_error(miss)
+        let tfail = make_test_attempt("s2", "base", "s2", false, 0, "", 120)
+        tfail.failure_reason = "stage check exited 1: AssertionError"
+        assert !yolo_attempt_is_infra_error(tfail)
+    }
+}

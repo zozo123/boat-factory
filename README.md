@@ -33,7 +33,34 @@ The separate check is enforced. If the check is missing, skipped, or runs on the
   <a href="#all-commands">Commands</a>
 </p>
 
-## Use cases
+## Start here: `boatfactory run`
+
+`boatfactory run` is the main front-door command for changing a repository:
+
+```bash
+boatfactory run "Fix normalize_price in pricing.py" --workspace . --effort normal
+```
+
+- **Auto-detects `--verify-cmd`** when the repo has one unambiguous test runner (and prints what it chose; otherwise asks you to pass `--verify-cmd "<cmd>"`).
+- **`--effort low|normal|max`** sets Boat caps only; it never weakens the final gate.
+- **Step 1 (small):** runs 1 writer Boat + 1 check Boat. Stops immediately on pass or on an infrastructure/environment error (such as `exit=127` command not found or a dead worker).
+- **Step 2 (escalation on task failure only):** for `normal` and `max`, if Step 1 fails a real task check, escalates to Liquid → Fleets → Crystal, carrying Step 1's failed patch and failure reason into the attempt history.
+- **Step 3 (unchanged final gate):** checks changed files via `git` in a scratch tree, runs **two distinct `noEnv=true` checker Boats** on the base snapshot, sweeps and confirms every Boat deleted via the API, and holds the patch until you run `boatfactory promote --receipt <receipt.json> --human-ok`.
+- **Background runs:** add `--detach`, then use `boatfactory ps`, `boatfactory logs <run-id>`, `boatfactory stop <run-id>`, and `boatfactory gc`.
+
+### Check-file protection and what remains unprotected
+
+Before final checking, `boatfactory` applies the candidate patch in a scratch git tree and reads the actual changed paths from `git` itself (so C-quoted paths and diff-header tricks cannot bypass it). It refuses patches that touch CI workflows, `.gitattributes`, test directories/files (`tests/`, `test_*`, `*_test.*`, `*.spec.*`), test/build configs at any depth (`pyproject.toml`, `package.json`, `Makefile`, `sitecustomize.py`, `vitest.config.*`, etc.), scripts referenced inside check commands (including `sh -c` / `uv run` wrappers), or any `--protect <glob>` pattern you pass. Legitimate config changes end in an explicit refusal for a human decision rather than a silent revert. In the final `noEnv=true` checkers, base protected files are also checked against and restored from the base commit before running `verify_cmd`.
+
+**What remains unprotected:** arbitrary production source files imported by tests that do not match the test/config rules or `--protect <glob>`, and external/network/system state if a test reads outside the repository.
+
+### Receipt verification and what it does not protect against
+
+`boatfactory promote --receipt <receipt.json> --human-ok` recomputes the patch file's SHA-256 on disk (refusing missing or modified patch files), checks that `boats_created` and `boats_stopped` match as sets, requires two distinct checker Boat IDs present in `boats_created` and different from `writer_boat`, refuses non-empty `error` or `breaker_ok=false`, and verifies `run_id` against the local run ledger (`~/.boatfactory`), failing closed on unknown runs.
+
+**What this does not protect against:** someone who has write access to your local machine and can also edit `~/.boatfactory`. This is a local integrity check, not tamper-proof cryptographic attestation.
+
+## Advanced commands & use cases
 
 <p align="center">
   <img src="assets/use-cases.png" alt="Nine use cases: one task, local repo, race several writers, background runs, several folders, ensemble, compute only, grid, and approval." width="100%" />
@@ -60,7 +87,7 @@ The separate check is enforced. If the check is missing, skipped, or runs on the
 `boatfactory yolo` runs a multi-walker cooling search over CrystalFab, printing real Boat counts per phase and keeping every attempt (failures included) in the run's ledger folder:
 
 1. **Liquid** (default `4` parallel writer Boats from base with varied approaches, fast check labeled `lightly-checked`).
-2. **Fleets** (promotes the best candidate plus one seeded random survivor from a different lineage as `2` parallel fleets; each continues from its actual parent patch and shares notes only within its fleet).
+2. **Fleets** (promotes the best candidate plus one seeded random survivor from a different lineage as `2` parallel fleets; each continues from its actual parent patch, receives concise failure/result notes from the Liquid board, and shares fleet notes only within its fleet).
 3. **Crystal** (`1` leader, small repairs from its actual patch, isolated full check, optional `--break-cmd` destructive pass on a separate `noEnv=true` Boat).
 
 **YOLO is search-only.** It reserves final-checker Boats first and enforces the unchanged gate: **two distinct `noEnv=true` checker Boats** on your original repository snapshot (the shared board never reaches checkers, and patches editing check scripts, CI workflows, or bare test-runner suites like `pytest`/`tests/` are blocked), a 1-minute evidence summary with winner lineage, and a hold until a person runs `boatfactory promote --receipt <receipt.json> --human-ok`.

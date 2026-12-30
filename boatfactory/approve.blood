@@ -62,7 +62,7 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
         let has_cb = c.get_field("compute_boat")? is .Some(_)
         let has_co = c.get_field("compute_ok")? is .Some(_)
         let has_ao = c.get_field("all_ok")? is .Some(_)
-        let is_run_cmd = c.str_or("command", "")?.trim() == "boatfactory run"
+        let is_run_cmd = c.str_or("command", "")?.trim() == "boatfactory run" && c.str_or("kind", "")?.trim() != "yolo"
         if (has_cb || is_run_cmd) && has_co {
             reason = "receipt mixes run (compute_boat) and compute_ok keys"
         } else if has_ao && (has_cb || has_co) {
@@ -638,4 +638,9 @@ test "receipt_facts rejects breaker_ok=false without breaker_ran and checker equ
     assert !receipt_facts(bad_brk).evidence_ok
     let same_w = "{${base},\"writer_boat\":\"w1\",\"checker_boat\":\"w1\",\"second_checker_boat\":\"c2\",\"boats_created\":[\"w1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c2\"]}"
     assert !receipt_facts(same_w).evidence_ok
+}
+
+test "receipt_facts accepts unified boatfactory run receipt with kind=yolo" {
+    let r = "{\"kind\":\"yolo\",\"command\":\"boatfactory run\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"breaker_ok\":true,\"evidence_summary\":\"# ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"writer_boat\":\"w1\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}"
+    assert receipt_passes(receipt_facts(r))
 }
