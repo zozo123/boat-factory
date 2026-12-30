@@ -142,9 +142,9 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                     || c.get_field("patch_sha256")? is .Some(_)
                     || c.get_field("checker_boat")? is .Some(_)
                     || c.get_field("second_check_ok")? is .Some(_)
-                if reason == "" && kind != "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "blind_pair" && kind != "merge_queue" && kind != "fleet" && kind != "store" {
+                if reason == "" && kind != "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "blind_pair" && kind != "merge_queue" && kind != "yolo" && kind != "fleet" && kind != "store" {
                     reason = "receipt has unknown kind '${kind}'"
-                } else if reason == "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "blind_pair" && kind != "merge_queue" && has_loop_fields {
+                } else if reason == "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "blind_pair" && kind != "merge_queue" && kind != "yolo" && has_loop_fields {
                     reason = "receipt has loop/relay/fractal fields with non-loop kind '${kind}'"
                 }
                 if reason == "" && kind == "workspace_loop" {
@@ -161,6 +161,40 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                         }
                         if reason == "" { reason = bool_field_reason(c, "second_check_ok", "workspace_loop receipt has no second check (second_check_ok)")? }
                         if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "workspace_loop receipt does not confirm distinct checker Boats")? }
+                    }
+                }
+                if reason == "" && kind == "yolo" {
+                    let dry_ok = false
+                    if c.get_field("dry")? is .Some(dv) {
+                        if dv.kind()? is std.json.Kind.Bool && !dv.as_bool()? { dry_ok = true }
+                    }
+                    if !dry_ok {
+                        reason = "yolo receipt must explicitly record dry=false"
+                    } else if c.str_or("evidence_summary", "")?.trim() == "" {
+                        reason = "yolo receipt missing evidence_summary"
+                    } else if c.str_or("base_sha", "")?.trim() == "" {
+                        reason = "yolo receipt missing base_sha"
+                    } else if c.str_or("patch_sha256", "")?.trim() == "" {
+                        reason = "yolo receipt missing patch_sha256"
+                    } else {
+                        reason = bool_field_reason(c, "gate_leak_clean", "yolo receipt missing gate_leak_clean")?
+                        if reason == "" { reason = bool_field_reason(c, "second_check_ok", "yolo receipt missing second_check_ok")? }
+                        if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "yolo receipt missing distinct_checkers")? }
+                        if reason == "" { reason = bool_field_reason(c, "no_credentials", "yolo receipt missing no_credentials")? }
+                        if reason == "" {
+                            if c.get_field("checker_exit_code")? is .Some(ev1) {
+                                if !(ev1.kind()? is std.json.Kind.Number) || ev1.as_i64()? != 0 {
+                                    reason = "yolo receipt recorded non-zero checker_exit_code"
+                                }
+                            } else { reason = "yolo receipt missing checker_exit_code" }
+                        }
+                        if reason == "" {
+                            if c.get_field("second_checker_exit_code")? is .Some(ev2) {
+                                if !(ev2.kind()? is std.json.Kind.Number) || ev2.as_i64()? != 0 {
+                                    reason = "yolo receipt recorded non-zero second_checker_exit_code"
+                                }
+                            } else { reason = "yolo receipt missing second_checker_exit_code" }
+                        }
                     }
                 }
                 if reason == "" && kind == "relay" {

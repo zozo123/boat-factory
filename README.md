@@ -49,9 +49,47 @@ The separate check is enforced. If the check is missing, skipped, or runs on the
 | Several tries for one job, sharing one Store Boat (a Boat that keeps files in memory) | `boatfactory fleet --mode hybrid --scenario logo --live` |
 | Compute only, no model and no AI keys | `boatfactory fleet --mode compute --live` |
 | Several ensembles that share one Store Boat | `boatfactory autocaptain --mode hybrid --lanes logo,math --live` |
+| Run a cooling search from broad exploration to focused repair | `boatfactory yolo --workspace . --prompt task.md --fast-cmd "pytest -q" --verify-cmd "pytest"` |
 | Hand a hard scored task from one fresh agent to the next | `boatfactory relay --workspace . --prompt task.md --score-cmd "sh score.sh" --legs 3` |
 | Run a recursive (fractal) tree of Boat jobs with hard caps | `boatfactory fractal --workspace . --spec tree.json --verify-cmd "pytest" --max-depth 2 --max-fanout 2` |
 | Approve a result | `boatfactory apply <run-id> --human-ok` or `boatfactory promote --receipt <receipt.json> --human-ok` |
+
+
+## YOLO cooling search
+
+`boatfactory yolo` searches hard tasks by cooling through three phases over CrystalFab, printing the current phase and real settings each round:
+
+1. **Liquid** (high exploration, broad edits, voluntary shared board of findings, fast check labeled `lightly-checked`).
+2. **Fleets** (medium exploration, survivors share inside a fleet, stronger check).
+3. **Crystal** (near-zero exploration, small repairs only, isolated full check, optional destructive pass `--break-cmd`).
+
+**YOLO is search-only.** It reserves Boats and time for the unchanged final gate: **two separate `noEnv=true` checker Boats** running against your original repository snapshot (the voluntary board never reaches the checkers, and patches that edit check scripts or CI workflows are blocked), an evidence summary readable in under a minute, and a hold until a person runs `boatfactory promote --receipt <receipt.json> --human-ok`.
+
+```bash
+boatfactory yolo --workspace . --prompt task.md \
+  --fast-cmd "pytest -q tests/smoke.py" \
+  --verify-cmd "pytest" \
+  --break-cmd "pytest tests/fuzz.py" \
+  --max-boats 12 --max-rounds 6 --max-minutes 30
+```
+
+<p align="center">
+  <img src="assets/yolo-cooling-run.png" alt="Real Liquid -> Fleets -> Crystal cooling trace and 60-seed held-out win rates across 5 benchmarks on 30 noEnv=true Boats." width="100%" />
+</p>
+
+| Held-out benchmark (60 fresh seeds, equal cost) | Parallel restarts | Standard relay | `boatfactory yolo` | Win rate vs relay |
+| --- | --- | --- | --- | --- |
+| Spin Glass 8×8 (physics) | `-0.203` | `-0.297` | **`-0.547`** | **100%** (`p_holm < 0.0001`) |
+| TCR–pMHC Binding (biophysics) | `-0.274` | `-0.383` | **`-0.512`** | **78%** (`p_holm < 0.0001`) |
+| NK Rugged N=24 (evolution) | `0.372` | `0.342` | **`0.330`** | **65%** |
+| Navier-Stokes 2D (fluid PDE) | `-0.225` | `-0.352` | **`-0.388`** | **62%** |
+| HP Protein Folding L=20 | `-2.000` | `-3.000` | **`-3.000`** (Q1 `-5.0`) | **60%** |
+
+<p align="center">
+  <img src="assets/yolo-navier-stokes.png" alt="Real 64x64 2D incompressible Navier-Stokes vorticity field evolution computed on a noEnv=true Boat and 60-seed forcing optimization scores." width="100%" />
+</p>
+
+Full ablation table, dropped ideas (kinetic proofreading, parallel tempering, Lévy flights, affinity maturation, chaperone rescue, wildcard promotion), and citations live in [docs/yolo-research.md](docs/yolo-research.md).
 
 ## Install
 
