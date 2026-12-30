@@ -3,7 +3,7 @@ namespace boatfactory
 pub const ART: str = r#"                      \   |   /
                        .-'-.
                    ---(  *  )---        BOATFACTORY // FLEET FACTORY
-                       '-.-'            v5.0 COMMAND CENTER
+                       '-.-'            COMMAND CENTER
                       /   |   \
               |
               |\
@@ -17,7 +17,8 @@ pub const ART: str = r#"                      \   |   /
     ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~"#
 
 pub fn center() needs { std.sys.Stdio } {
-    out("${ART}\n\n")
+    out("${ART}\n")
+    out("                                        ${VERSION}\n\n")
     out("  ${TAGLINE}\n")
     out("  One Blood binary for Mac, Windows, and Linux. No Boat CLI, Blood, or Python needed.\n")
     out("  Runtime requirements: BOAT_API_KEY + curl (built into macOS, Windows 10/11, and Linux).\n\n")
@@ -31,7 +32,7 @@ pub fn center() needs { std.sys.Stdio } {
     out("${bar}\n\n")
     out("Workspace dev loop & control plane (${VERSION}):\n")
     out("  boatfactory loop         Send local repo/worktree (with uncommitted changes) to writer Boat,\n")
-    out("                           verify git patch on fresh noEnv=true checker Boat:\n")
+    out("                           verify git patch on two fresh noEnv=true checker Boats:\n")
     out("                           --workspace <dir> --prompt <file> --verify-cmd \"<cmd>\"\n")
     out("                           [--harness auto|claude|codex|pi|opencode|prime|kimi|mistral|antigravity] [--model <m>]\n")
     out("                           [--harnesses claude,codex,kimi,...] [--review <h>] [--max-iters N] [--idempotency-key <k|auto>]\n")
@@ -55,6 +56,7 @@ pub fn center() needs { std.sys.Stdio } {
     out("  boatfactory run          Single task: --task \"...\" --expect \"...\" [--out out/program.py] [--human-ok]\n")
     out("  boatfactory store        Indie S3 alternative on one Boat (--live runs a 2-Boat latency test)\n")
     out("  boatfactory limits       Query live boat.dev account limits (GET /limits) or print plan caps\n")
+    out("  boatfactory doctor       Preflight check: curl, git, BOAT_API_KEY, live /limits, ledger, rules (--offline, --json)\n")
     out("  boatfactory check        Pre-run rules, pins, and security audit (--json)\n")
     out("  boatfactory factory      Offline demo: audit -> CrystalFab engine -> search -> gate -> proof\n")
     out("  boatfactory relay        Fresh agents in sequence; each starts from only the best solution so far:\n")
@@ -139,6 +141,7 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
         "run" => cmd_run(rest),
         "context" => cmd_context(rest),
         "factory" | "e2e" => cmd_factory(rest),
+        "doctor" => cmd_doctor(rest),
         "check" => cmd_check(rest),
         "crystalfab" | "engine" => cmd_crystalfab(rest),
         "sources" => cmd_sources(rest),

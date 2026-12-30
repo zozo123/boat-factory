@@ -49,8 +49,84 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
         if !(c.kind()? is std.json.Kind.Object) { return f }
         f.readable = true
         let reason = ""
-        if c.get_field("compute_ok")? is .Some(v) {
-            // Fleet receipt.
+        let has_cb = c.get_field("compute_boat")? is .Some(_)
+        let has_co = c.get_field("compute_ok")? is .Some(_)
+        let has_ao = c.get_field("all_ok")? is .Some(_)
+        let is_run_cmd = c.str_or("command", "")?.trim() == "boatfactory run"
+        if (has_cb || is_run_cmd) && has_co {
+            reason = "receipt mixes run (compute_boat) and compute_ok keys"
+        } else if has_ao && (has_cb || has_co) {
+            reason = "receipt mixes grid (all_ok) with other receipt keys"
+        } else if has_cb || is_run_cmd {
+            // Run receipt.
+            if c.get_field("compute_boat")? is .Some(cb) {
+                if cb.kind()? is std.json.Kind.Object {
+                    let ok = true
+                    let complete = true
+                    for name in ["matches", "executed", "no_credentials", "distinct_from_writer"] {
+                        if cb.get_field(name)? is .Some(v) {
+                            if v.kind()? is std.json.Kind.Bool { if !v.as_bool()? { ok = false } } else { complete = false }
+                        } else { complete = false }
+                    }
+                    if c.get_field("security_scan")? is .Some(s) {
+                        if s.kind()? is std.json.Kind.Object {
+                            if s.get_field("clean")? is .Some(v) {
+                                if v.kind()? is std.json.Kind.Bool { if !v.as_bool()? { ok = false } } else { complete = false }
+                            } else { complete = false }
+                        } else { complete = false }
+                    } else { complete = false }
+                    if complete {
+                        f.has_compute = true
+                        f.compute_ok = ok
+                        f.source = "compute_boat"
+                        if cb.get_field("exit_code")? is .Some(ev1) {
+                            if !(ev1.kind()? is std.json.Kind.Number) || ev1.as_i64()? != 0 {
+                                reason = "run receipt compute_boat recorded non-zero exit_code"
+                            }
+                        } else {
+                            reason = "run receipt compute_boat missing exit_code"
+                        }
+                        if reason == "" {
+                            if c.get_field("second_compute_boat")? is .Some(cb2) {
+                                if cb2.kind()? is std.json.Kind.Object {
+                                    for name in ["matches", "executed", "no_credentials", "distinct_from_writer", "distinct_from_first_checker"] {
+                                        if reason == "" {
+                                            reason = bool_field_reason(cb2, name, "run receipt second_compute_boat missing ${name}")?
+                                        }
+                                    }
+                                    if reason == "" {
+                                        if cb2.get_field("exit_code")? is .Some(ev2) {
+                                            if !(ev2.kind()? is std.json.Kind.Number) || ev2.as_i64()? != 0 {
+                                                reason = "run receipt second_compute_boat recorded non-zero exit_code"
+                                            }
+                                        } else {
+                                            reason = "run receipt second_compute_boat missing exit_code"
+                                        }
+                                    }
+                                } else {
+                                    reason = "run receipt second_compute_boat is not an object"
+                                }
+                            } else {
+                                reason = "run receipt has no second compute check (second_compute_boat)"
+                            }
+                        }
+                        if reason == "" {
+                            if c.get_field("distinct_checkers")? is .Some(_) {
+                                reason = bool_field_reason(c, "distinct_checkers", "")?
+                            }
+                        }
+                        if reason == "" {
+                            if c.get_field("output")? is .Some(out_obj) {
+                                if out_obj.kind()? is std.json.Kind.Object {
+                                    reason = bool_field_reason(out_obj, "saved", "")?
+                                }
+                            }
+                        }
+                        if reason == "" { reason = counts_reason(c)? }
+                    }
+                }
+            }
+        } else if c.get_field("compute_ok")? is .Some(v) {
             if v.kind()? is std.json.Kind.Bool {
                 f.has_compute = true
                 f.compute_ok = v.as_bool()?
@@ -60,7 +136,18 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                 if reason == "" && c.bool_or("infra_error", false)? {
                     reason = "receipt recorded an infrastructure error (infra_error=true)"
                 }
-                if reason == "" && c.str_or("kind", "")? == "workspace_loop" {
+                let kind_raw = c.str_or("kind", "")?
+                let kind = kind_raw.trim().clone()
+                let has_loop_fields = c.get_field("base_sha")? is .Some(_)
+                    || c.get_field("patch_sha256")? is .Some(_)
+                    || c.get_field("checker_boat")? is .Some(_)
+                    || c.get_field("second_check_ok")? is .Some(_)
+                if reason == "" && kind != "" && kind != "workspace_loop" && kind != "relay" && kind != "fleet" && kind != "store" {
+                    reason = "receipt has unknown kind '${kind}'"
+                } else if reason == "" && kind != "workspace_loop" && kind != "relay" && has_loop_fields {
+                    reason = "receipt has loop/relay fields with non-loop kind '${kind}'"
+                }
+                if reason == "" && kind == "workspace_loop" {
                     if c.str_or("base_sha", "")?.trim() == "" { reason = "workspace_loop receipt missing base_sha" }
                     else if c.str_or("patch_sha256", "")?.trim() == "" { reason = "workspace_loop receipt missing patch_sha256" }
                     else {
@@ -76,7 +163,7 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                         if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "workspace_loop receipt does not confirm distinct checker Boats")? }
                     }
                 }
-                if reason == "" && c.str_or("kind", "")? == "relay" {
+                if reason == "" && kind == "relay" {
                     if c.bool_or("dry", false)? {
                         reason = "dry relay receipt cannot be promoted"
                     } else if c.str_or("base_sha", "")?.trim() == "" {
@@ -90,37 +177,6 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                     }
                 }
                 if reason == "" { reason = counts_reason(c)? }
-            }
-        } else if c.get_field("compute_boat")? is .Some(cb) {
-            // Run receipt.
-            if cb.kind()? is std.json.Kind.Object {
-                let ok = true
-                let complete = true
-                for name in ["matches", "executed", "no_credentials", "distinct_from_writer"] {
-                    if cb.get_field(name)? is .Some(v) {
-                        if v.kind()? is std.json.Kind.Bool { if !v.as_bool()? { ok = false } } else { complete = false }
-                    } else { complete = false }
-                }
-                if c.get_field("security_scan")? is .Some(s) {
-                    if s.kind()? is std.json.Kind.Object {
-                        if s.get_field("clean")? is .Some(v) {
-                            if v.kind()? is std.json.Kind.Bool { if !v.as_bool()? { ok = false } } else { complete = false }
-                        } else { complete = false }
-                    } else { complete = false }
-                } else { complete = false }
-                if complete {
-                    f.has_compute = true
-                    f.compute_ok = ok
-                    f.source = "compute_boat"
-                    if c.get_field("output")? is .Some(out_obj) {
-                        if out_obj.kind()? is std.json.Kind.Object {
-                            reason = bool_field_reason(out_obj, "saved", "")?
-                        }
-                    }
-                    let has_c = c.get_field("boats_created")? is .Some(_)
-                    let has_s = c.get_field("boats_stopped")? is .Some(_)
-                    if reason == "" && (has_c || has_s) { reason = counts_reason(c)? }
-                }
             }
         } else if c.get_field("all_ok")? is .Some(v) {
             // Grid receipt.
@@ -189,8 +245,18 @@ test "receipt approval reads compute_ok and ignores allowed" {
     assert c.readable && !c.has_compute && !receipt_passes(c)
     let d = receipt_facts("not json")
     assert !d.readable && !receipt_passes(d)
-    let e = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true},\"security_scan\":{\"clean\":true},\"gate\":{\"allowed\":false}}")
+    let e = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"exit_code\":0},\"second_compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"distinct_from_first_checker\":true,\"exit_code\":0},\"distinct_checkers\":true,\"security_scan\":{\"clean\":true},\"boats_created\":[\"w\",\"c1\",\"c2\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\"],\"gate\":{\"allowed\":false}}")
     assert e.has_compute && e.compute_ok && e.source == "compute_boat" && receipt_passes(e)
+    let no_counts = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"exit_code\":0},\"second_compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"distinct_from_first_checker\":true,\"exit_code\":0},\"distinct_checkers\":true,\"security_scan\":{\"clean\":true}}")
+    assert !receipt_passes(no_counts)
+    let single = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"exit_code\":0},\"security_scan\":{\"clean\":true},\"boats_created\":[\"w\",\"c1\"],\"boats_stopped\":[\"w\",\"c1\"]}")
+    assert !receipt_passes(single) && single.evidence_reason.contains("second_compute_boat")
+    let mixed = receipt_facts("{\"compute_ok\":true,\"sec_ok\":true,\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"exit_code\":0},\"security_scan\":{\"clean\":false},\"boats_created\":[\"w\",\"c1\"],\"boats_stopped\":[\"w\",\"c1\"]}")
+    assert !receipt_passes(mixed)
+    let stripped_kind = receipt_facts("{\"compute_ok\":true,\"sec_ok\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\"],\"boats_stopped\":[\"w\",\"c1\"]}")
+    assert !receipt_passes(stripped_kind)
+    let bad_kind = receipt_facts("{\"kind\":\"workspace_loop_fake\",\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":[\"w\",\"c1\"],\"boats_stopped\":[\"w\",\"c1\"]}")
+    assert !receipt_passes(bad_kind)
     let g = receipt_facts("{\"all_ok\":true,\"boats_created\":6,\"boats_stopped\":6,\"allowed\":false}")
     assert g.has_compute && g.compute_ok && receipt_passes(g)
 }
@@ -257,7 +323,7 @@ test "receipt_facts rejects workspace_loop with failed checker exit or credentia
     assert !receipt_passes(receipt_facts(bad_creds))
     let good_loop = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":true,\"checker_exit_code\":0,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
     assert receipt_passes(receipt_facts(good_loop))
-    let unsaved_run = "{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true},\"security_scan\":{\"clean\":true},\"output\":{\"saved\":false},\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
+    let unsaved_run = "{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"exit_code\":0},\"second_compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"distinct_from_first_checker\":true,\"exit_code\":0},\"distinct_checkers\":true,\"security_scan\":{\"clean\":true},\"output\":{\"saved\":false},\"boats_created\":[\"b1\",\"b2\",\"b3\"],\"boats_stopped\":[\"b1\",\"b2\",\"b3\"]}"
     assert !receipt_passes(receipt_facts(unsaved_run))
 }
 

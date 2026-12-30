@@ -283,3 +283,43 @@ test "relay target is the user target, else the current best" {
     assert relay_target(false, "", "") == "none"
     assert relay_target(false, "", "15") == "15"
 }
+
+test "run receipt approval requires two distinct passing compute Boats with exit_code 0 and cleanup" {
+    for ex2 in [false, true] {
+        for m2 in [false, true] {
+            for nc2 in [false, true] {
+                for df2 in [false, true] {
+                    for dc in [false, true] {
+                        let rec = "{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"exit_code\":0},\"second_compute_boat\":{\"matches\":${m2},\"executed\":${ex2},\"no_credentials\":${nc2},\"distinct_from_writer\":true,\"distinct_from_first_checker\":${df2},\"exit_code\":0},\"distinct_checkers\":${dc},\"security_scan\":{\"clean\":true},\"output\":{\"saved\":true},\"boats_created\":[\"w\",\"c1\",\"c2\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\"]}"
+                        let want = ex2 && m2 && nc2 && df2 && dc
+                        assert receipt_passes(receipt_facts(rec)) == want
+                    }
+                }
+            }
+        }
+    }
+    // Non-zero exit_code on checker 2 or injected top-level compute_ok must be rejected.
+    let bad_exit2 = "{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"exit_code\":0},\"second_compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"distinct_from_first_checker\":true,\"exit_code\":1},\"distinct_checkers\":true,\"security_scan\":{\"clean\":true},\"output\":{\"saved\":true},\"boats_created\":[\"w\",\"c1\",\"c2\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\"]}"
+    assert !receipt_passes(receipt_facts(bad_exit2))
+    let diverted = "{\"compute_ok\":true,\"sec_ok\":true,\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"exit_code\":0},\"security_scan\":{\"clean\":false},\"boats_created\":[\"w\",\"c1\"],\"boats_stopped\":[\"w\",\"c1\"]}"
+    assert !receipt_passes(receipt_facts(diverted))
+}
+
+test "verify command check rejects generated exit-masking wrappers around real commands" {
+    let real_cmds = ["pytest", "blood test", "cargo test", "npm test"]
+    let wrappers = ["command", "builtin", "exec", "env", "nohup"]
+    for r in real_cmds {
+        assert validate_verify_cmd("! ${r}") != ""
+        assert validate_verify_cmd("trap 'exit 0' EXIT; ${r}") != ""
+        assert validate_verify_cmd("(${r} || true)") != ""
+        assert validate_verify_cmd("{ ${r}; true; }") != ""
+        assert validate_verify_cmd("if ${r}; then :; fi") != ""
+        assert validate_verify_cmd("eval '${r} || true'") != ""
+        assert validate_verify_cmd("bash -e -c '${r} || true'") != ""
+        assert validate_verify_cmd("(${r})") == ""
+    }
+    for w in wrappers {
+        assert validate_verify_cmd("${w} true") != ""
+        assert validate_verify_cmd("pytest; ${w} true") != ""
+    }
+}

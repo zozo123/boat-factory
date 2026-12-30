@@ -20,7 +20,7 @@
 A **Boat** is a small, disposable Linux virtual machine on [boat.dev](https://boat.dev).
 
 1. A **writer Boat** writes a small program or a **patch** (proposed changes to your files).
-2. Separate **compute Boats** check it. Each checker starts with `noEnv=true`, which means it gets no account secrets and no AI keys. In the repo loop, two checker Boats must both pass.
+2. Separate **compute Boats** check it. Each checker starts with `noEnv=true`, which means it gets no account secrets and no AI keys. In `run`, `loop`, and `relay`, two distinct checker Boats must both pass.
 3. A person decides whether the result moves forward.
 
 The separate check is enforced. If the check is missing, skipped, or runs on the same Boat that wrote the work, the result cannot pass. **CrystalFab** ([zozo123/crystalfab](https://github.com/zozo123/crystalfab), Apache-2.0) is the default engine. It is pinned in `engine.lock.json` and is not copied into this repo.
@@ -77,6 +77,7 @@ macOS and Linux, Apple Silicon example:
 curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-darwin-arm64
 chmod +x boatfactory
 ./boatfactory version
+./boatfactory doctor
 ```
 
 On Linux x86_64, use `boatfactory-linux-amd64` instead. On an Intel Mac, use `boatfactory-darwin-amd64`.
@@ -253,11 +254,12 @@ By default, `gc` skips active Boats. Add `--run <run-id>` to limit cleanup to on
 | `diff`, `apply` | Preview a patch, then apply it locally with `--human-ok`. |
 | `stop`, `gc` | Stop a run, or delete managed Boats. |
 | `base build` | Save a snapshot with dependencies installed. |
-| `run` | One task: writer Boat, separate compute Boat, human gate. |
+| `run` | One task: writer Boat, two distinct compute Boats, human gate. |
 | `relay` | Fresh agents in sequence. Each starts from only the best solution so far. |
 | `fleet`, `autocaptain` | One ensemble, or a grid of ensembles. |
 | `store`, `limits` | Store Boat timing test, account limits. |
 | `promote` | Approval gate, or approve a saved receipt offline. |
+| `doctor` | Preflight check: `curl`, `git`, `BOAT_API_KEY`, live `/limits`, local ledger, and rules (starts 0 Boats). |
 | `check`, `factory` | Pre-run audit, and an offline demo. |
 | `context`, `crystalfab`, `sources` | Rules and skill, pinned engine, pinned source repos. |
 | `version` | Print the version. |

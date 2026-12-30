@@ -2,9 +2,9 @@ namespace boatfactory
 
 pub const BOAT_SEPARATION_RULE: str = "Enforced Boat separation:
 - Writer Boat (noEnv=false) writes the program and never checks its own work.
-- A separate compute-only Boat (noEnv=true, zero model credentials) is enforced by the factory to run and check the program.
+- Two separate compute-only Boats (noEnv=true, zero model credentials, distinct from each other and from the writer) are enforced by the factory to run and check the program.
 - Model-written code never runs on the host machine.
-- A missing, skipped, or same-Boat compute check cannot pass the gate."
+- A missing, skipped, single-Boat, or same-Boat compute check cannot pass the gate."
 
 pub fn context_bundle(root: str) -> str needs { std.sys.Fs } {
     let rules = if root != "" { read_or(std.path.join(root, "AGENTS.md"), AGENTS_RULES) } else { AGENTS_RULES.clone() }
@@ -43,6 +43,14 @@ pub fn check_separate_enforced(writer_id: str, check: Check, sec_ok: bool) -> bo
     check.compute_ok && check.executed && check.no_credentials && distinct && sec_ok
 }
 
+pub fn check_two_checkers_enforced(writer_id: str, c1: Check, c2: Check, sec_ok: bool) -> bool {
+    let d1 = c1.sandbox_id != "" && c1.sandbox_id != writer_id
+    let d2 = c2.sandbox_id != "" && c2.sandbox_id != writer_id && c2.sandbox_id != c1.sandbox_id
+    c1.compute_ok && c1.executed && c1.no_credentials && d1
+        && c2.compute_ok && c2.executed && c2.no_credentials && d2
+        && sec_ok
+}
+
 pub fn ensure_parent(path: str) needs { std.sys.Fs } {
     let p = std.path.parent(path) ?? ""
     if p != "" && p != "." {
@@ -65,6 +73,8 @@ pub fn receipt_md(
     writer_cleanup: str,
     check: Check,
     distinct_checker: bool,
+    check2: Check,
+    distinct_second: bool,
     sec_hits: Vec<str>,
     gate: Gate,
     decision: str,
@@ -105,11 +115,15 @@ pub fn receipt_md(
 ")
     s.push("- **Writer Boat (noEnv=false):** ${if writer_id == "" { "none" } else { "${writer_id} (${writer_cleanup})" }}
 ")
-    s.push("- **Compute Boat (noEnv=true):** ${if check.sandbox_id == "" { "none" } else { "${check.sandbox_id} (${check.cleanup})" }}
+    s.push("- **Compute Boat 1 (noEnv=true):** ${if check.sandbox_id == "" { "none" } else { "${check.sandbox_id} (${check.cleanup})" }}
 ")
-    s.push("- **Separate checker enforced:** ${yes_no(distinct_checker && check.executed && check.no_credentials)}
+    s.push("- **Compute Boat 2 (noEnv=true):** ${if check2.sandbox_id == "" { "none" } else { "${check2.sandbox_id} (${check2.cleanup})" }}
 ")
-    s.push("- **Compute Boat printed:** ${code(check.stdout)} (exit=${check.exit_code}, matches=${yes_no(check.matches)})
+    s.push("- **Two distinct checkers enforced:** ${yes_no(distinct_checker && distinct_second && check.executed && check.no_credentials && check2.executed && check2.no_credentials)}
+")
+    s.push("- **Compute Boat 1 printed:** ${code(check.stdout)} (exit=${check.exit_code}, matches=${yes_no(check.matches)})
+")
+    s.push("- **Compute Boat 2 printed:** ${code(check2.stdout)} (exit=${check2.exit_code}, matches=${yes_no(check2.matches)})
 ")
     s.push("- **Post-write security scan:** ${if sec_hits.len() == 0 { "clean" } else { std.text.join(sec_hits, ", ") }}
 ")
@@ -150,6 +164,8 @@ pub fn receipt_json(
     writer_cleanup: str,
     check: Check,
     distinct_checker: bool,
+    check2: Check,
+    distinct_second: bool,
     sec_hits: Vec<str>,
     gate: Gate,
     decision: str,
@@ -182,7 +198,13 @@ pub fn receipt_json(
 ")
     j.push("  \"writer_boat\": {\"id\": ${json_quote(writer_id)}, \"cleanup\": ${json_quote(writer_cleanup)}},
 ")
+    let d2_writer = check2.sandbox_id != "" && check2.sandbox_id != writer_id
+    let d2_first = check2.sandbox_id != "" && check2.sandbox_id != check.sandbox_id
     j.push("  \"compute_boat\": {\"id\": ${json_quote(check.sandbox_id)}, \"no_env\": true, \"no_credentials\": ${check.no_credentials}, \"executed\": ${check.executed}, \"distinct_from_writer\": ${distinct_checker}, \"exit_code\": ${check.exit_code}, \"stdout\": ${json_quote(check.stdout)}, \"matches\": ${check.matches}, \"cleanup\": ${json_quote(check.cleanup)}},
+")
+    j.push("  \"second_compute_boat\": {\"id\": ${json_quote(check2.sandbox_id)}, \"no_env\": true, \"no_credentials\": ${check2.no_credentials}, \"executed\": ${check2.executed}, \"distinct_from_writer\": ${d2_writer}, \"distinct_from_first_checker\": ${d2_first}, \"exit_code\": ${check2.exit_code}, \"stdout\": ${json_quote(check2.stdout)}, \"matches\": ${check2.matches}, \"cleanup\": ${json_quote(check2.cleanup)}},
+")
+    j.push("  \"distinct_checkers\": ${distinct_checker && distinct_second},
 ")
     j.push("  \"security_scan\": {\"clean\": ${sec_hits.len() == 0}, \"hits\": ${ids_json(sec_hits)}},
 ")
@@ -297,8 +319,8 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
     print_checks(pre)
     if !pre.passed {
         let g = decide(false, true, human_ok, "empty")
-        let md = receipt_md(started, now_utc(), task, expect, model, out_path, false, "", false, empty_engine, "", "", empty_check, false, empty_hits, g, "rejected", "pre-run audit failed", created, stopped)
-        let js = receipt_json(started, now_utc(), task, expect, model, out_path, false, "", false, empty_engine, "", "", empty_check, false, empty_hits, g, "rejected", "pre-run audit failed", created, stopped)
+        let md = receipt_md(started, now_utc(), task, expect, model, out_path, false, "", false, empty_engine, "", "", empty_check, false, empty_check, false, empty_hits, g, "rejected", "pre-run audit failed", created, stopped)
+        let js = receipt_json(started, now_utc(), task, expect, model, out_path, false, "", false, empty_engine, "", "", empty_check, false, empty_check, false, empty_hits, g, "rejected", "pre-run audit failed", created, stopped)
         let _ = write_receipts(out_path, md, js)
         err("stopped: pre-run audit failed; receipt written to ${out_path}.receipt.md
 ")
@@ -326,8 +348,8 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
     }
     if !engine.ok {
         let g = decide(false, true, human_ok, "empty")
-        let md = receipt_md(started, now_utc(), task, expect, model, out_path, false, "", true, engine, "", "", empty_check, false, empty_hits, g, "rejected", "CrystalFab engine check failed", created, stopped)
-        let js = receipt_json(started, now_utc(), task, expect, model, out_path, false, "", true, engine, "", "", empty_check, false, empty_hits, g, "rejected", "CrystalFab engine check failed", created, stopped)
+        let md = receipt_md(started, now_utc(), task, expect, model, out_path, false, "", true, engine, "", "", empty_check, false, empty_check, false, empty_hits, g, "rejected", "CrystalFab engine check failed", created, stopped)
+        let js = receipt_json(started, now_utc(), task, expect, model, out_path, false, "", true, engine, "", "", empty_check, false, empty_check, false, empty_hits, g, "rejected", "CrystalFab engine check failed", created, stopped)
         let _ = write_receipts(out_path, md, js)
         err("stopped: CrystalFab engine check failed; receipt written to ${out_path}.receipt.md
 ")
@@ -336,8 +358,8 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
     if boat_key() == "" {
         let g = decide(false, true, human_ok, "empty")
-        let md = receipt_md(started, now_utc(), task, expect, model, out_path, false, "", true, engine, "", "", empty_check, false, empty_hits, g, "rejected", "BOAT_API_KEY is not set", created, stopped)
-        let js = receipt_json(started, now_utc(), task, expect, model, out_path, false, "", true, engine, "", "", empty_check, false, empty_hits, g, "rejected", "BOAT_API_KEY is not set", created, stopped)
+        let md = receipt_md(started, now_utc(), task, expect, model, out_path, false, "", true, engine, "", "", empty_check, false, empty_check, false, empty_hits, g, "rejected", "BOAT_API_KEY is not set", created, stopped)
+        let js = receipt_json(started, now_utc(), task, expect, model, out_path, false, "", true, engine, "", "", empty_check, false, empty_check, false, empty_hits, g, "rejected", "BOAT_API_KEY is not set", created, stopped)
         let _ = write_receipts(out_path, md, js)
         err("stopped: BOAT_API_KEY is not set; receipt written to ${out_path}.receipt.md
 ")
@@ -357,8 +379,8 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
         out("  [FAIL] writer Boat ${ask.sandbox_id}: ${reason} (cleanup=${ask.cleanup})
 ")
         let g = decide(false, true, human_ok, "empty")
-        let md = receipt_md(started, now_utc(), task, expect, model, out_path, false, "", true, engine, ask.sandbox_id, ask.cleanup, empty_check, false, empty_hits, g, "rejected", reason, created, stopped)
-        let js = receipt_json(started, now_utc(), task, expect, model, out_path, false, "", true, engine, ask.sandbox_id, ask.cleanup, empty_check, false, empty_hits, g, "rejected", reason, created, stopped)
+        let md = receipt_md(started, now_utc(), task, expect, model, out_path, false, "", true, engine, ask.sandbox_id, ask.cleanup, empty_check, false, empty_check, false, empty_hits, g, "rejected", reason, created, stopped)
+        let js = receipt_json(started, now_utc(), task, expect, model, out_path, false, "", true, engine, ask.sandbox_id, ask.cleanup, empty_check, false, empty_check, false, empty_hits, g, "rejected", reason, created, stopped)
         let _ = write_receipts(out_path, md, js)
         out("  Boats created ${created.len()}, stopped ${stopped.len()}
 ")
@@ -368,7 +390,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
 ")
 
     out("
-5. Separate compute-only Boat check (noEnv=true, enforced)
+5. Separate compute-only Boat checks (two distinct noEnv=true Boats, enforced)
 ")
     let chk = check_on_compute(ask.program, expect)
     if chk.sandbox_id != "" {
@@ -376,16 +398,35 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
         if chk.cleanup == "stopped" { stopped.push(chk.sandbox_id.clone()) }
     }
     let distinct = chk.sandbox_id != "" && chk.sandbox_id != ask.sandbox_id
-    out("  [${mark(chk.compute_ok && distinct)}] compute Boat ${chk.sandbox_id} (distinct=${yes_no(distinct)}, no_creds=${yes_no(chk.no_credentials)}, exit=${chk.exit_code}, out=${chk.stdout}, expected=${expect}, cleanup=${chk.cleanup})
+    out("  [${mark(chk.compute_ok && distinct)}] compute Boat 1 ${chk.sandbox_id} (distinct=${yes_no(distinct)}, no_creds=${yes_no(chk.no_credentials)}, exit=${chk.exit_code}, out=${chk.stdout}, expected=${expect}, cleanup=${chk.cleanup})
 ")
-    if chk.error != "" { out("  [NOTE] compute error: ${chk.error}
+    if chk.error != "" { out("  [NOTE] compute 1 error: ${chk.error}
 ") }
+
+    let chk2 = empty_check.clone()
+    let distinct2 = false
+    if chk.compute_ok && chk.executed && chk.no_credentials && distinct {
+        chk2 = check_on_compute(ask.program, expect)
+        if chk2.sandbox_id != "" {
+            created.push(chk2.sandbox_id.clone())
+            if chk2.cleanup == "stopped" { stopped.push(chk2.sandbox_id.clone()) }
+        }
+        distinct2 = chk2.sandbox_id != "" && chk2.sandbox_id != ask.sandbox_id && chk2.sandbox_id != chk.sandbox_id
+        out("  [${mark(chk2.compute_ok && distinct2)}] compute Boat 2 ${chk2.sandbox_id} (distinct=${yes_no(distinct2)}, no_creds=${yes_no(chk2.no_credentials)}, exit=${chk2.exit_code}, out=${chk2.stdout}, expected=${expect}, cleanup=${chk2.cleanup})
+")
+        if chk2.error != "" { out("  [NOTE] compute 2 error: ${chk2.error}
+") }
+    } else {
+        out("  [SKIP] compute Boat 2 skipped because compute Boat 1 did not pass
+")
+    }
 
     out("
 6. Post-write security scan & save
 ")
     let sec_hits = scan_text(ask.program, "program")
     for h in scan_text(chk.stdout, "stdout") { sec_hits.push(h.clone()) }
+    for h in scan_text(chk2.stdout, "stdout2") { sec_hits.push(h.clone()) }
     let sec_ok = sec_hits.len() == 0
     let saved = false
     if !sec_ok {
@@ -405,14 +446,14 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
         }
     }
 
-    let effective_ok = check_separate_enforced(ask.sandbox_id, chk, sec_ok) && saved
-    let gate_preview = decide_check(effective_ok, true, human_ok, chk.exit_code, chk.stdout)
+    let effective_ok = check_two_checkers_enforced(ask.sandbox_id, chk, chk2, sec_ok) && saved
+    let gate_preview = decide_check(effective_ok, true, human_ok, if chk.exit_code == 0 && chk2.exit_code == 0 { 0 } else { 1 }, chk.stdout)
     let decision = decision_word(gate_preview, effective_ok)
     let finished = now_utc()
-    let md = receipt_md(started, finished, task, expect, model, out_path, saved, ask.program, true, engine, ask.sandbox_id, ask.cleanup, chk, distinct, sec_hits, gate_preview, decision, "", created, stopped)
-    let js = receipt_json(started, finished, task, expect, model, out_path, saved, ask.program, true, engine, ask.sandbox_id, ask.cleanup, chk, distinct, sec_hits, gate_preview, decision, "", created, stopped)
+    let md = receipt_md(started, finished, task, expect, model, out_path, saved, ask.program, true, engine, ask.sandbox_id, ask.cleanup, chk, distinct, chk2, distinct2, sec_hits, gate_preview, decision, "", created, stopped)
+    let js = receipt_json(started, finished, task, expect, model, out_path, saved, ask.program, true, engine, ask.sandbox_id, ask.cleanup, chk, distinct, chk2, distinct2, sec_hits, gate_preview, decision, "", created, stopped)
     let receipt_ok = write_receipts(out_path, md, js)
-    let gate = decide_check(effective_ok, receipt_ok, human_ok, chk.exit_code, chk.stdout)
+    let gate = decide_check(effective_ok, receipt_ok, human_ok, if chk.exit_code == 0 && chk2.exit_code == 0 { 0 } else { 1 }, chk.stdout)
     let final_decision = decision_word(gate, effective_ok)
 
     out("
@@ -451,6 +492,12 @@ test "enforced separate checker blocks same-boat or skipped check" {
     assert !check_separate_enforced("bx_writer", good, false)
     let skipped = Check { sandbox_id: "bx_compute", no_env: true, exit_code: 0, stdout: "225", expected: "225", no_credentials: true, matches: true, compute_ok: true, executed: false, error: "", cleanup: "stopped" }
     assert !check_separate_enforced("bx_writer", skipped, true)
+    let good2 = Check { sandbox_id: "bx_compute_2", no_env: true, exit_code: 0, stdout: "225", expected: "225", no_credentials: true, matches: true, compute_ok: true, executed: true, error: "", cleanup: "stopped" }
+    assert check_two_checkers_enforced("bx_writer", good, good2, true)
+    assert !check_two_checkers_enforced("bx_writer", good, good, true)
+    assert !check_two_checkers_enforced("bx_compute_2", good, good2, true)
+    assert !check_two_checkers_enforced("bx_writer", good, skipped, true)
+    assert !check_two_checkers_enforced("bx_writer", good, good2, false)
 }
 
 test "missing task or expect exits nonzero" {

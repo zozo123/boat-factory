@@ -357,7 +357,7 @@ pub fn run_dry_leg(
         cand_score = sc.clone()
         solution = sol.clone()
         leg.produced = true
-        leg.second_check_ok = true
+        leg.second_check_ok = false
     }
     let _ = write_text_file(std.path.join(leg_dir, "solution"), solution)
     let v = parse_score(cand_score)
@@ -624,9 +624,14 @@ pub fn run_live_leg(
 
 // Keeps the best solution. A worse or equal result never replaces it.
 pub fn relay_accept(state: RelayState, leg0: RelayLeg, solution: str, lower_better: bool) -> (RelayState, RelayLeg) {
+    relay_accept_checked(state, leg0, solution, lower_better, true)
+}
+
+pub fn relay_accept_checked(state: RelayState, leg0: RelayLeg, solution: str, lower_better: bool, require_second_check: bool) -> (RelayState, RelayLeg) {
     let st = state.clone()
     let leg = leg0.clone()
-    let valid = leg.score_ok && leg.second_check_ok && leg.sec_ok && leg.handoff_clean && leg.error == ""
+    let second_ok = if require_second_check { leg.second_check_ok } else { true }
+    let valid = leg.score_ok && second_ok && leg.sec_ok && leg.handoff_clean && leg.error == ""
     if valid && (!st.has_best || score_better(leg.score, st.best_score, lower_better)) {
         leg.improved = true
         st.has_best = true
@@ -838,7 +843,7 @@ pub fn cmd_relay(args: Vec<str>) -> u8 needs { std.sys.Host } {
         }
         let ri: u64 = 0
         while ri < round_legs.len() {
-            let (st2, lg2) = relay_accept(state, round_legs[ri], round_sols[ri], lower_better)
+            let (st2, lg2) = relay_accept_checked(state, round_legs[ri], round_sols[ri], lower_better, !dry || agent_cmd != "")
             state = st2
             ledger_append_log(run_id, "leg ${leg_name(lg2.round, lg2.lane)}: received=${lg2.received_score} target=${lg2.target} score=${lg2.score} improved=${lg2.improved} handed_on=${lg2.handed_score} error=${lg2.error}")
             legs_done.push(lg2)
@@ -1026,6 +1031,9 @@ test "dry relay hands the next leg only the best solution and keeps it over a wo
         assert rec.contains("\"kind\": \"relay\"")
         assert rec.contains("\"best_score\": \"12\"")
         assert rec.contains("\"compute_ok\": false")
+        assert rec.contains("\"second_check_ok\": false")
+        assert rec.contains("\"leg\": \"r1-l1\"")
+        assert !rec.contains("\"second_check_ok\": true")
         assert rec.contains("\"allowed\": false")
         assert rec.contains("\"improved\": false")
         let h2 = read_or(std.path.join(dir, "legs/r2-l1/handoff/best.solution"), "")

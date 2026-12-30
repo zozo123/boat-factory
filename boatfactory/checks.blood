@@ -259,21 +259,297 @@ pub fn verify_least_privilege_gate() -> (bool, str) {
     (true, "verified: compute Boats set noEnv=true and managed-by=boatfactory; gate enforces human OK and real compute pass")
 }
 
-pub fn is_trivial_segment(raw: str) -> bool {
-    let s = raw.trim().clone()
-    if s == "" || s.starts_with("#") { return true }
-    let low = std.text.ascii_lower_str(s)
-    if low == "true" || low == ":" || low == "/bin/true" || low == "/usr/bin/true" { return true }
-    if low == "exit 0" || low == "exit" || low == "pwd" || low == "whoami" || low == "date" || low == "uname" || low == "uname -a" { return true }
-    if (low.starts_with("echo ") || low == "echo" || low.starts_with("printf ") || low == "printf") && !s.contains("|") && !s.contains("$(") && !s.contains(tick()) {
-        return true
+// Normalizes simple shell quoting/escaping on a single word (e.g. 'true', \true, ""true -> true).
+pub fn unquote_word(raw: str) -> str {
+    let b = std.bytes.of_str(raw)
+    let out_s = ""
+    let i: u64 = 0
+    while i < b.len() {
+        let ch = b[i]
+        if ch == 92 && i + 1 < b.len() {
+            out_s.push(raw[i + 1..i + 2])
+            i += 2
+            continue
+        }
+        if ch == 39 || ch == 34 {
+            i += 1
+            continue
+        }
+        out_s.push(raw[i..i + 1])
+        i += 1
+    }
+    out_s
+}
+
+pub fn cmd_basename(w: str) -> str {
+    let b = std.bytes.of_str(w)
+    let last: i64 = -1
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == 47 { last = i.to_i64() }
+        i += 1
+    }
+    if last >= 0 && (last + 1).to_u64() < w.len() {
+        return w[(last + 1).to_u64()..w.len()].clone()
+    }
+    w.clone()
+}
+
+pub fn first_ws(s: str) -> u64 {
+    let b = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == 32 || b[i] == 9 || b[i] == 10 || b[i] == 13 { return i }
+        i += 1
+    }
+    b.len()
+}
+
+pub fn is_env_assign(tok: str) -> bool {
+    let b = std.bytes.of_str(tok)
+    if b.len() < 2 { return false }
+    let c0 = b[0]
+    let valid_start = (c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122) || c0 == 95
+    if !valid_start { return false }
+    let i: u64 = 1
+    while i < b.len() {
+        let c = b[i]
+        if c == 61 { return true }
+        let ok = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95
+        if !ok { return false }
+        i += 1
     }
     false
 }
 
+// Strips trailing redirections (both attached like '2>&1', '>log', '}>log' and spaced like '> /dev/null', '< /dev/null').
+pub fn strip_trailing_redirs(raw: str) -> str {
+    let s = raw.trim().clone()
+    let changed = true
+    while changed && s != "" {
+        changed = false
+        let b = std.bytes.of_str(s)
+        let quote: u8 = 0
+        let paren: i64 = 0
+        let brace: i64 = 0
+        let last_ws: i64 = -1
+        let prev_ws: i64 = -1
+        let last_attached_redir: i64 = -1
+        let i: u64 = 0
+        while i < b.len() {
+            let ch = b[i]
+            if quote == 39 { if ch == 39 { quote = 0 } }
+            else if ch == 92 && i + 1 < b.len() { i += 2; continue }
+            else if quote == 34 { if ch == 34 { quote = 0 } }
+            else if ch == 39 || ch == 34 { quote = ch }
+            else if ch == 40 { paren += 1 }
+            else if ch == 41 { if paren > 0 { paren -= 1 } }
+            else if ch == 123 { brace += 1 }
+            else if ch == 125 { if brace > 0 { brace -= 1 } }
+            else if paren == 0 && brace == 0 {
+                if ch == 32 || ch == 9 {
+                    if i > 0 && b[i - 1] != 32 && b[i - 1] != 9 {
+                        prev_ws = last_ws
+                        last_ws = i.to_i64()
+                    }
+                } else if (ch == 62 || ch == 60) && i > 0 && (b[i - 1] == 41 || b[i - 1] == 125) {
+                    last_attached_redir = i.to_i64()
+                }
+            }
+            i += 1
+        }
+        if last_attached_redir >= 0 && last_attached_redir > last_ws {
+            s = s[0..last_attached_redir.to_u64()].trim().clone()
+            changed = true
+            continue
+        }
+        if last_ws >= 0 {
+            let tail = s[(last_ws + 1).to_u64()..s.len()].trim().clone()
+            if tail.starts_with(">") || tail.starts_with("<") || tail.starts_with("1>") || tail.starts_with("2>") || tail.starts_with("&>") || tail.starts_with("0<") {
+                s = s[0..last_ws.to_u64()].trim().clone()
+                changed = true
+                continue
+            }
+            let before = s[0..last_ws.to_u64()].trim().clone()
+            let btok = if prev_ws >= 0 && (prev_ws + 1).to_u64() < before.len() {
+                before[(prev_ws + 1).to_u64()..before.len()].trim().clone()
+            } else {
+                before.clone()
+            }
+            if btok == ">" || btok == ">>" || btok == "<" || btok == "1>" || btok == "1>>" || btok == "2>" || btok == "2>>" || btok == "&>" || btok == "&>>" || btok == "0<" {
+                if prev_ws >= 0 {
+                    s = s[0..prev_ws.to_u64()].trim().clone()
+                } else {
+                    s = ""
+                }
+                changed = true
+                continue
+            }
+        }
+    }
+    s
+}
+
+// Strips leading NAME=VAL assignments and shell wrapper prefixes ('command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'timeout', 'env').
+pub fn strip_shell_wrappers(raw: str) -> str {
+    let s = raw.trim().clone()
+    let changed = true
+    while changed {
+        changed = false
+        let sp = first_ws(s)
+        let raw0 = s[0..sp].clone()
+        let w0 = cmd_basename(std.text.ascii_lower_str(unquote_word(raw0.clone())))
+        let rest = if sp < s.len() { s[sp..s.len()].trim().clone() } else { "" }
+        if is_env_assign(raw0) && rest != "" {
+            s = rest
+            changed = true
+            continue
+        }
+        if w0 == "command" && rest != "" {
+            let r2 = rest.clone()
+            while r2.starts_with("-") {
+                let sp2 = first_ws(r2)
+                let ft = if sp2 < r2.len() { r2[0..sp2].clone() } else { r2.clone() }
+                r2 = if sp2 < r2.len() { r2[sp2..r2.len()].trim().clone() } else { "" }
+                if ft == "-v" || ft == "-V" { return "true" }
+                if ft == "--" { break }
+            }
+            if r2 != "" { s = r2; changed = true; continue }
+        }
+        if w0 == "exec" && rest != "" {
+            let r2 = rest.clone()
+            while r2.starts_with("-") {
+                let sp2 = first_ws(r2)
+                let ft = if sp2 < r2.len() { r2[0..sp2].clone() } else { r2.clone() }
+                r2 = if sp2 < r2.len() { r2[sp2..r2.len()].trim().clone() } else { "" }
+                if ft == "-a" && r2 != "" {
+                    let spa = first_ws(r2)
+                    r2 = if spa < r2.len() { r2[spa..r2.len()].trim().clone() } else { "" }
+                }
+                if ft == "--" { break }
+            }
+            if r2 != "" { s = r2; changed = true; continue }
+        }
+        if (w0 == "builtin" || w0 == "nohup") && rest != "" {
+            if rest.starts_with("-- ") { rest = rest[3..rest.len()].trim().clone() }
+            s = rest
+            changed = true
+            continue
+        }
+        if w0 == "time" && rest != "" {
+            if rest.starts_with("-p ") { rest = rest[3..rest.len()].trim().clone() }
+            s = rest
+            changed = true
+            continue
+        }
+        if w0 == "nice" && rest != "" {
+            let r2 = rest.clone()
+            while r2.starts_with("-") {
+                let sp2 = first_ws(r2)
+                let ft = if sp2 < r2.len() { r2[0..sp2].clone() } else { r2.clone() }
+                r2 = if sp2 < r2.len() { r2[sp2..r2.len()].trim().clone() } else { "" }
+                if (ft == "-n" || ft == "--adjustment") && r2 != "" {
+                    let spn = first_ws(r2)
+                    r2 = if spn < r2.len() { r2[spn..r2.len()].trim().clone() } else { "" }
+                }
+                if ft == "--" { break }
+            }
+            if r2 != "" { s = r2; changed = true; continue }
+        }
+        if w0 == "timeout" && rest != "" {
+            let r2 = rest.clone()
+            while r2.starts_with("-") {
+                let sp2 = first_ws(r2)
+                let ft = if sp2 < r2.len() { r2[0..sp2].clone() } else { r2.clone() }
+                r2 = if sp2 < r2.len() { r2[sp2..r2.len()].trim().clone() } else { "" }
+                if (ft == "-k" || ft == "-s") && r2 != "" {
+                    let spk = first_ws(r2)
+                    r2 = if spk < r2.len() { r2[spk..r2.len()].trim().clone() } else { "" }
+                }
+                if ft == "--" { break }
+            }
+            let sp3 = first_ws(r2)
+            let r3 = if sp3 < r2.len() { r2[sp3..r2.len()].trim().clone() } else { "" }
+            if r3 != "" { s = r3; changed = true; continue }
+        }
+        if w0 == "env" {
+            let r2 = rest.clone()
+            let loop_env = true
+            while loop_env && r2 != "" {
+                loop_env = false
+                let sp2 = first_ws(r2)
+                let tok = if sp2 < r2.len() { r2[0..sp2].clone() } else { r2.clone() }
+                if tok == "-S" || tok == "--split-string" || tok.starts_with("--split-string=") {
+                    // Preserve env -S so exit_masking_reason rejects it explicitly.
+                    return s
+                }
+                if tok == "--" {
+                    r2 = if sp2 < r2.len() { r2[sp2..r2.len()].trim().clone() } else { "" }
+                    break
+                }
+                if (tok == "-u" || tok == "--unset" || tok == "-C" || tok == "--chdir") && sp2 < r2.len() {
+                    let after_u = r2[sp2..r2.len()].trim().clone()
+                    let sp3 = first_ws(after_u)
+                    r2 = if sp3 < after_u.len() { after_u[sp3..after_u.len()].trim().clone() } else { "" }
+                    loop_env = true
+                } else if tok.starts_with("-") || (tok.contains("=") && !tok.starts_with("=")) {
+                    r2 = if sp2 < r2.len() { r2[sp2..r2.len()].trim().clone() } else { "" }
+                    loop_env = true
+                }
+            }
+            if r2 != "" { s = r2; changed = true; continue }
+        }
+    }
+    s
+}
+
+// Allowlist for 'exit': only a literal non-zero (+?digits with val % 256 != 0) or '$?' is non-zero;
+// everything else (exit 0, exit -256, exit $((0)), exit ${X:-0}, exit " 0") can exit 0.
+pub fn is_exit_zero_piece(raw: str) -> bool {
+    let s = strip_trailing_redirs(strip_shell_wrappers(raw))
+    let sp = first_ws(s)
+    let w0 = cmd_basename(std.text.ascii_lower_str(unquote_word(s[0..sp].clone())))
+    if w0 != "exit" { return false }
+    let arg = if sp < s.len() { s[sp..s.len()].trim().clone() } else { "" }
+    if arg == "" { return false }
+    if arg == "$?" { return false }
+    let clean = arg.clone()
+    if clean.starts_with("+") { clean = clean[1..clean.len()].clone() }
+    let b = std.bytes.of_str(clean)
+    if b.len() == 0 { return true }
+    let i: u64 = 0
+    let val: i64 = 0
+    while i < b.len() {
+        if b[i] < 48 || b[i] > 57 { return true }
+        val = (val * 10 + (b[i] - 48).to_i64()) % 256
+        i += 1
+    }
+    val == 0
+}
+
+pub fn is_trivial_segment(raw: str) -> bool {
+    let s = strip_trailing_redirs(strip_shell_wrappers(raw))
+    if s == "" || s.starts_with("#") { return true }
+    if is_exit_zero_piece(s) { return true }
+    let sp = first_ws(s)
+    let w0 = cmd_basename(std.text.ascii_lower_str(unquote_word(s[0..sp].clone())))
+    let rest = if sp < s.len() { s[sp..s.len()].trim().clone() } else { "" }
+    if w0 == "true" || w0 == ":" { return true }
+    if w0 == "exit" && rest == "" { return true }
+    if w0 == "echo" || w0 == "printf" { return true }
+    if w0 == "pwd" || w0 == "whoami" || w0 == "date" || w0 == "uname" || w0 == "env" || w0 == "cd" || w0 == "wait" || w0 == "ls" || w0 == "cat" || w0 == "tee" { return true }
+    if w0 == "export" || w0 == "unset" || w0 == "readonly" || w0 == "declare" || w0 == "typeset" || w0 == "local" || w0 == "hash" || w0 == "umask" || w0 == "shift" || w0 == "let" || w0 == "type" || w0 == "sleep" || w0 == "." || w0 == "source" || w0 == "dirs" || w0 == "pushd" || w0 == "popd" || w0 == "jobs" || w0 == "history" || w0 == "help" || w0 == "ulimit" || w0 == "times" || w0 == "shopt" { return true }
+    if w0 == "[" || w0 == "[[" || w0 == "test" || s.starts_with("((") { return true }
+    if w0.contains("=") && !w0.starts_with("=") && rest == "" { return true }
+    if s.starts_with("$(") && s.ends_with(")") && rest == "" { return true }
+    false
+}
+
 // Splits a shell command into pieces at top-level ; newline && || and &.
-// Operators inside quotes are kept as text. Each op is the operator that follows the piece.
-pub fn shell_pieces(cmd: str) -> (Vec<str>, Vec<str>) {
+// Strips unquoted # comments, treats |& as a pipe, rejects $'...', << heredocs, backticks,
+// backslash-newline continuations, and quotes/$ inside ${...}.
+// Only counts '{' as a brace-group opener when it starts a command.
+pub fn shell_pieces_checked(cmd: str) -> (Vec<str>, Vec<str>, str) {
     let pieces: Vec<str> = []
     let ops: Vec<str> = []
     let cur = ""
@@ -281,6 +557,9 @@ pub fn shell_pieces(cmd: str) -> (Vec<str>, Vec<str>) {
     let n = b.len()
     let i: u64 = 0
     let quote: u8 = 0
+    let paren: i64 = 0
+    let brace: i64 = 0
+    let syntax_err = ""
     while i < n {
         let ch = b[i]
         if quote == 39 {
@@ -289,7 +568,12 @@ pub fn shell_pieces(cmd: str) -> (Vec<str>, Vec<str>) {
             i += 1
             continue
         }
+        // Reject backslash-newline line continuation outside single quotes.
         if ch == 92 && i + 1 < n {
+            if b[i + 1] == 10 {
+                syntax_err = "verify command uses backslash-newline continuation; put the command on one line or in a script"
+                break
+            }
             cur.push(cmd[i..i + 2])
             i += 2
             continue
@@ -300,129 +584,454 @@ pub fn shell_pieces(cmd: str) -> (Vec<str>, Vec<str>) {
             i += 1
             continue
         }
+        // Reject unquoted backticks (use $(...) or a script file).
+        if ch == 96 {
+            syntax_err = "verify command uses backticks; use a script file instead"
+            break
+        }
+        // Reject unquoted $'...' ANSI-C quoting.
+        if ch == 36 && i + 1 < n && b[i + 1] == 39 {
+            syntax_err = "verify command uses $'...' quoting; move complex shell syntax into a script file"
+            break
+        }
+        // Reject unquoted << here-document (allow <<< here-string).
+        if ch == 60 && i + 1 < n && b[i + 1] == 60 && !(i + 2 < n && b[i + 2] == 60) {
+            syntax_err = "verify command uses '<<' here-document; move multi-line logic into a script file"
+            break
+        }
         if ch == 39 || ch == 34 {
             quote = ch
             cur.push(cmd[i..i + 1])
             i += 1
             continue
         }
-        if ch == 59 || ch == 10 {
-            pieces.push(cur.clone())
-            ops.push(";")
-            cur = ""
+        // Unquoted # at start of a word starts a shell comment until newline.
+        if ch == 35 {
+            let at_word_start = i == 0 || b[i - 1] == 32 || b[i - 1] == 9 || b[i - 1] == 10 || b[i - 1] == 59 || b[i - 1] == 38 || b[i - 1] == 124 || b[i - 1] == 40 || b[i - 1] == 123
+            if at_word_start {
+                while i < n && b[i] != 10 { i += 1 }
+                continue
+            }
+        }
+        if ch == 40 {
+            paren += 1
+            cur.push(cmd[i..i + 1])
             i += 1
             continue
         }
-        if (ch == 38 || ch == 124) && i + 1 < n && b[i + 1] == ch {
-            pieces.push(cur.clone())
-            ops.push(if ch == 38 { "&&" } else { "||" })
-            cur = ""
-            i += 2
+        if ch == 41 {
+            if paren == 0 { syntax_err = "verify command has unbalanced ')' delimiter" } else { paren -= 1 }
+            cur.push(cmd[i..i + 1])
+            i += 1
             continue
         }
-        if ch == 38 {
-            // &> or >& is a redirection, not a background operator.
-            let redir = (i + 1 < n && b[i + 1] == 62) || (i > 0 && b[i - 1] == 62)
-            if !redir {
+        if ch == 123 {
+            let is_param = i > 0 && b[i - 1] == 36
+            if is_param {
+                cur.push(cmd[i..i + 1])
+                i += 1
+                while i < n && b[i] != 125 {
+                    if b[i] == 39 || b[i] == 34 || b[i] == 36 || b[i] == 96 {
+                        syntax_err = "verify command uses complex quoting inside parameter expansion; move into a script file"
+                        break
+                    }
+                    cur.push(cmd[i..i + 1])
+                    i += 1
+                }
+                if syntax_err != "" { break }
+                if i < n { cur.push(cmd[i..i + 1]); i += 1 }
+                continue
+            }
+            // Only treat '{' as a brace group opener when it starts a command and is followed by whitespace.
+            let at_cmd_start = cur.trim() == ""
+            let followed_ws = i + 1 < n && (b[i + 1] == 32 || b[i + 1] == 9 || b[i + 1] == 10)
+            if (at_cmd_start && followed_ws) || brace > 0 {
+                brace += 1
+            }
+            cur.push(cmd[i..i + 1])
+            i += 1
+            continue
+        }
+        if ch == 125 {
+            if brace > 0 { brace -= 1 }
+            cur.push(cmd[i..i + 1])
+            i += 1
+            continue
+        }
+        if paren == 0 && brace == 0 {
+            if ch == 59 || ch == 10 {
                 pieces.push(cur.clone())
-                ops.push("&")
+                ops.push(";")
                 cur = ""
                 i += 1
                 continue
+            }
+            if ch == 124 && i + 1 < n && b[i + 1] == 38 {
+                cur.push("|&")
+                i += 2
+                continue
+            }
+            if (ch == 38 || ch == 124) && i + 1 < n && b[i + 1] == ch {
+                pieces.push(cur.clone())
+                ops.push(if ch == 38 { "&&" } else { "||" })
+                cur = ""
+                i += 2
+                continue
+            }
+            if ch == 38 {
+                let redir = (i + 1 < n && b[i + 1] == 62) || (i > 0 && b[i - 1] == 62)
+                if !redir {
+                    pieces.push(cur.clone())
+                    ops.push("&")
+                    cur = ""
+                    i += 1
+                    continue
+                }
             }
         }
         cur.push(cmd[i..i + 1])
         i += 1
     }
+    if syntax_err == "" && (paren != 0 || brace != 0) {
+        syntax_err = "verify command has unbalanced '(' or '{' delimiters"
+    }
     pieces.push(cur.clone())
     ops.push("")
+    (pieces, ops, syntax_err)
+}
+
+pub fn shell_pieces(cmd: str) -> (Vec<str>, Vec<str>) {
+    let (pieces, ops, _) = shell_pieces_checked(cmd)
     (pieces, ops)
 }
 
-// If a piece runs a quoted script through sh -c or bash -c, returns that script.
-pub fn shell_dash_c_inner(raw: str) -> (bool, str) {
+pub fn split_pipeline(piece: str) -> Vec<str> {
+    let stages: Vec<str> = []
+    let cur = ""
+    let b = std.bytes.of_str(piece)
+    let n = b.len()
+    let i: u64 = 0
+    let quote: u8 = 0
+    let paren: i64 = 0
+    let brace: i64 = 0
+    while i < n {
+        let ch = b[i]
+        if quote == 39 { cur.push(piece[i..i + 1]); if ch == 39 { quote = 0 }; i += 1; continue }
+        if ch == 92 && i + 1 < n { cur.push(piece[i..i + 2]); i += 2; continue }
+        if quote == 34 { cur.push(piece[i..i + 1]); if ch == 34 { quote = 0 }; i += 1; continue }
+        if ch == 39 || ch == 34 { quote = ch; cur.push(piece[i..i + 1]); i += 1; continue }
+        if ch == 40 { paren += 1; cur.push(piece[i..i + 1]); i += 1; continue }
+        if ch == 41 { if paren > 0 { paren -= 1 }; cur.push(piece[i..i + 1]); i += 1; continue }
+        if ch == 123 {
+            let at_cmd = cur.trim() == ""
+            let fws = i + 1 < n && (b[i + 1] == 32 || b[i + 1] == 9 || b[i + 1] == 10)
+            if (at_cmd && fws) || brace > 0 { brace += 1 }
+            cur.push(piece[i..i + 1])
+            i += 1
+            continue
+        }
+        if ch == 125 { if brace > 0 { brace -= 1 }; cur.push(piece[i..i + 1]); i += 1; continue }
+        if paren == 0 && brace == 0 && ch == 124 {
+            stages.push(cur.clone())
+            cur = ""
+            if i + 1 < n && b[i + 1] == 38 { i += 2 } else { i += 1 }
+            continue
+        }
+        cur.push(piece[i..i + 1])
+        i += 1
+    }
+    stages.push(cur.clone())
+    stages
+}
+
+pub fn unwrap_grouped(raw: str) -> (bool, str) {
+    let s = strip_trailing_redirs(strip_shell_wrappers(raw))
+    if s.len() < 2 || s.starts_with("((") { return (false, "") }
+    let b = std.bytes.of_str(s)
+    let open = b[0]
+    let close: u8 = if open == 40 { 41 } else if open == 123 { 125 } else { 0 }
+    if close == 0 || b[b.len() - 1] != close { return (false, "") }
+    let depth: i64 = 0
+    let quote: u8 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        let ch = b[i]
+        if quote == 39 {
+            if ch == 39 { quote = 0 }
+        } else if ch == 92 && i + 1 < b.len() {
+            i += 2
+            continue
+        } else if quote == 34 {
+            if ch == 34 { quote = 0 }
+        } else if ch == 39 || ch == 34 {
+            quote = ch
+        } else if ch == open {
+            depth += 1
+        } else if ch == close {
+            depth -= 1
+            if depth == 0 && i + 1 < b.len() { return (false, "") }
+        }
+        i += 1
+    }
+    if depth != 0 { return (false, "") }
+    (true, s[1..s.len() - 1].trim().clone())
+}
+
+pub fn read_shell_word(raw: str) -> (str, str) {
     let s = raw.trim().clone()
-    let low = std.text.ascii_lower_str(s)
-    let rest = ""
-    let found = false
-    for pre in ["sh -c ", "bash -c ", "/bin/sh -c ", "/bin/bash -c ", "/usr/bin/sh -c ", "/usr/bin/bash -c ", "bash -lc ", "sh -lc "] {
-        if !found && low.starts_with(pre) {
-            rest = s[pre.len()..s.len()].trim().clone()
-            found = true
+    let b = std.bytes.of_str(s)
+    let n = b.len()
+    let out_w = ""
+    let i: u64 = 0
+    let quote: u8 = 0
+    while i < n {
+        let ch = b[i]
+        if quote == 39 {
+            if ch == 39 { quote = 0 } else { out_w.push(s[i..i + 1]) }
+            i += 1
+            continue
+        }
+        if quote == 34 {
+            if ch == 92 && i + 1 < n {
+                out_w.push(s[i + 1..i + 2])
+                i += 2
+                continue
+            }
+            if ch == 34 { quote = 0 } else { out_w.push(s[i..i + 1]) }
+            i += 1
+            continue
+        }
+        if ch == 32 || ch == 9 || ch == 10 || ch == 13 { break }
+        if ch == 92 && i + 1 < n {
+            out_w.push(s[i + 1..i + 2])
+            i += 2
+            continue
+        }
+        if ch == 39 || ch == 34 {
+            quote = ch
+            i += 1
+            continue
+        }
+        out_w.push(s[i..i + 1])
+        i += 1
+    }
+    let rest = if i < n { s[i..n].trim().clone() } else { "" }
+    (out_w, rest)
+}
+
+pub fn shell_dash_c_inner(raw: str) -> (bool, str) {
+    let s = strip_trailing_redirs(strip_shell_wrappers(raw))
+    let (w0, rest0) = read_shell_word(s)
+    let bin = cmd_basename(std.text.ascii_lower_str(w0))
+    let is_sh = bin == "sh" || bin == "bash" || bin == "dash" || bin == "zsh" || bin == "ash" || bin == "ksh"
+    if !is_sh { return (false, "") }
+    let rest = rest0
+    let saw_c = false
+    while rest != "" {
+        let (tok, next_rest) = read_shell_word(rest)
+        if tok == "--" {
+            rest = next_rest
+            break
+        }
+        if !tok.starts_with("-") && !tok.starts_with("+") { break }
+        rest = next_rest
+        if tok == "-o" || tok == "+o" || tok == "-O" || tok == "+O" || tok == "--rcfile" || tok == "--init-file" {
+            let (_, after_arg) = read_shell_word(rest)
+            rest = after_arg
+            continue
+        }
+        if tok.starts_with("-") && !tok.starts_with("--") && tok.contains("c") {
+            saw_c = true
         }
     }
-    if !found || rest.len() < 2 { return (false, "") }
-    let q = rest[0..1].clone()
-    if (q == "'" || std.bytes.of_str(q)[0] == 34) && rest[rest.len() - 1..rest.len()] == q {
-        return (true, rest[1..rest.len() - 1].clone())
+    if !saw_c || rest == "" { return (false, "") }
+    let (script, _) = read_shell_word(rest)
+    (true, script)
+}
+
+pub fn looks_like_func_def(s: str) -> bool {
+    let sp = first_ws(s)
+    let w0 = s[0..sp].clone()
+    if w0.contains("()") { return true }
+    if sp < s.len() {
+        let rest = s[sp..s.len()].trim().clone()
+        if rest.starts_with("()") || rest.starts_with("( )") { return true }
     }
-    (false, "")
+    false
 }
 
-// True when a single command always exits 0, whatever the code under test does.
-pub fn always_succeeds_piece(raw: str) -> bool {
-    let s = raw.trim().clone()
-    if s == "" || s.starts_with("#") { return true }
+pub fn exit_masking_reason(raw: str) -> str {
+    let s = strip_shell_wrappers(raw)
+    if s == "" || s.starts_with("#") { return "" }
+    let changed = true
+    while changed {
+        changed = false
+        let sp0 = first_ws(s)
+        let w = std.text.ascii_lower_str(unquote_word(s[0..sp0].clone()))
+        if (w == "do" || w == "then" || w == "else" || w == "elif") && sp0 < s.len() {
+            s = strip_shell_wrappers(s[sp0..s.len()].trim().clone())
+            changed = true
+        }
+    }
+    if looks_like_func_def(s) {
+        return "verify command defines a shell function, which can shadow or mask the test command"
+    }
+    let sp = first_ws(s)
+    let raw_w0 = s[0..sp].clone()
+    if raw_w0.starts_with("$") {
+        return "verify command runs a dynamic command name (${raw_w0}), which cannot be statically verified"
+    }
+    let w0 = cmd_basename(std.text.ascii_lower_str(unquote_word(raw_w0)))
+    if w0 == "env" {
+        let low_env = std.text.ascii_lower_str(s)
+        if low_env.contains(" -s ") || low_env.contains("--split-string") {
+            return "verify command uses 'env -S' / '--split-string', which cannot be statically verified"
+        }
+    }
+    if w0 == "trap" {
+        return "verify command uses 'trap', which can mask a failing exit status"
+    }
+    if w0 == "eval" {
+        return "verify command uses 'eval', whose exit status cannot be statically verified"
+    }
+    if w0 == "alias" {
+        return "verify command uses 'alias', which can shadow or mask the test command"
+    }
+    if w0 == "!" || s.starts_with("! ") || s.starts_with("!	") {
+        return "verify command uses '!' negation, which turns a failing check into exit 0"
+    }
+    if w0 == "if" || w0 == "while" || w0 == "until" || w0 == "for" || w0 == "select" || w0 == "case" || w0 == "coproc" || w0 == "function" {
+        return "verify command uses shell control flow or function syntax (${w0}), which can exit 0 when a check fails; run the test command directly"
+    }
+    if w0 == "set" || w0 == "shopt" {
+        let cur = if sp < s.len() { s[sp..s.len()].trim().clone() } else { "" }
+        while cur != "" {
+            let (tok0, nxt) = read_shell_word(cur)
+            let tok = std.text.ascii_lower_str(tok0)
+            if tok == "expand_aliases" || (w0 == "shopt" && tok.starts_with("-u")) || (w0 == "set" && tok.starts_with("+")) {
+                return "verify command changes shell safety options (${w0} ${tok})"
+            }
+            cur = nxt
+        }
+    }
     let low = std.text.ascii_lower_str(s)
-    if low == "exit" { return false }
+    if low.contains("+o") && low.contains("pipefail") {
+        return "verify command disables pipefail (+o pipefail)"
+    }
+    ""
+}
+
+pub fn classify_stage(raw: str, depth: i64) -> (bool, bool, str) {
+    let s = strip_trailing_redirs(strip_shell_wrappers(raw))
+    if s == "" || s.starts_with("#") { return (true, true, "") }
+    let mr = exit_masking_reason(s)
+    if mr != "" { return (true, true, mr) }
+    let (is_grp, g_inner) = unwrap_grouped(s)
+    if is_grp {
+        let sub_err = validate_verify_cmd_depth(g_inner, depth + 1)
+        if sub_err != "" {
+            let is_brace = s.starts_with("{")
+            let is_hard = !sub_err.contains("trivial no-op") || (is_brace && g_inner.contains("exit"))
+            if is_hard { return (true, true, sub_err) }
+            return (true, true, "")
+        }
+        return (false, false, "")
+    }
     let (is_c, inner) = shell_dash_c_inner(s)
-    if is_c { return validate_verify_cmd(inner) != "" }
-    is_trivial_segment(s)
+    if is_c {
+        let sub_err = validate_verify_cmd_depth(inner, depth + 1)
+        if sub_err != "" {
+            let is_hard = !sub_err.contains("trivial no-op")
+            if is_hard { return (true, true, sub_err) }
+            return (true, true, "")
+        }
+        return (false, false, "")
+    }
+    let triv = is_trivial_segment(s)
+    let low = std.text.ascii_lower_str(s)
+    let always = if low == "exit" { false } else { triv }
+    (triv, always, "")
 }
 
-// A piece is a no-op when it is trivial, or when it runs a quoted script that is itself a no-op or masked.
+pub fn classify_piece(raw: str, depth: i64) -> (bool, bool, str) {
+    let stages = split_pipeline(raw)
+    if stages.len() == 1 {
+        return classify_stage(raw, depth)
+    }
+    let all_noop = true
+    let all_always = true
+    for st in stages {
+        let (np, alw, herr) = classify_stage(st, depth)
+        if herr != "" { return (true, true, herr) }
+        if !np { all_noop = false }
+        if !alw { all_always = false }
+    }
+    (all_noop, all_always, "")
+}
+
+pub fn always_succeeds_piece(raw: str) -> bool {
+    let (_, always, _) = classify_piece(raw, 0)
+    always
+}
+
 pub fn noop_piece(raw: str) -> bool {
-    let (is_c, inner) = shell_dash_c_inner(raw)
-    if is_c { return validate_verify_cmd(inner) != "" }
-    is_trivial_segment(raw)
+    let (noop, _, _) = classify_piece(raw, 0)
+    noop
 }
 
-pub fn is_exit_zero_piece(raw: str) -> bool {
-    let low = std.text.ascii_lower_str(raw.trim())
-    low == "exit 0"
-}
-
-// Returns "" when the verify command's exit status depends on a real check.
-// Returns a reason when the command is a no-op or its exit status is forced to 0.
-pub fn validate_verify_cmd(cmd: str) -> str {
+pub fn validate_verify_cmd_depth(cmd: str, depth: i64) -> str {
+    if depth > 8 { return "verify command nesting is too deep (max 8 levels)" }
     let s = cmd.trim().clone()
     if s == "" { return "verify command cannot be empty" }
-    let (pieces, ops) = shell_pieces(s)
+    let (pieces, ops, syntax_err) = shell_pieces_checked(s)
+    if syntax_err != "" { return syntax_err }
+    let piece_noop: Vec<bool> = []
+    let piece_always: Vec<bool> = []
     let has_real = false
     for seg in pieces {
-        if !noop_piece(seg) { has_real = true; break }
+        let (np, alw, err_r) = classify_piece(seg, depth)
+        if err_r != "" { return err_r }
+        if !np { has_real = true }
+        piece_noop.push(np)
+        piece_always.push(alw)
     }
     if !has_real {
         return "verify command '${s}' is a trivial no-op; pass a real test or check command (for example 'blood test', 'pytest', or 'npm test')"
     }
-    // Group pieces into statements separated by ; newline or &.
-    // The exit status of a list is the status of its last statement, so a trailing
-    // success command hides earlier failures. Inside a statement, && and || combine
-    // left to right; a statement always succeeds when that combination is always true.
     let stmt_always: Vec<bool> = []
     let stmt_bg: Vec<bool> = []
     let stmt_exit0: Vec<bool> = []
-    let cur_always = always_succeeds_piece(pieces[0])
+    let stmt_empty: Vec<bool> = []
+    let cur_always = piece_always[0]
     let cur_exit0 = is_exit_zero_piece(pieces[0])
+    let cur_empty = pieces[0].trim() == "" || pieces[0].trim().starts_with("#")
     let k: u64 = 0
     while k < pieces.len() {
         let op = ops[k].clone()
         if op == "&&" || op == "||" {
-            let nxt = always_succeeds_piece(pieces[k + 1])
-            cur_always = if op == "&&" { cur_always && nxt } else { cur_always || nxt }
-            cur_exit0 = false
+            let nxt_alw = piece_always[k + 1]
+            let nxt_ex0 = is_exit_zero_piece(pieces[k + 1])
+            let reaches_exit0 = if op == "&&" { cur_exit0 || (cur_always && nxt_ex0) } else { cur_exit0 || nxt_ex0 }
+            cur_always = if op == "&&" { cur_always && nxt_alw } else { cur_always || nxt_alw }
+            cur_exit0 = reaches_exit0
+            cur_empty = false
         } else {
             stmt_always.push(cur_always)
             stmt_bg.push(op == "&")
             stmt_exit0.push(cur_exit0)
+            stmt_empty.push(cur_empty)
             if k + 1 < pieces.len() {
-                cur_always = always_succeeds_piece(pieces[k + 1])
+                cur_always = piece_always[k + 1]
                 cur_exit0 = is_exit_zero_piece(pieces[k + 1])
+                cur_empty = pieces[k + 1].trim() == "" || pieces[k + 1].trim().starts_with("#")
             }
         }
         k += 1
     }
     let last = stmt_always.len() - 1
+    while last > 0 && stmt_empty[last] {
+        last -= 1
+    }
     let masked = stmt_always[last] || stmt_bg[last]
     let j: u64 = 0
     while j < last {
@@ -435,6 +1044,104 @@ pub fn validate_verify_cmd(cmd: str) -> str {
     ""
 }
 
+pub fn validate_verify_cmd(cmd: str) -> str {
+    validate_verify_cmd_depth(cmd, 0)
+}
+
+pub fn doctor_check_tool(bin: str, flag: str) -> (bool, str) needs { std.sys.Process } {
+    let p = run(bin, [flag.clone()], "")
+    if p.code == 0 {
+        let first = ""
+        for ln in p.stdout.split("\n") {
+            if ln.trim() != "" { first = ln.trim().clone(); break }
+        }
+        return (true, if first == "" { "found".clone() } else { short(first, 80) })
+    }
+    (false, "not found on PATH (exit ${p.code})")
+}
+
+pub fn cmd_doctor(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let as_json = args.contains("--json")
+    let offline = args.contains("--offline")
+    let items: Vec<CheckItem> = []
+
+    let (curl_ok, curl_det) = doctor_check_tool("curl", "--version")
+    items.push(CheckItem { name: "tool:curl", passed: curl_ok, detail: curl_det })
+
+    let (git_ok, git_det) = doctor_check_tool("git", "--version")
+    items.push(CheckItem { name: "tool:git", passed: git_ok, detail: git_det })
+
+    let lroot = ledger_root()
+    ensure_dir(lroot)
+    let probe = std.path.join(lroot, ".doctor-probe-${std.sys.Process.pid()}")
+    let ledger_ok = write_text_file(probe, "ok")
+    if ledger_ok { remove_file_quiet(probe) }
+    items.push(CheckItem {
+        name: "ledger:writable",
+        passed: ledger_ok,
+        detail: if ledger_ok { lroot.clone() } else { "cannot write to ${lroot}" },
+    })
+
+    let pre = run_checks(find_root())
+    let pre_ok: u64 = 0
+    for c in pre.checks { if c.passed { pre_ok += 1 } }
+    items.push(CheckItem {
+        name: "factory:audit",
+        passed: pre.passed,
+        detail: "${pre_ok}/${pre.checks.len()} pre-run checks passed",
+    })
+
+    let key_set = boat_key() != ""
+    items.push(CheckItem {
+        name: "env:BOAT_API_KEY",
+        passed: key_set || offline,
+        detail: if key_set {
+            "set (value redacted)".clone()
+        } else if offline {
+            "not set (--offline mode; offline commands work, live runs need BOAT_API_KEY)".clone()
+        } else {
+            "not set; get a key at https://boat.dev and export BOAT_API_KEY".clone()
+        },
+    })
+
+    if !offline && key_set {
+        let r = boat_call("GET", "/limits?include=features", "")
+        if r.error != "" {
+            items.push(CheckItem { name: "boat:limits", passed: false, detail: short(r.error, 140) })
+        } else {
+            let lim = parse_limits_json(r.body)
+            let det = "canStart=${yes_no(lim.can_start)}, active=${lim.active}/${lim.max_conc}, remaining=${lim.min_rem}/min"
+            items.push(CheckItem { name: "boat:limits", passed: lim.can_start, detail: det })
+        }
+    }
+
+    let ok_all = true
+    let passed_n: u64 = 0
+    for it in items {
+        if it.passed { passed_n += 1 } else { ok_all = false }
+    }
+
+    if as_json {
+        let s = "{\"version\": ${json_quote(VERSION)}, \"ok\": ${ok_all}, \"offline\": ${offline}, \"passed\": ${passed_n}, \"total\": ${items.len()}, \"checks\": ["
+        let idx: u64 = 0
+        for it in items {
+            if idx > 0 { s.push(", ") }
+            s.push("{\"name\": ${json_quote(it.name)}, \"passed\": ${it.passed}, \"detail\": ${json_quote(it.detail)}}")
+            idx += 1
+        }
+        s.push("]}\n")
+        out(s)
+        return if ok_all { 0 } else { 1 }
+    }
+
+    out("Boatfactory ${VERSION} — Doctor (preflight check, 0 Boats created)\n\n")
+    for it in items {
+        out("  [${mark(it.passed)}] ${it.name}: ${it.detail}\n")
+    }
+    out("\nResult: ${if ok_all { "READY" } else { "NOT READY" }} (${passed_n}/${items.len()} checks passed)\n")
+    if ok_all { 0 } else { 1 }
+}
+
 test "validate_verify_cmd rejects trivial no-ops and accepts real checks" {
     assert validate_verify_cmd("") != ""
     assert validate_verify_cmd("true") != ""
@@ -444,7 +1151,7 @@ test "validate_verify_cmd rejects trivial no-ops and accepts real checks" {
     assert validate_verify_cmd("echo passed") != ""
     assert validate_verify_cmd("blood test") == ""
     assert validate_verify_cmd("pytest -q") == ""
-    assert validate_verify_cmd("echo $(${"pytest"})") == ""
+    assert validate_verify_cmd("echo $(${"pytest"})") != ""
     assert validate_verify_cmd("sh scripts/score.sh") == ""
 }
 
@@ -496,12 +1203,167 @@ test "verify command check rejects commands whose exit status is forced to 0" {
 }
 
 test "verify command check looks inside sh -c and bash -c scripts" {
-    let masked = ["bash -c 'exit 0'", "sh -c 'pytest || true'", "bash -c \" pytest; true \"", "/bin/sh -c 'true'", "pytest || bash -c 'true'", "bash -c 'pytest' ; true"]
+    let masked = [
+        "bash -c 'exit 0'",
+        "sh -c 'pytest || true'",
+        "bash -c \" pytest; true \"",
+        "/bin/sh -c 'true'",
+        "pytest || bash -c 'true'",
+        "bash -c 'pytest' ; true",
+        "bash -e -c 'pytest || true'",
+        "sh -eu -c 'exit 0'",
+        "env bash -c 'pytest; true'",
+    ]
     for m in masked {
         assert validate_verify_cmd(m) != ""
     }
-    let real = ["bash -c 'pytest'", "sh -c \" blood test && echo ok \"", "pytest && bash -c 'echo ok'", "bash scripts/check.sh"]
+    let real = ["bash -c 'pytest'", "sh -c \" blood test && echo ok \"", "pytest && bash -c 'echo ok'", "bash scripts/check.sh", "bash -e -c 'pytest'", "env CI=1 pytest"]
     for r in real {
         assert validate_verify_cmd(r) == ""
+    }
+}
+
+test "verify command check rejects trap, negation, subshells, eval, control flow, and wrapper no-ops" {
+    let masked = [
+        "trap 'exit 0' EXIT; pytest",
+        "trap \"exit 0\" ERR; cargo test",
+        "bash -c \"trap 'exit 0' EXIT; pytest\"",
+        "! pytest",
+        "(pytest || true)",
+        "{ pytest; true; }",
+        "pytest || (true)",
+        "eval 'pytest || true'",
+        "if pytest; then echo ok; fi",
+        "while false; do pytest; done",
+        "until true; do pytest; done",
+        "set +o pipefail; pytest | cat",
+        "command true",
+        "builtin :",
+        "exec true",
+        "env true",
+        "pytest; command true",
+    ]
+    for m in masked {
+        assert validate_verify_cmd(m) != ""
+    }
+    let real = [
+        "(pytest)",
+        "{ pytest; }",
+        "command pytest -q",
+        "env FOO=1 BAR=2 pytest",
+        "pytest && (echo ok)",
+        "set -uo pipefail; pytest",
+        "pytest tests/test_{a,b}.py",
+    ]
+    for r in real {
+        assert validate_verify_cmd(r) == ""
+    }
+}
+
+test "verify command check blocks adversarial bypasses (unbalanced, comments, variants, control flow, nesting)" {
+    let bypasses = [
+        "pytest { || true",
+        "pytest {; true",
+        "pytest -k test_{a || exit 0",
+        "pytest )",
+        "time ! pytest",
+        "time -p ! pytest",
+        "for t in; do pytest; done",
+        "for _ in 1; do if pytest; then :; fi; done",
+        "case x in y) pytest;; esac",
+        "run() { pytest; }",
+        "coproc pytest",
+        "set +o  pipefail; pytest | cat",
+        "set +o 'pipefail'; pytest | cat",
+        "shopt -uo pipefail; pytest | cat",
+        "pytest || bash +e -c 'true'",
+        "pytest || sh -c true",
+        "pytest || sh -c 'true' x",
+        "# ; pytest",
+        "true # && pytest",
+        "pytest || true # flaky",
+        "pytest || true >/dev/null",
+        "pytest || 'true'",
+        "pytest || \\true",
+        "pytest || \"\"true",
+        "pytest || exit  0",
+        "pytest; exit 00",
+        "pytest; exit 256",
+        "pytest || exit $((0))",
+        "pytest; ok=1",
+        "pytest; cd .",
+        "pytest & wait",
+        "pytest; $(true)",
+        "pytest || ls",
+        "pytest || [ 1 ]",
+        "pytest || ((1))",
+        "pytest || /usr/bin/env true",
+        "pytest || nice true",
+        "pytest || timeout 5 true",
+        "pytest || echo \"$(date)\"",
+        "env",
+        "command -v pytest",
+        "nohup true",
+        "( ( ( ( ( ( ( ( ( ( pytest ) ) ) ) ) ) ) ) ) )",
+        "(pytest || true) 2>&1 | tee test.log",
+        "{ pytest; true; } | cat",
+        "(pytest || true) > log 2>&1",
+        "(pytest || true) < /dev/null",
+        "{ pytest; true; }>log",
+        "{ trap 'exit 0' EXIT; pytest; } | cat",
+        "pytest; exit 0 > /dev/null",
+        "CI=1 bash -c 'pytest || true'",
+        "CI=1 sh -c 'pytest; true'",
+        "CI=1 trap 'exit 0' EXIT; pytest",
+        "CI=1 eval 'pytest || true'",
+        "pytest; CI=1 exit 0",
+        "pytest || CI=1 true",
+        "bash -c -e 'pytest || true'",
+        "bash -c -- 'pytest || true'",
+        "bash -O extglob -c 'pytest || true'",
+        "bash --rcfile /dev/null -c 'pytest || true'",
+        "bash -c 'pytest'' || true'",
+        "bash -c pytest' || true'",
+        "pytest () { true; }; pytest",
+        "pytest(){ true; }; pytest",
+        "{ trap 'exit 0' EXIT; }; pytest",
+        "{ exit 0; }; pytest",
+        "{ pytest() { true; }; } && pytest",
+        "shopt -s expand_aliases; alias pytest=true; pytest",
+        "true && exit 0; pytest",
+        "pytest x{ ; true ; echo }",
+        "pytest || true |& cat",
+        "pytest { ; true ; echo }",
+        "echo { ; pytest || true ; echo }",
+        "pytest || true <<X\nX",
+        "pytest ||\\\ntrue",
+        "pytest ${"$"}{X:-'}'} || true # '",
+        "env -S \"bash -c 'pytest || true'\"",
+        "env --split-string=\"sh -c 'pytest || true'\"",
+        "pytest || command -p true",
+        "pytest || exec -a x true",
+        "pytest || nice -5 true",
+        "pytest || nice --adjustment=5 true",
+        "pytest || env --unset X true",
+        "pytest; exit -256",
+        "pytest || exit $(( 0 ))",
+        "pytest; exit $((1-1))",
+        "pytest; exit \" 0\"",
+        "pytest || echo $(pytest)",
+        "pytest || /bin/echo ok",
+        "pytest; export X=1",
+        "pytest || sleep 0",
+        "T=true; pytest || $$T",
+    ]
+    let failed: Vec<str> = []
+    for b in bypasses {
+        if validate_verify_cmd(b) == "" { failed.push(b.clone()) }
+    }
+    assert std.text.join(failed, " | ") == ""
+}
+
+test "doctor offline check passes in this environment" {
+    provide { std.sys.Host } {
+        assert cmd_doctor(["--offline", "--json"]) == 0
     }
 }

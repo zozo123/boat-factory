@@ -3,7 +3,7 @@
 Boat factory is your low-maintenance, affordable BFF.
 
 This roadmap covers two horizons:
-- **Shipped (v5.0 – v5.3)**: local multi-fleet dev loop, relay mode with fresh-agent handoffs and two-checker verification, property tests, and hardened pre-run and promotion gates.
+- **Shipped (v5.0 – v5.5)**: local multi-fleet dev loop, relay mode with fresh-agent handoffs, two-checker verification across `run`, `loop`, and `relay`, property tests, hardened verify-command and promotion gates, and `doctor` preflight checks.
 - **Next Year (v5.x – v6.x — later direction)**: scaling from a single developer's machine to long-lived autonomous engineering fleets while keeping the same simple binary, zero external dependencies, and human-gated safety core.
 
 Terms used below:
@@ -17,7 +17,7 @@ Terms used below:
 
 ---
 
-## Shipped — v5.0 to v5.3
+## Shipped — v5.0 to v5.5
 
 1. **Interactive and One-Shot `attach`**
    - `boatfactory attach <run-id>` connects to a running managed Boat without requiring SSH or a separate CLI.
