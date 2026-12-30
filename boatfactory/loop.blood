@@ -40,6 +40,7 @@ pub struct LoopAttempt {
     checker_exit_code: i64,
     checker_stdout: str,
     checker_stderr: str,
+    writer_boat: str,
     checker_boat: str,
     second_check_ok: bool,
     distinct_checkers: bool,
@@ -257,6 +258,7 @@ pub fn loop_receipt_json(a: LoopAttempt) -> str {
     s.push("  \"stripped_scratch_files\": [${str_list_json(a.stripped_files)}],\n")
     s.push("  \"compute_ok\": ${a.compute_ok},\n")
     s.push("  \"no_credentials\": ${a.no_credentials},\n")
+    s.push("  \"writer_boat\": ${json_quote(a.writer_boat)},\n")
     s.push("  \"checker_boat\": ${json_quote(a.checker_boat)},\n")
     s.push("  \"second_check_ok\": ${a.second_check_ok},\n")
     s.push("  \"distinct_checkers\": ${a.distinct_checkers},\n")
@@ -360,6 +362,7 @@ pub fn run_single_harness_loop(
         checker_exit_code: -1,
         checker_stdout: "",
         checker_stderr: "",
+        writer_boat: "",
         checker_boat: "",
         second_check_ok: false,
         distinct_checkers: false,
@@ -442,6 +445,7 @@ pub fn run_single_harness_loop(
         return finalize_loop_attempt(a, meta, out_dir, write_ledger_meta)
     }
     let writer_id = wc.body.clone()
+    a.writer_boat = writer_id.clone()
     a.boats_created.push(writer_id.clone())
     meta.boats_created.push(writer_id.clone())
     meta.updated_at = now_utc()
@@ -526,8 +530,8 @@ pub fn run_single_harness_loop(
 
                 let (paths_ok, paths_err) = validate_patch_paths(clean_patch)
                 if paths_ok {
-                    let (tok, terr) = check_patch_result_tree(ws.path, clean_patch)
-                    if !tok { paths_ok = false; paths_err = "result tree check failed: ${terr}" }
+                    let (tok, _, terr) = check_patch_protected_files(ws.path, clean_patch, [verify_cmd.clone()], [])
+                    if !tok { paths_ok = false; paths_err = "protected/tree check failed: ${terr}" }
                 }
                 if !paths_ok {
                     a.error = paths_err.clone()

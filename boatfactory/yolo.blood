@@ -794,6 +794,29 @@ pub fn yolo_launch_parallel_batch(
     results
 }
 
+pub fn yolo_patch_added_paths(patch_text: str) -> Vec<str> {
+    let added: Vec<str> = []
+    let lines = normalize_lf(patch_text).split("\n")
+    let prev_dev_null = false
+    for raw in lines {
+        let ln = raw.trim().clone()
+        if ln == "--- /dev/null" {
+            prev_dev_null = true
+            continue
+        }
+        if prev_dev_null && ln.starts_with("+++ ") {
+            prev_dev_null = false
+            let p = ln[4..ln.len()].trim().clone()
+            if p.starts_with("\"") && p.ends_with("\"") && p.len() >= 2 { p = p[1..(p.len() - 1)].clone() }
+            if p.starts_with("b/") { p = p[2..p.len()].clone() }
+            if p != "" && p != "/dev/null" && !added.contains(p) { added.push(p) }
+            continue
+        }
+        if ln.starts_with("diff --git ") { prev_dev_null = false }
+    }
+    added
+}
+
 pub fn yolo_evidence_summary(
     run_id: str,
     decision: str,
@@ -801,6 +824,7 @@ pub fn yolo_evidence_summary(
     winner_id: str,
     lineage: Vec<str>,
     touched: Vec<str>,
+    added: Vec<str>,
     patch_sha: str,
     checks_run: Vec<str>,
     lightly_checked: Vec<str>,
@@ -815,6 +839,7 @@ pub fn yolo_evidence_summary(
     s.push("- **Winner & Lineage:** ${winner_id} (${std.text.join(lineage, " -> ")})\n")
     s.push("- **Real Boats per phase:** Liquid=${plan.liquid_writers} parallel writers, Fleets=${plan.fleets_writers} parallel writers, Crystal=${plan.crystal_writers} leader, Final Gate=${plan.final_reserved} reserved noEnv=true\n")
     s.push("- **Changed (${touched.len()} files, patch sha256 ${short(patch_sha, 12)}):** ${if touched.len() > 0 { std.text.join(touched, ", ") } else { "(none)" }}\n")
+    s.push("- **Added files (${added.len()}):** ${if added.len() > 0 { std.text.join(added, ", ") } else { "(none)" }}\n")
     s.push("- **Boats & time:** ${boats_stopped}/${boats_created} Boats cleaned, ${elapsed_s}s elapsed\n")
     s.push("- **Checks run:**\n")
     for c in checks_run { s.push("  - ${c}\n") }
@@ -1169,12 +1194,13 @@ pub fn cmd_yolo(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let elapsed_s = now_unix_s() - t_start
     let cleaned_all = api_clean
     let touched = yolo_patch_touched_paths(winner_patch)
+    let added_files = yolo_patch_added_paths(winner_patch)
     let lineage = yolo_trace_lineage(all_attempts, winner_id)
     let ready = compute_ok && second_check_ok && distinct_checkers && no_credentials && sec_ok && gate_leak_clean && breaker_ok && cleaned_all
     let decision = if ready { "held" } else { "rejected" }
 
     let ev_md = yolo_evidence_summary(
-        run_id, decision, plan, winner_id, lineage, touched, winner_sha, checks_run,
+        run_id, decision, plan, winner_id, lineage, touched, added_files, winner_sha, checks_run,
         lightly_checked, failures, boats_created.len().to_i64(), boats_stopped.len().to_i64(),
         elapsed_s, receipt_json_path,
     )
@@ -1202,6 +1228,7 @@ pub fn cmd_yolo(args: Vec<str>) -> u8 needs { std.sys.Host } {
     rj.push("  \"second_check_ok\": ${if second_check_ok { "true" } else { "false" }},\n")
     rj.push("  \"distinct_checkers\": ${if distinct_checkers { "true" } else { "false" }},\n")
     rj.push("  \"no_credentials\": ${if no_credentials { "true" } else { "false" }},\n")
+    rj.push("  \"writer_boat\": ${json_quote(crystal_writer)},\n")
     rj.push("  \"checker_boat\": ${json_quote(chk1_id)},\n")
     rj.push("  \"checker_exit_code\": ${chk1_ec},\n")
     rj.push("  \"second_checker_boat\": ${json_quote(chk2_id)},\n")
@@ -1339,7 +1366,7 @@ test "yolo property: gate-leak blocks bare pytest, renames, and receipt enforces
     let (ok5, _) = yolo_check_gate_leak(good_src, "pytest", "", "", "")
     assert ok5
 
-    let dry_r = "{\"kind\":\"yolo\",\"dry\":true,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"b1\",\"b2\"],\"boats_stopped\":[\"b1\",\"b2\"]}"
+    let dry_r = "{\"kind\":\"yolo\",\"dry\":true,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"writer_boat\":\"w1\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"b1\",\"b2\"],\"boats_stopped\":[\"b1\",\"b2\"]}"
     assert !receipt_facts(dry_r).evidence_ok
     let rej_r = "{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"rejected\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"b1\",\"b2\"],\"boats_stopped\":[\"b1\",\"b2\"]}"
     assert !receipt_facts(rej_r).evidence_ok
@@ -1347,7 +1374,7 @@ test "yolo property: gate-leak blocks bare pytest, renames, and receipt enforces
     assert !receipt_facts(same_c).evidence_ok
     let bad_brk = "{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"breaker_ran\":true,\"breaker_ok\":false,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"b1\",\"b2\"],\"boats_stopped\":[\"b1\",\"b2\"]}"
     assert !receipt_facts(bad_brk).evidence_ok
-    let good_r = "{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"breaker_ran\":true,\"breaker_ok\":true,\"evidence_summary\":\"# YOLO Evidence\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}"
+    let good_r = "{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"breaker_ran\":true,\"breaker_ok\":true,\"evidence_summary\":\"# YOLO Evidence\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"writer_boat\":\"w1\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}"
     assert receipt_facts(good_r).evidence_ok
 }
 
@@ -1449,7 +1476,43 @@ pub fn run_detach_args(run_id: str, args: Vec<str>) -> Vec<str> {
     out_args
 }
 
+pub fn find_unknown_run_flag(args: Vec<str>) -> str {
+    let val_flags: Vec<str> = [
+        "--workspace", "--prompt", "--task", "--verify-cmd", "--fast-cmd", "--fleet-cmd",
+        "--break-cmd", "--protect", "--effort", "--harness", "--model", "--size", "--ttl",
+        "--max-boats", "--max-minutes", "--seed", "--out", "--run-id",
+        "--expect", "--expect-file", "--expect-cmd",
+    ]
+    let bool_flags: Vec<str> = ["--dry", "--json", "--detach", "--human-ok", "--help", "-h"]
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a.starts_with("-") {
+            if bool_flags.contains(a) {
+                i += 1
+                continue
+            }
+            if val_flags.contains(a) {
+                i += 2
+                continue
+            }
+            return a
+        }
+        i += 1
+    }
+    ""
+}
+
+pub fn run_log(as_json: bool, msg: str) needs { std.sys.Stdio } {
+    if as_json { err(msg) } else { out(msg) }
+}
+
 pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let bad_flag = find_unknown_run_flag(args)
+    if bad_flag != "" {
+        err("run: unknown flag '${bad_flag}'\n")
+        return 2
+    }
     let ws_arg = flag_value(args, "--workspace").trim().clone()
     if ws_arg == "" { ws_arg = ".".clone() }
     let prompt_file = flag_value(args, "--prompt").trim().clone()
@@ -1562,9 +1625,13 @@ pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
         meta.status = "running"
         meta.updated_at = now_utc()
         let _ = save_run_meta(meta)
-        out("started ${run_id} (pid ${det.pid})\n")
-        out("  status: boatfactory ps / boatfactory logs ${run_id}\n")
-        out("  stop:   boatfactory stop ${run_id}\n")
+        if as_json {
+            out("{\"mode\":\"run\",\"detached\":true,\"run_id\":${json_quote(run_id)},\"pid\":${det.pid},\"status\":\"running\",\"workspace\":${json_quote(ws.path)},\"verify_cmd\":${json_quote(verify_cmd)}}\n")
+        } else {
+            out("started ${run_id} (pid ${det.pid})\n")
+            out("  status: boatfactory ps / boatfactory logs ${run_id}\n")
+            out("  stop:   boatfactory stop ${run_id}\n")
+        }
         return 0
     }
 
@@ -1624,8 +1691,8 @@ pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
         as_json: as_json,
     }
 
-    if auto_detected { out("[run] auto-detected --verify-cmd \"${verify_cmd}\"\n") }
-    out("[run] Step 1 (small): 1 writer + 1 check (effort=${effort}, max_boats=${max_boats}, final_reserved=${reserved})\n")
+    if auto_detected { run_log(as_json, "[run] auto-detected --verify-cmd \"${verify_cmd}\"\n") }
+    run_log(as_json, "[run] Step 1 (small): 1 writer + 1 check (effort=${effort}, max_boats=${max_boats}, final_reserved=${reserved})\n")
 
     let all_attempts: Vec<YoloAttempt> = []
     let board: Vec<YoloNote> = []
@@ -1661,13 +1728,13 @@ pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
 
     let rem_boats = max_boats - reserved - boats_created.len().to_i64()
     if s1.passed && s1.patch_bytes > 0 {
-        out("[run] Step 1 passed on first try — skipping Step 2 escalation, going straight to final checkers\n")
+        run_log(as_json, "[run] Step 1 passed on first try — skipping Step 2 escalation, going straight to final checkers\n")
         winner_id = s1.attempt_id.clone()
         winner_patch = read_or(s1.patch_path, "")
         winner_sha = s1.patch_sha256.clone()
         crystal_writer = s1.writer_boat.clone()
     } else if yolo_attempt_is_infra_error(s1) {
-        out("[run] Step 1 hit an infrastructure error — stopping without escalating\n")
+        run_log(as_json, "[run] Step 1 hit an infrastructure error — stopping without escalating\n")
         run_err = "infra error in Step 1: ${s1.failure_reason}"
     } else if effort == "low" || rem_boats < 4 || now_unix_s() >= search_deadline {
         run_err = if s1.failure_reason != "" { s1.failure_reason.clone() } else { "Step 1 failed and escalation budget was not available" }
@@ -1675,7 +1742,7 @@ pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
         // STEP 2: Escalate on task failure, carrying Step 1's failed patch & failure reason
         escalated = true
         let s2_plan = yolo_plan_budget(rem_boats + reserved, liq_cap, max_minutes, has_break)
-        out("[run] escalating Step 1 -> Step 2 (Liquid=${s2_plan.liquid_writers} -> Fleets=${s2_plan.fleets_writers} -> Crystal=${s2_plan.crystal_writers}): ${short(s1.failure_reason, 140)}\n")
+        run_log(as_json, "[run] escalating Step 1 -> Step 2 (Liquid=${s2_plan.liquid_writers} -> Fleets=${s2_plan.fleets_writers} -> Crystal=${s2_plan.crystal_writers}): ${short(s1.failure_reason, 140)}\n")
         board.push(YoloNote {
             attempt_id: s1.attempt_id.clone(), parent_id: "base", phase: "Step1", fleet_id: -1,
             approach: s1.approach.clone(), result: "FAIL", failure_reason: s1.failure_reason.clone(),
@@ -1785,7 +1852,7 @@ pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
             }
         } else if ranked_all.len() > 0 && ranked_all[0].passed && ranked_all[0].patch_bytes > 0 {
             let leader = ranked_all[0].clone()
-            out("[run] search deadline reached before Crystal; sending best passing candidate (${leader.attempt_id}) to reserved final checkers\n")
+            run_log(as_json, "[run] search deadline reached before Crystal; sending best passing candidate (${leader.attempt_id}) to reserved final checkers\n")
             winner_id = leader.attempt_id.clone()
             winner_patch = read_or(leader.patch_path, "")
             winner_sha = leader.patch_sha256.clone()
@@ -1871,6 +1938,7 @@ pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let elapsed_s = now_unix_s() - t_start
     let cleaned_all = api_clean
     let touched = yolo_patch_touched_paths(winner_patch)
+    let added_files = yolo_patch_added_paths(winner_patch)
     let lineage = yolo_trace_lineage(all_attempts, winner_id)
     let ready = compute_ok && second_check_ok && distinct_checkers && no_credentials && sec_ok && gate_leak_clean && breaker_ok && cleaned_all
     let decision = if ready { "held" } else { "rejected" }
@@ -1884,7 +1952,7 @@ pub fn cmd_unified_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
         reserved_seconds: reserved_s,
     }
     let ev_md = yolo_evidence_summary(
-        run_id, decision, summary_plan, winner_id, lineage, touched, winner_sha, checks_run,
+        run_id, decision, summary_plan, winner_id, lineage, touched, added_files, winner_sha, checks_run,
         lightly_checked, failures, boats_created.len().to_i64(), boats_stopped.len().to_i64(),
         elapsed_s, receipt_json_path,
     )
@@ -1974,5 +2042,17 @@ test "unified run effort caps, verify-cmd auto-detection, and infra-vs-task clas
         let tfail = make_test_attempt("s2", "base", "s2", false, 0, "", 120)
         tfail.failure_reason = "stage check exited 1: AssertionError"
         assert !yolo_attempt_is_infra_error(tfail)
+    }
+}
+
+test "unified run rejects unknown flags with exit 2 and evidence summary lists added files separately" {
+    provide { std.sys.Host } {
+        assert find_unknown_run_flag(["--workspace", ".", "--bogus"]) == "--bogus"
+        assert find_unknown_run_flag(["--workspace", ".", "--effort", "normal", "--json", "--detach"]) == ""
+        assert cmd_unified_run(["fix bug", "--bogus"]) == 2
+
+        let p = "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-x=1\n+x=2\ndiff --git a/new_mod.py b/new_mod.py\nnew file mode 100644\n--- /dev/null\n+++ b/new_mod.py\n@@ -0,0 +1 @@\n+y=1\n"
+        let added = yolo_patch_added_paths(p)
+        assert added.len() == 1 && added[0] == "new_mod.py"
     }
 }

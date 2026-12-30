@@ -41,6 +41,9 @@ pub fn counts_reason(c: std.json.Cursor) -> str fails { std.json.Bad } {
     if !ok_c || !ok_s { return "boat counts are not readable" }
     if nc != ns { return "boats_created (${nc}) != boats_stopped (${ns})" }
     if nc <= 0 { return "no Boats were created" }
+    if arr_c != arr_s {
+        return "boats_created and boats_stopped must both be arrays of Boat IDs"
+    }
     if arr_c && arr_s {
         let cs = parse_str_array(c, "boats_created")?
         let ss = parse_str_array(c, "boats_stopped")?
@@ -176,16 +179,21 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                         if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "workspace_loop receipt does not confirm distinct checker Boats")? }
                         if reason == "" {
                             let cs = parse_str_array(c, "boats_created")?
+                            let ss = parse_str_array(c, "boats_stopped")?
                             let cb1 = c.str_or("checker_boat", "")?.trim().clone()
                             let cb2 = c.str_or("second_checker_boat", "")?.trim().clone()
                             let wb = c.str_or("writer_boat", "")?.trim().clone()
-                            if cs.len() == 0 {
-                                reason = "workspace_loop receipt must record boats_created as an array of Boat IDs"
+                            if cs.len() == 0 || ss.len() == 0 {
+                                reason = "workspace_loop receipt must record boats_created and boats_stopped as arrays of Boat IDs"
+                            } else if wb == "" {
+                                reason = "workspace_loop receipt missing writer_boat"
+                            } else if !cs.contains(wb) {
+                                reason = "workspace_loop receipt writer_boat must appear in boats_created"
                             } else if cb1 == "" || cb2 == "" || cb1 == cb2 {
                                 reason = "workspace_loop receipt requires two distinct checker_boat ids"
                             } else if !cs.contains(cb1) || !cs.contains(cb2) {
                                 reason = "workspace_loop receipt checker_boat ids must appear in boats_created"
-                            } else if wb != "" && (cb1 == wb || cb2 == wb) {
+                            } else if cb1 == wb || cb2 == wb {
                                 reason = "workspace_loop receipt checker_boat must differ from writer_boat"
                             }
                         }
@@ -218,12 +226,17 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                         }
                         if reason == "" {
                             let cs = parse_str_array(c, "boats_created")?
+                            let ss = parse_str_array(c, "boats_stopped")?
                             let wb = c.str_or("writer_boat", "")?.trim().clone()
-                            if cs.len() == 0 {
-                                reason = "yolo receipt must record boats_created as an array of Boat IDs"
+                            if cs.len() == 0 || ss.len() == 0 {
+                                reason = "yolo receipt must record boats_created and boats_stopped as arrays of Boat IDs"
+                            } else if wb == "" {
+                                reason = "yolo receipt missing writer_boat"
+                            } else if !cs.contains(wb) {
+                                reason = "yolo receipt writer_boat must appear in boats_created"
                             } else if !cs.contains(cb1) || !cs.contains(cb2) {
                                 reason = "yolo receipt checker_boat ids must appear in boats_created"
-                            } else if wb != "" && (cb1 == wb || cb2 == wb) {
+                            } else if cb1 == wb || cb2 == wb {
                                 reason = "yolo receipt checker_boat must differ from writer_boat"
                             }
                         }
@@ -609,10 +622,10 @@ test "promote rejects tampered patch SHA, invented checkers, mismatched boats_st
         let bad_err = receipt_facts("{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"],\"error\":\"something failed\"}")
         assert !bad_err.evidence_ok && bad_err.evidence_reason.contains("error")
 
-        let inv_chk = receipt_facts("{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"fake1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}")
+        let inv_chk = receipt_facts("{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"writer_boat\":\"w1\",\"checker_boat\":\"fake1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}")
         assert !inv_chk.evidence_ok && inv_chk.evidence_reason.contains("boats_created")
 
-        let bad_stop = receipt_facts("{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"other\"]}")
+        let bad_stop = receipt_facts("{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"writer_boat\":\"w1\",\"boats_stopped\":[\"w1\",\"c1\",\"other\"]}")
         assert !bad_stop.evidence_ok && bad_stop.evidence_reason.contains("boats_stopped")
 
         let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
@@ -643,4 +656,12 @@ test "receipt_facts rejects breaker_ok=false without breaker_ran and checker equ
 test "receipt_facts accepts unified boatfactory run receipt with kind=yolo" {
     let r = "{\"kind\":\"yolo\",\"command\":\"boatfactory run\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"breaker_ok\":true,\"evidence_summary\":\"# ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"writer_boat\":\"w1\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}"
     assert receipt_passes(receipt_facts(r))
+}
+
+test "receipt_facts rejects integer boats_stopped and missing writer_boat" {
+    let base = "\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"breaker_ok\":true,\"evidence_summary\":\"# ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0"
+    let int_stopped = "{${base},\"writer_boat\":\"w1\",\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":3}"
+    assert !receipt_facts(int_stopped).evidence_ok
+    let no_writer = "{${base},\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}"
+    assert !receipt_facts(no_writer).evidence_ok
 }

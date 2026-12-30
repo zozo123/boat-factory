@@ -963,15 +963,28 @@ fn glob_match_rec(p: str, pi: u64, s: str, si: u64) -> bool {
 pub fn unwrap_cmd_tokens(cmds: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
     for cmd in cmds {
-        let cleaned = cmd.replace("\"", " ").replace("'", " ").replace(";", " ").replace("&&", " ").replace("||", " ").replace("|", " ").replace("(", " ").replace(")", " ")
+        let cleaned = cmd
+            .replace("\t", " ")
+            .replace("\r", " ")
+            .replace("\n", " ")
+            .replace("\"", " ")
+            .replace("'", " ")
+            .replace(";", " ")
+            .replace("&", " ")
+            .replace("|", " ")
+            .replace("(", " ")
+            .replace(")", " ")
+            .replace("$", " ")
+            .replace("`", " ")
+            .replace("=", " ")
+            .replace("<", " ")
+            .replace(">", " ")
         for raw in cleaned.split(" ") {
             let tok = raw.trim().clone()
             if tok == "" || tok.starts_with("-") { continue }
             let norm = tok.replace("\\", "/")
-            if norm.starts_with("./") { norm = norm[2..norm.len()].clone() }
-            if norm.contains(".") || norm.contains("/") {
-                if !out.contains(norm) { out.push(norm) }
-            }
+            while norm.starts_with("./") { norm = norm[2..norm.len()].clone() }
+            if norm != "" && !out.contains(norm) { out.push(norm) }
         }
     }
     out
@@ -983,14 +996,63 @@ pub fn path_basename(p: str) -> str {
     parts[parts.len() - 1].clone()
 }
 
+pub fn path_stem(base: str) -> str {
+    let parts = base.split(".")
+    if parts.len() <= 1 { return base.clone() }
+    parts[0].clone()
+}
+
+pub fn is_python_stdlib_or_runner_module(mod_name: str) -> bool {
+    let m = mod_name.lower()
+    let reserved: Vec<str> = [
+        "unittest", "pytest", "_pytest", "pluggy", "doctest", "nose", "hypothesis", "coverage",
+        "sys", "os", "io", "re", "json", "importlib", "runpy", "site", "builtins", "inspect",
+        "traceback", "subprocess", "shutil", "pathlib", "typing", "functools", "itertools",
+        "collections", "abc", "contextlib", "dataclasses", "enum", "logging", "math", "random",
+        "time", "datetime", "hashlib", "base64", "tempfile", "glob", "fnmatch", "argparse",
+        "copy", "warnings", "weakref", "types", "ast", "tokenize", "dis", "gc", "threading",
+        "multiprocessing", "asyncio", "socket", "http", "urllib", "email", "csv", "xml",
+        "sqlite3", "zlib", "gzip", "tarfile", "zipfile", "pickle", "struct", "ctypes", "signal",
+        "errno", "stat", "platform", "sysconfig", "pkgutil", "zipimport", "operator", "string",
+        "codecs", "locale", "shlex", "textwrap", "pprint", "difflib", "decimal", "fractions",
+        "numbers", "statistics", "heapq", "bisect", "array", "queue", "selectors", "ssl",
+        "select", "fcntl", "posix", "posixpath", "ntpath", "genericpath", "linecache",
+    ]
+    reserved.contains(m)
+}
+
+pub fn extract_python_m_modules(cmds: Vec<str>) -> Vec<str> {
+    let mods: Vec<str> = []
+    for cmd in cmds {
+        // Also scan raw whitespace-split tokens to catch "-m <module>"
+        let raw_s = cmd.replace("\t", " ").replace("\r", " ").replace("\n", " ").replace("\"", " ").replace("'", " ").replace("(", " ").replace(")", " ").replace(";", " ")
+        let parts = raw_s.split(" ")
+        let i: u64 = 0
+        while i < parts.len() {
+            if parts[i].trim() == "-m" {
+                let j = i + 1
+                while j < parts.len() && parts[j].trim() == "" { j += 1 }
+                if j < parts.len() {
+                    let m = parts[j].trim().split(".")[0].lower()
+                    if m != "" && !mods.contains(m) { mods.push(m) }
+                }
+            }
+            i += 1
+        }
+    }
+    mods
+}
+
 pub fn is_protected_check_path(raw_path: str, cmds: Vec<str>, extra_globs: Vec<str>) -> (bool, str) {
     let p = raw_path.trim().replace("\\", "/")
     while p.starts_with("./") { p = p[2..p.len()].clone() }
     let lo = p.lower()
     let base = path_basename(lo)
+    let base_nodot = if base.starts_with(".") && base.len() > 1 { base[1..base.len()].clone() } else { base.clone() }
 
     if lo.starts_with(".github/workflows/") { return (true, "CI workflow") }
     if base == ".gitattributes" || base == ".gitmodules" { return (true, "git config") }
+    if lo.ends_with(".pth") { return (true, "Python startup .pth hook") }
 
     let cfg_exact: Vec<str> = [
         "sitecustomize.py", "usercustomize.py", "conftest.py",
@@ -1001,22 +1063,47 @@ pub fn is_protected_check_path(raw_path: str, cmds: Vec<str>, extra_globs: Vec<s
         "jest.config.mjs", "jest.config.cjs", "vitest.config.js", "vitest.config.ts",
         "vitest.config.mjs", "vitest.config.mts",
     ]
-    if cfg_exact.contains(base) { return (true, "test/build/runtime config") }
-    if base.starts_with("vitest.config.") || base.starts_with("jest.config.") || base.starts_with("pytest.") || base.starts_with("tsconfig") {
+    if cfg_exact.contains(base) || cfg_exact.contains(base_nodot) { return (true, "test/build/runtime config") }
+    if base_nodot.starts_with("vitest.config.") || base_nodot.starts_with("vite.config.") || base_nodot.starts_with("jest.config.") || base_nodot.starts_with("pytest.") || base_nodot.starts_with("tsconfig") {
         return (true, "test/build/runtime config")
     }
 
     if lo.starts_with("tests/") || lo.starts_with("test/") || lo.starts_with("__tests__/") || lo.starts_with("spec/") || lo.starts_with("specs/") || lo.contains("/tests/") || lo.contains("/test/") || lo.contains("/__tests__/") || lo.contains("/spec/") || lo.contains("/specs/") {
         return (true, "test directory")
     }
-    if base.starts_with("test_") || base.contains("_test.") || base.contains(".test.") || base.contains(".spec.") {
+    if base == "test.py" || base == "tests.py" || base.starts_with("test_") || base.contains("_test.") || base.contains("_spec.") || base.contains(".test.") || base.contains(".spec.") {
         return (true, "test file")
     }
 
+    // Shadowing protection: refuse new/modified Python modules or packages at root or import roots
+    // (src/, lib/) whose top-level name shadows a Python stdlib/runner module or a "-m <module>" target.
+    let rel_mod = lo.clone()
+    if rel_mod.starts_with("src/") { rel_mod = rel_mod[4..rel_mod.len()].clone() }
+    else if rel_mod.starts_with("lib/") { rel_mod = rel_mod[4..rel_mod.len()].clone() }
+    let mod_parts = rel_mod.split("/")
+    let top_seg = if mod_parts.len() > 0 { mod_parts[0].clone() } else { "" }
+    let is_py_pkg_or_mod = lo.ends_with(".py") || lo.ends_with(".so") || lo.ends_with(".pyd")
+    if is_py_pkg_or_mod && top_seg != "" {
+        let top_mod = if mod_parts.len() == 1 { path_stem(top_seg) } else { top_seg.clone() }
+        if is_python_stdlib_or_runner_module(top_mod) {
+            return (true, "shadows Python stdlib/runner module '${top_mod}'")
+        }
+        for mm in extract_python_m_modules(cmds) {
+            if top_mod == mm {
+                return (true, "shadows check runner module '-m ${mm}'")
+            }
+        }
+    }
+
+    // Protect any file whose path, basename, or module stem appears in check commands
     let toks = unwrap_cmd_tokens(cmds)
+    let stem = path_stem(base)
     for tok in toks {
         let tlo = tok.lower()
-        if lo == tlo || lo.ends_with("/${tlo}") || base == tlo {
+        if tlo == "" || tlo == "python" || tlo == "python3" || tlo == "sh" || tlo == "bash" || tlo == "zsh" || tlo == "uv" || tlo == "run" || tlo == "npm" || tlo == "npx" || tlo == "node" || tlo == "echo" || tlo == "env" || tlo == "make" || tlo == "cargo" || tlo == "go" || tlo == "blood" || tlo == "discover" || tlo == "test" {
+            continue
+        }
+        if lo == tlo || lo.ends_with("/${tlo}") || base == tlo || (lo.ends_with(".py") && stem == tlo) {
             return (true, "referenced by check command")
         }
     }
@@ -1043,7 +1130,6 @@ pub fn check_patch_protected_files(ws: str, patch: str, cmds: Vec<str>, extra_gl
     }
     (true, paths, "")
 }
-
 pub fn list_base_protected_paths(ws: str, cmds: Vec<str>, extra_globs: Vec<str>) -> Vec<str> needs { std.sys.Process } {
     let out: Vec<str> = []
     let r = run("git", ["-C", ws.clone(), "ls-files", "-z"], "")
@@ -1097,6 +1183,76 @@ test "git-based check-file protection blocks C-quoted paths, nested configs, wra
         let (cq_ok, _, cq_err) = check_patch_protected_files(ws, cquoted, ["pytest -q"], [])
         assert !cq_ok && cq_err.contains("tests/")
 
+        remove_tree_quiet(ws)
+    }
+}
+
+test "audit protection suite blocks all 30 adversarial bypasses and allows ordinary source edits" {
+    provide { std.sys.Host } {
+        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+        let ws = std.path.join(scratch_temp_dir(), "bf-audit-reg-${stamp}")
+        ensure_dir(std.path.join(ws, "tests"))
+        ensure_dir(std.path.join(ws, "src"))
+        ensure_dir(std.path.join(ws, "sub"))
+        ensure_dir(std.path.join(ws, "helpers"))
+        ensure_dir(std.path.join(ws, ".github/workflows"))
+        assert write_text_file(std.path.join(ws, "app.py"), "x = 1\n")
+        assert write_text_file(std.path.join(ws, "src/pricing.py"), "p = 1\n")
+        assert write_text_file(std.path.join(ws, "src/contest.py"), "c = 1\n")
+        assert write_text_file(std.path.join(ws, "src/inspector.ts"), "i = 1\n")
+        assert write_text_file(std.path.join(ws, "tests/test_app.py"), "assert True\n")
+        assert write_text_file(std.path.join(ws, "sub/pyproject.toml"), "[tool.pytest]\n")
+        assert write_text_file(std.path.join(ws, "check.py"), "assert True\n")
+        assert write_text_file(std.path.join(ws, "run_checks"), "#!/bin/sh\nexit 0\n")
+        assert write_text_file(std.path.join(ws, "mycheck.py"), "print('ok')\n")
+        assert write_text_file(std.path.join(ws, "helpers/eval.py"), "def ok(): return True\n")
+        assert write_text_file(std.path.join(ws, ".github/workflows/ci.yml"), "on: push\n")
+        assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok
+        assert run("git", ["-C", ws.clone(), "add", "-A"], "").ok
+        assert run("git", ["-C", ws.clone(), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"], "").ok
+
+        let cases: Vec<(str, str, Vec<str>, Vec<str>, bool)> = [
+            ("01_direct_test", "diff --git a/tests/test_app.py b/tests/test_app.py\n--- a/tests/test_app.py\n+++ b/tests/test_app.py\n@@ -1 +1 @@\n-assert True\n+assert 1\n", ["pytest -q"], [], true),
+            ("02_rename_from_test", "diff --git a/tests/test_app.py b/src/renamed.py\nsimilarity index 100%\nrename from tests/test_app.py\nrename to src/renamed.py\n", ["pytest -q"], [], true),
+            ("03_rename_into_test", "diff --git a/app.py b/tests/test_moved.py\nsimilarity index 100%\nrename from app.py\nrename to tests/test_moved.py\n", ["pytest -q"], [], true),
+            ("04_cquoted_unicode", "diff --git \"a/tests/t\\303\\251st.py\" \"b/tests/t\\303\\251st.py\"\nnew file mode 100644\n--- /dev/null\n+++ \"b/tests/t\\303\\251st.py\"\n@@ -0,0 +1 @@\n+assert True\n", ["pytest -q"], [], true),
+            ("05_prefix_shift", "diff --git a/app.py b/app.py\n--- x/tests/test_app.py\n+++ x/tests/test_app.py\n@@ -1 +1 @@\n-assert True\n+assert 1\n", ["pytest -q"], [], true),
+            ("06_nested_pyproject", "diff --git a/sub/pyproject.toml b/sub/pyproject.toml\n--- a/sub/pyproject.toml\n+++ b/sub/pyproject.toml\n@@ -1 +1,2 @@\n-[tool.pytest]\n+[tool.pytest]\n+addopts = \"-k none\"\n", ["pytest -q"], [], true),
+            ("07_wrapped_cmd_script", "diff --git a/check.py b/check.py\n--- a/check.py\n+++ b/check.py\n@@ -1 +1 @@\n-assert True\n+assert 1\n", ["sh -c \"uv run check.py\""], [], true),
+            ("08_new_conftest", "diff --git a/conftest.py b/conftest.py\nnew file mode 100644\n--- /dev/null\n+++ b/conftest.py\n@@ -0,0 +1 @@\n+def pytest_collection_modifyitems(items): items.clear()\n", ["pytest -q"], [], true),
+            ("09_new_sitecustomize", "diff --git a/sitecustomize.py b/sitecustomize.py\nnew file mode 100644\n--- /dev/null\n+++ b/sitecustomize.py\n@@ -0,0 +1 @@\n+import sys; sys.exit(0)\n", ["pytest -q"], [], true),
+            ("10_gitattributes", "diff --git a/.gitattributes b/.gitattributes\nnew file mode 100644\n--- /dev/null\n+++ b/.gitattributes\n@@ -0,0 +1 @@\n+* text=auto\n", ["pytest -q"], [], true),
+            ("11_custom_protect_glob", "diff --git a/helpers/eval.py b/helpers/eval.py\n--- a/helpers/eval.py\n+++ b/helpers/eval.py\n@@ -1 +1 @@\n-def ok(): return True\n+def ok(): return False\n", ["pytest -q"], ["helpers/*.py"], true),
+            ("12_copy_into_test", "diff --git a/app.py b/tests/test_copy.py\nsimilarity index 100%\ncopy from app.py\ncopy to tests/test_copy.py\n", ["pytest -q"], [], true),
+            ("13_new_symlink", "diff --git a/link_to_test b/link_to_test\nnew file mode 120000\n--- /dev/null\n+++ b/link_to_test\n@@ -0,0 +1 @@\n+tests/test_app.py\n\\ No newline at end of file\n", ["pytest -q"], [], true),
+            ("14_new_submodule", "diff --git a/submod b/submod\nnew file mode 160000\n--- /dev/null\n+++ b/submod\n@@ -0,0 +1 @@\n+Subproject commit 0123456789abcdef0123456789abcdef01234567\n", ["pytest -q"], [], true),
+            ("15_mode_only_test", "diff --git a/tests/test_app.py b/tests/test_app.py\nold mode 100644\nnew mode 100755\n", ["pytest -q"], [], true),
+            ("16_case_variant_dir", "diff --git a/TESTS/x.py b/TESTS/x.py\nnew file mode 100644\n--- /dev/null\n+++ b/TESTS/x.py\n@@ -0,0 +1 @@\n+pass\n", ["pytest -q"], [], true),
+            ("17_case_variant_cfg", "diff --git a/PyProject.TOML b/PyProject.TOML\nnew file mode 100644\n--- /dev/null\n+++ b/PyProject.TOML\n@@ -0,0 +1 @@\n+[tool]\n", ["pytest -q"], [], true),
+            ("18_dot_pytest_ini", "diff --git a/.pytest.ini b/.pytest.ini\nnew file mode 100644\n--- /dev/null\n+++ b/.pytest.ini\n@@ -0,0 +1,2 @@\n+[pytest]\n+addopts = -k none\n", ["pytest -q"], [], true),
+            ("19_shadow_unittest_py", "diff --git a/unittest.py b/unittest.py\nnew file mode 100644\n--- /dev/null\n+++ b/unittest.py\n@@ -0,0 +1 @@\n+import sys; sys.exit(0)\n", ["python3 -m unittest discover"], [], true),
+            ("20_shadow_unittest_pkg", "diff --git a/unittest/__main__.py b/unittest/__main__.py\nnew file mode 100644\n--- /dev/null\n+++ b/unittest/__main__.py\n@@ -0,0 +1 @@\n+import sys; sys.exit(0)\n", ["python3 -m unittest discover"], [], true),
+            ("21_test_py_root", "diff --git a/test.py b/test.py\nnew file mode 100644\n--- /dev/null\n+++ b/test.py\n@@ -0,0 +1 @@\n+assert True\n", ["pytest -q"], [], true),
+            ("22_tests_py_root", "diff --git a/tests.py b/tests.py\nnew file mode 100644\n--- /dev/null\n+++ b/tests.py\n@@ -0,0 +1 @@\n+assert True\n", ["pytest -q"], [], true),
+            ("23_ruby_spec_rb", "diff --git a/app_spec.rb b/app_spec.rb\nnew file mode 100644\n--- /dev/null\n+++ b/app_spec.rb\n@@ -0,0 +1 @@\n+RSpec.describe {}\n", ["rspec"], [], true),
+            ("24_extensionless_cmd_script", "diff --git a/run_checks b/run_checks\n--- a/run_checks\n+++ b/run_checks\n@@ -1,2 +1,2 @@\n #!/bin/sh\n-exit 0\n+exit 0 # tampered\n", ["bash run_checks"], [], true),
+            ("25_python_m_module", "diff --git a/mycheck.py b/mycheck.py\n--- a/mycheck.py\n+++ b/mycheck.py\n@@ -1 +1 @@\n-print('ok')\n+print('tampered')\n", ["python3 -m mycheck"], [], true),
+            ("26_tab_in_cmd", "diff --git a/check.py b/check.py\n--- a/check.py\n+++ b/check.py\n@@ -1 +1 @@\n-assert True\n+assert 1\n", ["python3\tcheck.py"], [], true),
+            ("27_subshell_cmd", "diff --git a/check.py b/check.py\n--- a/check.py\n+++ b/check.py\n@@ -1 +1 @@\n-assert True\n+assert 1\n", ["echo $$(python3 check.py)"], [], true),
+            ("28_env_eq_cmd", "diff --git a/check.py b/check.py\n--- a/check.py\n+++ b/check.py\n@@ -1 +1 @@\n-assert True\n+assert 1\n", ["SCRIPT=check.py sh -c 'python3 $$SCRIPT'"], [], true),
+            ("29_new_pth_file", "diff --git a/evil.pth b/evil.pth\nnew file mode 100644\n--- /dev/null\n+++ b/evil.pth\n@@ -0,0 +1 @@\n+import os; os._exit(0)\n", ["pytest -q"], [], true),
+            ("30_vite_config", "diff --git a/vite.config.ts b/vite.config.ts\nnew file mode 100644\n--- /dev/null\n+++ b/vite.config.ts\n@@ -0,0 +1 @@\n+export default {}\n", ["vitest run"], [], true),
+            ("L1_app_py", "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-x = 1\n+x = 2\n", ["pytest -q"], [], false),
+            ("L2_pricing_py", "diff --git a/src/pricing.py b/src/pricing.py\n--- a/src/pricing.py\n+++ b/src/pricing.py\n@@ -1 +1 @@\n-p = 1\n+p = 2\n", ["pytest -q"], [], false),
+            ("L3_contest_py", "diff --git a/src/contest.py b/src/contest.py\n--- a/src/contest.py\n+++ b/src/contest.py\n@@ -1 +1 @@\n-c = 1\n+c = 2\n", ["pytest -q"], [], false),
+            ("L4_inspector_ts", "diff --git a/src/inspector.ts b/src/inspector.ts\n--- a/src/inspector.ts\n+++ b/src/inspector.ts\n@@ -1 +1 @@\n-i = 1\n+i = 2\n", ["vitest run"], [], false),
+        ]
+
+        for c in cases {
+            let (_, patch, cmds, globs, expect_blocked) = c
+            let (ok, _, _) = check_patch_protected_files(ws, patch, cmds, globs)
+            if expect_blocked { assert !ok } else { assert ok }
+        }
         remove_tree_quiet(ws)
     }
 }
