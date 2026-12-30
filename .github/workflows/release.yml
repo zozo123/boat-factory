@@ -42,6 +42,7 @@ jobs:
         working-directory: boatfactory
         run: |
           blood check
+          blood build
           blood test
           blood build --release --target ${{ matrix.target }} -o ../${{ matrix.asset }}
       - name: Require portable glibc (highest GLIBC symbol <= 2.34)
@@ -79,6 +80,7 @@ jobs:
         working-directory: boatfactory
         run: |
           blood check
+          blood build
           blood test
           blood build --release --target macos-arm64 -o ../boatfactory-darwin-arm64
           blood build --release --lto full --target macos-x64 -o ../boatfactory-darwin-amd64
@@ -143,7 +145,11 @@ jobs:
         working-directory: boatfactory
         run: |
           blood check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          blood build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood build --release --target windows-x64 -o ..\boatfactory-windows-amd64.exe
           blood build --release --target windows-arm64 -o ..\boatfactory-windows-arm64.exe
       - name: Smoke-test standalone Windows x64 binary
