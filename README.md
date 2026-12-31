@@ -4,7 +4,7 @@
 
 **Boat factory is your low-maintenance, affordable BFF**
 
-Boatfactory is a single command-line tool written entirely in Blood (a systems language that compiles to a standalone native binary) for [Boat](https://boat.dev) (hosted Linux sandboxes with instant snapshots and API-managed lifecycle). Give it a repository, a task, and a test command. It runs an AI coding harness inside disposable Boat sandboxes, checks the resulting patch with two separate checker sandboxes that have no secrets, and holds the verified patch until a human approves it.
+Boatfactory is a single command-line tool written entirely in Blood (a systems language that compiles to a standalone native binary) for [Boat](https://boat.dev) (hosted Linux sandboxes with instant snapshots and API-managed lifecycle). It runs on Windows, Mac, and Linux. Give it a repository, a task, and a test command. It runs an AI coding harness inside disposable Boat sandboxes, checks the resulting patch with two separate checker sandboxes that have no secrets, and holds the verified patch until a human approves it.
 
 ## How a run works
 
@@ -20,16 +20,24 @@ Terms used below:
 - **Harness**: an AI coding agent CLI running inside a Boat (such as `codex`, `claude`, `opencode`, or `pi`).
 - **Effort**: how wide the search loop goes when a first attempt fails (`low`, `normal`, or `max`).
 - **Final gate**: two separate, freshly booted checker Boats (`noEnv=true`, no API keys or secrets injected, and neither is the writer Boat) that apply the patch to a clean checkout and run your test command. Both must pass and execute at least one real test.
-- **Receipt**: a signed-hash JSON record (`kind=run`) of the exact patch, the commit it applies to, the two checker verdicts, and the test command. `promote` and `apply` refuse any tampered, legacy, or single-checker receipt.
-- **Conviction**: a 0–100 diagnostic score shown next to `Original goal` in the run summary. It estimates how closely the diff matches the stated goal and test result. It is informational only and never approves or blocks a patch.
+- **Receipt**: a SHA-256 receipt, a JSON record (`kind=run`) of the exact patch, the commit it applies to, the two checker verdicts, and the test command. `promote` and `apply` refuse any tampered, legacy, or single-checker receipt.
+- **Conviction**: a `high`, `medium`, or `low` diagnostic label, written by the AI harness, shown next to `Original goal` in the run summary. It is informational only and never approves or blocks a patch.
 
 ## Install
 
-Requires macOS (Apple Silicon or Intel) or Linux (x86_64 or arm64), `git`, and a `BOAT_API_KEY` from [boat.dev](https://boat.dev).
+Download one binary from the [latest release](https://github.com/zozo123/boat-factory/releases/latest), rename it to `boatfactory` (`boatfactory.exe` on Windows), and put it on your `PATH`. Check it against `checksums.txt` from the same release. Live runs need `git` and a `BOAT_API_KEY` from [boat.dev](https://boat.dev); `--dry` and `doctor --offline` need no key.
+
+| System | File |
+| --- | --- |
+| macOS, Apple Silicon | `boatfactory-darwin-arm64` |
+| macOS, Intel | `boatfactory-darwin-amd64` |
+| Windows x64 | `boatfactory-windows-amd64.exe` |
+| Windows ARM64 | `boatfactory-windows-arm64.exe` |
+| Linux x86_64 | `boatfactory-linux-amd64` |
+| Linux ARM64 | `boatfactory-linux-arm64` |
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh
-export BOAT_API_KEY="your-key"
+boatfactory version
 boatfactory doctor
 ```
 
@@ -63,11 +71,11 @@ boatfactory run "refactor cache" --effort max --harnesses codex,claude --workspa
 | `apply` | Apply an approved patch cleanly to the workspace without committing (requires `--human-ok`). |
 | `ps` | List recent runs and their states. |
 | `logs` | Show logs and round handoffs for a run. |
-| `stop` | Stop active Boats belonging to a specific run ID. |
+| `stop` | Stop a run: kill its process and its detached child processes (parallel attempts, or every task of a multi-task batch), then delete only its Boats. |
 | `gc` | Delete orphaned Boats labeled `managed-by=boatfactory`. |
 | `doctor` | Check local tools, Boat API reachability, and wallet balance (`--offline` skips API checks). |
 | `engine` | Inspect or install the pinned CrystalFab engine (`engine.lock.json`). |
-| `crystalfab` | Pass through to the pinned CrystalFab binary when installed. |
+| `crystalfab` | Same as `engine`: show the pinned CrystalFab commit, or clone it with `crystalfab install`. It does not run CrystalFab. |
 | `version` | Print the Boatfactory version (`v10.0.0`). |
 
 ## How research ideas map to settings
@@ -76,7 +84,7 @@ boatfactory run "refactor cache" --effort max --harnesses codex,claude --workspa
 | --- | --- |
 | Width schedule and multi-round search (AlphaCode, Tree-of-Thoughts) | `--effort low` (`[1]`), `normal` (`[1,2,1]`), `max` (`[1,4,2,1]`) in one unified loop. |
 | Cross-attempt handoff board (Reflexion, SWE-Search) | Capped, sanitized handoff notes shared across rounds inside the same run; treated as untrusted text. |
-| Diverse agent ensemble (Multi-Agent Debate) | `--harnesses codex,claude,...` rotates harnesses across parallel slots; unavailable harnesses count as infra errors, not task failures. |
+| Diverse agent ensemble (Multi-Agent Debate) | `--harnesses codex,claude,...` rotates harnesses across parallel slots and across width-1 rounds; unavailable harnesses count as infra errors, not task failures. |
 | Separate secret-free verification (Hermetic CI, Google TAP) | Mandatory 2-checker `noEnv=true` final gate, zero-test guard, and git-level protected-file guard (blocks edits to tests and CI). |
 | Cooling stop on flat progress (Simulated Annealing / early stopping) | Stops early when two consecutive rounds show no test-score improvement and no new passing candidate. |
 
@@ -92,4 +100,4 @@ boatfactory run "refactor cache" --effort max --harnesses codex,claude --workspa
 
 ## What is proven and what is not
 
-Proven: Boatfactory compiles to a single native Blood binary on Linux and macOS, enforces its 2-checker `noEnv=true` final gate, zero-test guard, protected-file guard, tamper-evident receipts, and Blood-only/CLI-only/Boat-only invariants in CI, passes 71 unit tests without a prior build, and cleans up every Boat it creates (verified HTTP 404 after runs) on real multi-file Python repos (`mistune`, `bottle`). Not yet proven: large-scale pass-rate benchmarks across dozens of languages and repos, long-horizon multi-PR orchestration, and automated cost-per-merge curves across `low`/`normal`/`max` effort levels—those are tracked with explicit evidence gates in [ROADMAP.md](ROADMAP.md).
+Proven: Boatfactory compiles to a single native Blood binary on Windows, Mac, and Linux, enforces its 2-checker `noEnv=true` final gate, zero-test guard, protected-file guard, tamper-evident receipts, and Blood-only/CLI-only/Boat-only invariants in CI, passes 73 unit tests without a prior build, and cleans up every Boat it creates (verified HTTP 404 after runs) on real multi-file Python repos (`mistune`, `bottle`). Not yet proven: large-scale pass-rate benchmarks across dozens of languages and repos, long-horizon multi-PR orchestration, and automated cost-per-merge curves across `low`/`normal`/`max` effort levels—those are tracked with explicit evidence gates in [ROADMAP.md](ROADMAP.md).

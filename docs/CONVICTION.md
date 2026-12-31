@@ -1,6 +1,6 @@
 # Conviction Score
 
-Boatfactory prints a `Conviction: <0-100> (<reason>)` line next to `Original goal` in the evidence summary of every run.
+Boatfactory prints a `Conviction: high|medium|low - main risk: <reason>` line next to `Original goal` in the evidence summary of every run.
 
 ## What it is
 

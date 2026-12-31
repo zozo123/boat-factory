@@ -77,12 +77,12 @@ echo "PASS: static command-table, engine-pin, tagline, and policy checks"
 
 # 1b. "All in Blood, all CLI, all for Boat, as a boatfactory"
 # - Product code in boatfactory/ must be 100% .blood (no Python, JS, TS, shell, HTML, or CSS)
-bad_prod=$(git -C "$ROOT" ls-files boatfactory/ | grep -vE '\.blood$' || true)
+bad_prod=$(git -C "$ROOT" ls-files --cached --others --exclude-standard boatfactory/ | grep -vE '\.blood$' || true)
 if [ -n "$bad_prod" ]; then
   echo "FAIL: non-Blood file(s) in boatfactory/: $bad_prod" >&2
   exit 1
 fi
-bad_lang=$(git -C "$ROOT" ls-files | grep -E '\.(py|js|ts|tsx|jsx|html|css)$' || true)
+bad_lang=$(git -C "$ROOT" ls-files --cached --others --exclude-standard | grep -E '\.(py|js|ts|tsx|jsx|html|css)$' || true)
 if [ -n "$bad_lang" ]; then
   echo "FAIL: forbidden non-Blood product/UI file(s) in repo: $bad_lang" >&2
   exit 1
@@ -93,7 +93,7 @@ if grep -rnE 'TcpListener|http\.server|HttpServer|axum|actix|express\(|flask|fas
   exit 1
 fi
 # - Boat-only sandbox backend: no docker/e2b/modal/daytona/kubectl backend code in boatfactory/
-if grep -rnE 'api\.e2b\.dev|modal\.com|daytona|docker (run|exec)|kubectl ' "$ROOT/boatfactory/" >/dev/null 2>&1; then
+if grep -rniE 'api\.e2b\.dev|modal\.com|daytona|docker|kubectl' "$ROOT/boatfactory/" --include='*.blood' >/dev/null 2>&1; then
   echo "FAIL: non-Boat sandbox backend found in boatfactory/" >&2
   exit 1
 fi
@@ -102,6 +102,13 @@ if git -C "$ROOT" ls-files | grep -qiE '(^|/)crystalfab/'; then
   echo "FAIL: CrystalFab source appears vendored in repo" >&2
   exit 1
 fi
+if grep -q 'install\.sh' "$ROOT/README.md" && [ ! -f "$ROOT/install.sh" ]; then
+  echo "FAIL: README.md mentions install.sh but the file does not exist" >&2
+  exit 1
+fi
+for asset in boatfactory-darwin-arm64 boatfactory-darwin-amd64 boatfactory-windows-amd64.exe boatfactory-windows-arm64.exe boatfactory-linux-amd64 boatfactory-linux-arm64; do
+  grep -Fq "$asset" "$ROOT/README.md" || { echo "FAIL: README.md install table missing $asset" >&2; exit 1; }
+done
 echo "PASS: all-in-Blood, CLI-only, Boat-only, CrystalFab-unvendored invariants"
 
 
@@ -323,3 +330,44 @@ printf '%s\n' "$MT_OUT" | grep -q "fix task B" || { echo "FAIL: task B missing f
 MT_RUNS=$(ls -d "$BOATFACTORY_HOME"/runs/run-t* 2>/dev/null | wc -l | tr -d ' ')
 [ "$MT_RUNS" -ge 2 ] || { echo "FAIL: expected >=2 independent run dirs, got $MT_RUNS" >&2; exit 1; }
 echo "PASS: multi-task run produces 2 independent runs and summary table"
+# 3g. Every "boatfactory ..." command line in README.md, SKILL.md, and help must be accepted by the binary
+# (usage errors exit 2). Placeholders are filled with the fixture run; run commands use --dry.
+DOC_FAIL=0
+grep -hoE '^[[:space:]]*(boatfactory|\./boatfactory) [^#]*' "$ROOT/README.md" "$ROOT/skills/boatfactory/SKILL.md" "$ROOT/AGENTS.md" \
+  | sed -E 's/^[[:space:]]*(\.\/)?//' | sed -E 's/[[:space:]]+(—|#).*$//' > "$WORK/doc-cmds.txt"
+"$BIN" help | grep -oE '^[[:space:]]+boatfactory [a-z].*' | sed -E 's/^[[:space:]]+//' | sed -E 's/[[:space:]]{2,}[A-Z].*$//' >> "$WORK/doc-cmds.txt"
+DOC_N=0
+while IFS= read -r line; do
+  line=$(printf '%s' "$line" | sed -e "s|<run-id receipt.json>|$RID|g" -e "s|<run-id>|$RID|g" -e "s|<receipt.json>|$GOOD_REC|g" -e "s|<id>|$RID|g" -e 's|<[^>]*>|x|g' -e 's/\[[^]]*\]//g' -e 's/\.\.\.//g')
+  case "$line" in
+    "boatfactory run "*) case "$line" in *--dry*) ;; *) line="$line --dry" ;; esac ;;
+    "boatfactory engine install"*|"boatfactory crystalfab install"*) continue ;;
+    "boatfactory logs"*"-f"*) continue ;;
+  esac
+  DOC_N=$((DOC_N + 1))
+  set +e
+  OUT=$(cd "$REPO" && BOATFACTORY_HOME="$BOATFACTORY_HOME" sh -c "$line" 2>&1)
+  RC=$?
+  set -e
+  if [ "$RC" -eq 2 ]; then
+    echo "FAIL: documented command rejected by binary (exit 2): $line" >&2
+    printf '%s\n' "$OUT" | head -3 >&2
+    DOC_FAIL=1
+  fi
+done < "$WORK/doc-cmds.txt"
+[ "$DOC_FAIL" -eq 0 ] || exit 1
+[ "$DOC_N" -ge 10 ] || { echo "FAIL: only $DOC_N documented commands checked" >&2; exit 1; }
+echo "PASS: $DOC_N documented command lines from README, SKILL.md, AGENTS.md, and help accepted by the binary"
+
+# 3h. promote and apply by run id use the same verification as --receipt
+"$BIN" promote "$RID" --human-ok | grep -q '"decision":"promoted"' || { echo "FAIL: promote <run-id> --human-ok did not promote a valid receipt" >&2; exit 1; }
+expect_fail "promote unknown run id" "$BIN" promote no-such-run --human-ok
+echo "PASS: promote <run-id> resolves to the run receipt with the same verification"
+
+# 3i. multi-task run refuses --detach clearly
+set +e
+MTD=$("$BIN" run "fix task A" "fix task B" --workspace "$REPO" --verify-cmd "git status --short" --detach 2>&1)
+RC=$?
+set -e
+[ "$RC" -eq 2 ] && printf '%s\n' "$MTD" | grep -q -- "--detach is not supported with multiple tasks" || { echo "FAIL: multi-task --detach not refused clearly" >&2; exit 1; }
+echo "PASS: multi-task --detach refused with a clear message"

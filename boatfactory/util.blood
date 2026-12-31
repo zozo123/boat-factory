@@ -134,9 +134,20 @@ pub fn write_text_file(path: str, content: str) -> bool needs { std.sys.Fs } {
     }
 }
 
-pub fn append_text_file(path: str, content: str) -> bool needs { std.sys.Fs } {
-    let prev = read_or(path, "")
-    write_text_file(path, "${prev}${content}")
+// True append: opens the file in append mode (O_APPEND on POSIX, FILE_APPEND_DATA on Windows)
+// and writes the whole line in one write, so concurrent writers never lose or interleave lines.
+pub fn append_text_file(path: str, content: str) -> bool needs { std.sys.Fs, std.os.Libc } {
+    ensure_parent(path)
+    let ok = false
+    try {
+        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Append)?
+        ok = true
+        try {
+            std.os.write_all(fd, std.bytes.of_str(content))?
+        } catch { std.os.Errno { .. } => ok = false }
+        std.sys.Fs.close_quiet(move fd)
+    } catch { std.sys.IoError { .. } => ok = false }
+    ok
 }
 
 pub fn str_list_json(xs: Vec<str>) -> str {
@@ -336,7 +347,7 @@ pub fn kill_pid(pid: i64) -> bool needs { std.sys.Process } {
 }
 
 test "sha256_text matches NIST vectors" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         assert sha256_text("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         assert sha256_text("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     }
@@ -369,7 +380,7 @@ test "detach helper args describe append and truncate launches on every platform
 }
 
 test "detach helper rejects malformed requests" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         assert cmd_detach_launch([]) == 2
         assert cmd_detach_launch(["append", "x.log", "--"]) == 2
         assert cmd_detach_launch(["weird", "x.log", "--", "/bin/true"]) == 2
@@ -399,7 +410,7 @@ pub fn wait_for_text(path: str, needle: str) -> str needs { std.sys.Fs, std.sys.
 }
 
 test "detach helper starts a background child and redirects its log" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let dir = std.path.join(scratch_temp_dir(), "bf-detach-test-${std.sys.Process.pid()}")
         ensure_dir(dir)
         let log_p = std.path.join(dir, "child.log")

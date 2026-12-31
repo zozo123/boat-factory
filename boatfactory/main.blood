@@ -10,7 +10,7 @@ pub fn center() needs { std.sys.Stdio } {
     out("                           shrinking-width search loop (low=[1], normal=[1,2,1], max=[1,4,2,1]), shared handoff board, cooling stop,\n")
     out("                           git-based check-file protection, 2 distinct noEnv=true final checkers, human gate.\n")
     out("  boatfactory diff <run-id|receipt.json>                Preview verified patch before approval\n")
-    out("  boatfactory promote --receipt <receipt.json> --human-ok   Verify receipt and approve promotion\n")
+    out("  boatfactory promote <run-id|receipt.json> --human-ok  Verify receipt and approve promotion\n")
     out("  boatfactory apply <run-id|receipt.json> --human-ok    Apply verified patch locally (never commits/pushes)\n")
     out("  boatfactory ps [--active] [--json]                    List recorded runs\n")
     out("  boatfactory logs <run-id> [-f]                        Show or follow a run log\n")
@@ -39,10 +39,16 @@ pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.
     promote_receipt(args)
 }
 
-pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
+pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     if args.len() == 0 { center(); return 0 }
     let cmd = args[0].clone()
     let rest = args.slice(1, args.len())
+    let alias = cmd == "-h" || cmd == "--help" || cmd == "--version" || cmd == "-V"
+    if !alias && !cmd.starts_with("__") && !public_commands().contains(cmd) {
+        err("unknown command ${cmd}\n\n")
+        center()
+        return 2
+    }
     match cmd {
         "help" | "-h" | "--help" => { center(); 0 },
         "run" => cmd_run(rest),
@@ -63,12 +69,12 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
     }
 }
 
-pub fn main() -> u8 needs { std.sys.Host } {
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     dispatch(std.os.args())
 }
 
 test "public_commands table covers every documented command and unknown commands exit 2" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let cmds = public_commands()
         assert cmds.contains("run") && cmds.contains("promote") && cmds.contains("apply") && cmds.contains("diff")
         assert cmds.contains("ps") && cmds.contains("logs") && cmds.contains("stop") && cmds.contains("gc")

@@ -1172,13 +1172,13 @@ test "verify command check blocks adversarial bypasses (unbalanced, comments, va
 }
 
 test "doctor offline check passes in this environment" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         assert cmd_doctor(["--offline", "--json"]) == 0
     }
 }
 
 test "scan_text catches common secret formats" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let fake_sk = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345"
         assert scan_text("token=${fake_sk}", "t").len() > 0
         assert scan_text("normal code line", "t").len() == 0

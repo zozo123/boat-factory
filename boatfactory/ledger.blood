@@ -200,7 +200,7 @@ pub fn load_run_meta(run_id: str) -> (RunMeta, bool) needs { std.sys.Env, std.sy
     parse_run_meta(read_or(p, ""))
 }
 
-pub fn ledger_append_log(run_id: str, line: str) needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+pub fn ledger_append_log(run_id: str, line: str) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc } {
     let stamp = now_utc()
     let _ = append_text_file(ledger_log_path(run_id), "[${stamp}] ${line}\n")
 }
@@ -362,12 +362,60 @@ pub fn ledger_boats_log_path(run_id: str) -> str needs { std.sys.Env } {
     std.path.join(ledger_run_dir(run_id), "boats.log")
 }
 
-pub fn ledger_record_boat_id(run_id: str, boat_id: str) needs { std.sys.Env, std.sys.Fs } {
+pub fn ledger_record_boat_id(run_id: str, boat_id: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } {
     let bid = boat_id.trim().clone()
     if run_id.trim() == "" || bid == "" { return }
     let rdir = ledger_run_dir(run_id)
     ensure_dir(rdir)
     let _ = append_text_file(ledger_boats_log_path(run_id), "${bid}\n")
+}
+
+pub fn ledger_children_path(run_id: str) -> str needs { std.sys.Env } {
+    std.path.join(ledger_run_dir(run_id), "children.log")
+}
+
+// Records a detached child pid (parallel attempt or multi-task child run) so stop can kill it.
+pub fn ledger_record_child_pid(run_id: str, pid: i64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } {
+    if run_id.trim() == "" || pid <= 0 { return }
+    ensure_dir(ledger_run_dir(run_id))
+    let _ = append_text_file(ledger_children_path(run_id), "${pid}\n")
+}
+
+pub fn ledger_child_runs_path(run_id: str) -> str needs { std.sys.Env } {
+    std.path.join(ledger_run_dir(run_id), "child-runs.log")
+}
+
+// Records a multi-task child run id under its batch so stop <batch> can stop each child run.
+pub fn ledger_record_child_run(batch_id: str, child_run_id: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } {
+    ensure_dir(ledger_run_dir(batch_id))
+    let _ = append_text_file(ledger_child_runs_path(batch_id), "${child_run_id}\n")
+}
+
+pub fn ledger_read_child_runs(run_id: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let out_r: Vec<str> = []
+    for ln in normalize_lf(read_or(ledger_child_runs_path(run_id), "")).split("\n") {
+        let c = ln.trim().clone()
+        if c != "" && !out_r.contains(c) { out_r.push(c) }
+    }
+    out_r
+}
+
+pub fn ledger_read_child_pids(run_id: str) -> Vec<i64> needs { std.sys.Env, std.sys.Fs } {
+    let out_p: Vec<i64> = []
+    for ln in normalize_lf(read_or(ledger_children_path(run_id), "")).split("\n") {
+        let pid = parse_i64_or(ln.trim(), 0)
+        if pid > 0 && !out_p.contains(pid) { out_p.push(pid) }
+    }
+    out_p
+}
+
+// Kills every live recorded child pid of a run. Returns how many were signaled.
+pub fn kill_run_children(run_id: str) -> i64 needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let n: i64 = 0
+    for pid in ledger_read_child_pids(run_id) {
+        if is_pid_alive(pid) && kill_pid(pid) { n += 1 }
+    }
+    n
 }
 
 pub fn ledger_read_boat_ids(run_id: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
@@ -380,7 +428,16 @@ pub fn ledger_read_boat_ids(run_id: str) -> Vec<str> needs { std.sys.Env, std.sy
     out
 }
 
-pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+
+// True when a Boat belongs to one of this batch's child runs (label match, or recorded under it).
+pub fn belongs_to_child_run(boat_id: str, boat_run_id: str, child_runs: Vec<str>, recorded_boats: Vec<str>) -> bool {
+    for cr in child_runs {
+        if boat_belongs_to_run(boat_id, boat_run_id, cr, recorded_boats) { return true }
+    }
+    false
+}
+
+pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.os.Libc } {
     let as_json = args.contains("--json")
     let run_id = ""
     for a in args {
@@ -407,7 +464,29 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
     if m.pid > 0 && is_pid_alive(m.pid) {
         killed_pid = kill_pid(m.pid)
     }
+    // Kill detached children (parallel attempts, multi-task child runs) before sweeping Boats,
+    // so none of them can create a Boat after the sweep. A multi-task child run records its
+    // own attempt pids, so stopping it also stops those.
+    sleep_s(1)
+    let killed_children = kill_run_children(m.run_id)
+    // A multi-task batch: stop each child run's process and its attempt processes, and
+    // include the child runs' recorded Boats in this sweep.
+    for cr in ledger_read_child_runs(m.run_id) {
+        let (cm, cok) = load_run_meta(cr)
+        if cok && cm.pid > 0 && cm.pid != m.pid && is_pid_alive(cm.pid) && kill_pid(cm.pid) { killed_children += 1 }
+        killed_children += kill_run_children(cr)
+        for bid in ledger_read_boat_ids(cr) {
+            if !m.boats_created.contains(bid) { m.boats_created.push(bid.clone()) }
+        }
+        if cok {
+            for bid in cm.boats_created {
+                if !m.boats_created.contains(bid) { m.boats_created.push(bid.clone()) }
+            }
+        }
+    }
+    if killed_children > 0 { sleep_s(1) }
     // Safety invariant: only stop/delete Boats that belong to this run (or its recorded race children) AND are labeled managed-by=boatfactory.
+    let child_runs = ledger_read_child_runs(m.run_id)
     let cleaned_now: Vec<str> = []
     let outstanding: Vec<str> = []
     let clean_err = ""
@@ -422,7 +501,7 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
             let live_ids: Vec<str> = []
             for b in managed {
                 live_ids.push(b.id.clone())
-                if !boat_belongs_to_run(b.id, b.run_id, m.run_id, m.boats_created) { continue }
+                if !boat_belongs_to_run(b.id, b.run_id, m.run_id, m.boats_created) && !belongs_to_child_run(b.id, b.run_id, child_runs, m.boats_created) { continue }
                 let st = boat_stop_and_delete(b.id)
                 if st == "deleted" {
                     cleaned_now.push(b.id.clone())
@@ -461,12 +540,12 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
     m.updated_at = now_utc()
     if m.finished_at == "" { m.finished_at = m.updated_at.clone() }
     let _ = save_run_meta(m)
-    ledger_append_log(m.run_id, "stopped by user (killed_pid=${killed_pid}, boats_cleaned=${cleaned_now.len()}, outstanding=${outstanding.len()})")
+    ledger_append_log(m.run_id, "stopped by user (killed_pid=${killed_pid}, killed_children=${killed_children}, boats_cleaned=${cleaned_now.len()}, outstanding=${outstanding.len()})")
     if as_json {
-        out("{\"ok\": ${clean_err == "" && outstanding.len() == 0}, \"run_id\": ${json_quote(m.run_id)}, \"status\": \"stopped\", \"killed_pid\": ${killed_pid}, \"teardown_confirmed\": ${m.teardown_confirmed}, \"boats_cleaned\": [${str_list_json(cleaned_now)}], \"outstanding_boats\": [${str_list_json(outstanding)}], \"error\": ${json_quote(clean_err)}}\n")
+        out("{\"ok\": ${clean_err == "" && outstanding.len() == 0}, \"run_id\": ${json_quote(m.run_id)}, \"status\": \"stopped\", \"killed_pid\": ${killed_pid}, \"killed_children\": ${killed_children}, \"teardown_confirmed\": ${m.teardown_confirmed}, \"boats_cleaned\": [${str_list_json(cleaned_now)}], \"outstanding_boats\": [${str_list_json(outstanding)}], \"error\": ${json_quote(clean_err)}}\n")
         return if clean_err == "" && outstanding.len() == 0 { 0 } else { 1 }
     }
-    out("Stopped run ${m.run_id} (killed_pid=${yes_no(killed_pid)}, boats_cleaned=${cleaned_now.len()}, outstanding=${outstanding.len()})\n")
+    out("Stopped run ${m.run_id} (killed_pid=${yes_no(killed_pid)}, killed_children=${killed_children}, boats_cleaned=${cleaned_now.len()}, outstanding=${outstanding.len()})\n")
     if clean_err != "" { err("stop warning: ${clean_err}\n"); return 1 }
     if outstanding.len() > 0 { return 1 }
     0
@@ -517,7 +596,7 @@ test "all_boats_cleaned requires every created ID to be confirmed" {
 }
 
 test "ps marks dead loop process as exited, not running, and stop finds recorded boats" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let m = empty_run_meta("test-exited")
         m.pid = 2147483647
         m.status = "running"
@@ -545,7 +624,7 @@ pub fn apply_patch_verified(
     receipt_path: str,
     ws_override: str,
     human_ok: bool,
-) -> (bool, str, str, str, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+) -> (bool, str, str, str, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } {
     // Returns (applied, decision, reason, run_id, target_ws)
     if !exists(receipt_path) {
         return (false, "rejected", "receipt not found: ${receipt_path}", "", "")
@@ -613,7 +692,12 @@ pub fn apply_patch_verified(
     }
     let vc = json_str(text, "verify_cmd").trim().clone()
     let vcmds: Vec<str> = if vc != "" { [vc] } else { [] }
-    let (prot_ok, _, prot_err) = check_patch_protected_files(ws.path, patch_text, vcmds, [])
+    let prot_globs: Vec<str> = []
+    try {
+        let pc = std.json.Cursor.new(std.bytes.of_str(text))
+        prot_globs = parse_str_array(pc, "protect_globs")?
+    } catch { std.json.Bad { .. } => () }
+    let (prot_ok, _, prot_err) = check_patch_protected_files(ws.path, patch_text, vcmds, prot_globs)
     if !prot_ok {
         return (false, "rejected", "protected file check failed: ${prot_err}", run_id, ws.path)
     }
@@ -640,7 +724,7 @@ pub fn apply_patch_verified(
     (true, "applied", "patch applied to local worktree (no git commit or push performed)", run_id, ws.path)
 }
 
-pub fn cmd_apply(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
+pub fn cmd_apply(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.os.Libc } {
     let as_json = args.contains("--json")
     let human_ok = args.contains("--human-ok")
     let ws_override = flag_value(args, "--workspace").trim().clone()
@@ -677,7 +761,7 @@ pub fn cmd_apply(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.
 }
 
 test "apply_patch_verified holds without human_ok, rejects tampered hash and moved HEAD, and applies cleanly with human_ok" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let dir = std.path.join(scratch_temp_dir(), "bf-test-apply-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
         ensure_dir(dir)
         assert run("git", ["-C", dir.clone(), "init", "-q"], "").ok
@@ -811,3 +895,73 @@ pub fn cmd_diff(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
     if all_ok { 0 } else { 1 }
 }
 
+// Starts a detached 60s sleeper through the OS shell and returns its pid (0 on failure).
+fn spawn_sleeper(log_p: str) -> i64 needs { std.sys.Process } {
+    let _ = log_p
+    if std.os.target() is .Windows {
+        let r = run("powershell", ["-NoProfile", "-Command", "(Start-Process -PassThru -WindowStyle Hidden ping -ArgumentList '-n','60','127.0.0.1').Id"], "")
+        return parse_i64_or(r.stdout.trim(), 0)
+    }
+    let r = sh("sleep 60 >/dev/null 2>&1 & echo $!")
+    parse_i64_or(r.stdout.trim(), 0)
+}
+
+test "stop kills detached attempt children and multi-task child runs before sweeping" {
+    provide { std.sys.Host, std.os.Libc } {
+        let log_p = std.path.join(scratch_temp_dir(), "bf-stop-test-${std.sys.Process.pid()}.log")
+        // 1. single run with a detached parallel-attempt child
+        let rid = "test-stop-children-${std.sys.Process.pid()}"
+        let child = spawn_sleeper(log_p)
+        assert child > 0 && is_pid_alive(child)
+        let m = empty_run_meta(rid)
+        m.status = "running"
+        assert save_run_meta(m)
+        ledger_record_child_pid(rid, child)
+        assert ledger_read_child_pids(rid).contains(child)
+        let _ = cmd_stop([rid.clone(), "--json"])
+        sleep_s(1)
+        assert !is_pid_alive(child)
+        let (m2, ok2) = load_run_meta(rid)
+        assert ok2 && m2.status == "stopped"
+        remove_tree_quiet(ledger_run_dir(rid))
+
+        // 2. multi-task batch: stop <batch> stops each child run and its attempt children
+        let bid = "test-stop-batch-${std.sys.Process.pid()}"
+        let crid = "test-stop-batch-child-${std.sys.Process.pid()}"
+        let child_run_pid = spawn_sleeper(log_p)
+        let attempt_pid = spawn_sleeper(log_p)
+        assert child_run_pid > 0 && attempt_pid > 0
+        let bm = empty_run_meta(bid)
+        bm.status = "running"
+        assert save_run_meta(bm)
+        let cm = empty_run_meta(crid)
+        cm.status = "running"
+        cm.pid = child_run_pid
+        assert save_run_meta(cm)
+        ledger_record_child_run(bid, crid)
+        ledger_record_child_pid(bid, child_run_pid)
+        ledger_record_child_pid(crid, attempt_pid)
+        assert ledger_read_child_runs(bid).contains(crid)
+        let _ = cmd_stop([bid.clone(), "--json"])
+        sleep_s(1)
+        assert !is_pid_alive(child_run_pid)
+        assert !is_pid_alive(attempt_pid)
+        remove_tree_quiet(ledger_run_dir(bid))
+        remove_tree_quiet(ledger_run_dir(crid))
+    }
+}
+
+test "boats.log and children.log appends keep earlier lines (true append)" {
+    provide { std.sys.Host, std.os.Libc } {
+        let rid = "test-append-${std.sys.Process.pid()}"
+        ledger_record_boat_id(rid, "bx_a")
+        ledger_record_boat_id(rid, "bx_b")
+        ledger_record_child_pid(rid, 11)
+        ledger_record_child_pid(rid, 12)
+        let ids = ledger_read_boat_ids(rid)
+        assert ids.len() == 2 && ids.contains("bx_a") && ids.contains("bx_b")
+        let ps = ledger_read_child_pids(rid)
+        assert ps.len() == 2 && ps.contains(11) && ps.contains(12)
+        remove_tree_quiet(ledger_run_dir(rid))
+    }
+}

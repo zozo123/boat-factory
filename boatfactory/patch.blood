@@ -326,7 +326,7 @@ test "strip_scratch_from_patch handles quoted Git diff headers" {
 }
 
 test "inspect_workspace and pack_workspace_b64 include uncommitted changes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let dir = std.path.join(scratch_temp_dir(), "bf-test-pack-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
         ensure_dir(dir)
         assert run("git", ["-C", dir.clone(), "init", "-q"], "").ok
@@ -835,7 +835,7 @@ pub fn check_patch_result_tree_in(dir: str, ws_in: str, patch_text: str) -> (boo
 }
 
 test "result tree check rejects hidden workflow paths, symlink edits, and accepts plain edits" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
         let ws = std.path.join(scratch_temp_dir(), "bf-tree-check-test-${stamp}")
         ensure_dir(std.path.join(ws, ".github/workflows"))
@@ -872,7 +872,7 @@ test "result tree check rejects hidden workflow paths, symlink edits, and accept
 }
 
 test "result tree check keeps CRLF bytes under text=auto and rejects Windows path aliases" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
         let ws = std.path.join(scratch_temp_dir(), "bf-tree-crlf-test-${stamp}")
         ensure_dir(ws)
@@ -896,7 +896,7 @@ test "result tree check keeps CRLF bytes under text=auto and rejects Windows pat
 }
 
 test "result tree check accepts a good patch in a linked git worktree" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
         let ws = std.path.join(scratch_temp_dir(), "bf-tree-wt-test-${stamp}")
         let wt = "${ws}-wt"
@@ -918,7 +918,7 @@ test "result tree check accepts a good patch in a linked git worktree" {
 }
 
 test "result tree check still rejects unsafe paths when the process is in a subdirectory" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
         let ws = std.path.join(scratch_temp_dir(), "bf-tree-subdir-test-${stamp}")
         ensure_dir(std.path.join(ws, ".github/workflows"))
@@ -941,7 +941,7 @@ test "result tree check still rejects unsafe paths when the process is in a subd
 }
 
 test "result tree check rejects a symlink edit when the symlink is missing from the working tree" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
         let ws = std.path.join(scratch_temp_dir(), "bf-tree-missing-link-${stamp}")
         ensure_dir(ws)
@@ -966,7 +966,7 @@ test "result tree check rejects a symlink edit when the symlink is missing from 
 }
 
 test "workflow guard rejects Unicode look-alike paths" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         assert is_unsafe_patch_path(".github/workflow\u{17F}/x.yml")
         assert is_unsafe_patch_path(".github/wor\u{212A}flows/x.yml")
         assert !is_unsafe_patch_path("docs/caf\u{E9}.md")
@@ -987,7 +987,7 @@ test "workflow guard rejects Unicode look-alike paths" {
 }
 
 test "workflow guard rejects zero-width characters inside .github" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         assert is_unsafe_patch_path(".gith\u{200C}ub/workflows/x.yml")
         assert is_unsafe_patch_path("\u{FEFF}.github/workflows/x.yml")
         assert is_unsafe_patch_path(".github\u{200D}/workflows/x.yml")
@@ -1319,7 +1319,7 @@ pub fn list_base_protected_paths(ws: str, cmds: Vec<str>, extra_globs: Vec<str>)
 }
 
 test "git-based check-file protection blocks C-quoted paths, nested configs, wrappers, and --protect globs" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
         let ws = std.path.join(scratch_temp_dir(), "bf-prot-test-${stamp}")
         ensure_dir(std.path.join(ws, "sub"))
@@ -1394,7 +1394,7 @@ fn run_audit_protection_cases(cases: Vec<(str, str, Vec<str>, Vec<str>, bool)>) 
 }
 
 test "audit protection suite (1/3): tests, renames, quoting, configs, symlinks" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         run_audit_protection_cases([
             ("01_direct_test", "diff --git a/tests/test_app.py b/tests/test_app.py\n--- a/tests/test_app.py\n+++ b/tests/test_app.py\n@@ -1 +1 @@\n-assert True\n+assert 1\n", ["pytest -q"], [], true),
             ("02_rename_from_test", "diff --git a/tests/test_app.py b/src/renamed.py\nsimilarity index 100%\nrename from tests/test_app.py\nrename to src/renamed.py\n", ["pytest -q"], [], true),
@@ -1413,7 +1413,7 @@ test "audit protection suite (1/3): tests, renames, quoting, configs, symlinks" 
 }
 
 test "audit protection suite (2/3): symlinks, case variants, shadowing, dot-configs" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         run_audit_protection_cases([
             ("13_new_symlink", "diff --git a/link_to_test b/link_to_test\nnew file mode 120000\n--- /dev/null\n+++ b/link_to_test\n@@ -0,0 +1 @@\n+tests/test_app.py\n\\ No newline at end of file\n", ["pytest -q"], [], true),
             ("14_new_submodule", "diff --git a/submod b/submod\nnew file mode 160000\n--- /dev/null\n+++ b/submod\n@@ -0,0 +1 @@\n+Subproject commit 0123456789abcdef0123456789abcdef01234567\n", ["pytest -q"], [], true),
@@ -1431,7 +1431,7 @@ test "audit protection suite (2/3): symlinks, case variants, shadowing, dot-conf
 }
 
 test "audit protection suite (3/3): command tokenization, .pth, vite, and ordinary source edits" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         run_audit_protection_cases([
             ("24_extensionless_cmd_script", "diff --git a/run_checks b/run_checks\n--- a/run_checks\n+++ b/run_checks\n@@ -1,2 +1,2 @@\n #!/bin/sh\n-exit 0\n+exit 0 # tampered\n", ["bash run_checks"], [], true),
             ("25_python_m_module", "diff --git a/mycheck.py b/mycheck.py\n--- a/mycheck.py\n+++ b/mycheck.py\n@@ -1 +1 @@\n-print('ok')\n+print('tampered')\n", ["python3 -m mycheck"], [], true),
@@ -1449,7 +1449,7 @@ test "audit protection suite (3/3): command tokenization, .pth, vite, and ordina
 }
 
 test "strip_scratch_from_patch removes new Python cache files and leaves an applicable patch" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let ws = std.path.join(scratch_temp_dir(), "bf-test-pycache-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
         ensure_dir(std.path.join(ws, "__pycache__"))
         ensure_dir(std.path.join(ws, "tests/__pycache__"))
@@ -1529,7 +1529,7 @@ test "src and lib shadowing protection applies only when checks import from thos
 }
 
 test "pytest pythonpath in base config enables src and lib shadowing protection" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let ws = std.path.join(scratch_temp_dir(), "bf-test-pythonpath-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
         ensure_dir(ws)
         assert run("git", ["-C", ws.clone(), "init", "-q"], "").ok

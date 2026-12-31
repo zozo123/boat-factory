@@ -189,8 +189,18 @@ pub fn promote_verify_disk(text: str) -> str needs { std.sys.Fs, std.sys.Env } {
 pub fn promote_receipt(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let path = flag_value(args, "--receipt").trim().clone()
     let human = args.contains("--human-ok")
+    if path == "" {
+        let i: u64 = 0
+        while i < args.len() {
+            let a = args[i].clone()
+            if a == "--receipt" { i += 2; continue }
+            if !a.starts_with("-") && path == "" { path = a.clone() }
+            i += 1
+        }
+        if path != "" && !exists(path) { path = ledger_receipt_json_path(path) }
+    }
     if path == "" || path.starts_with("--") {
-        err("usage: boatfactory promote --receipt <receipt.json> [--human-ok]\n")
+        err("usage: boatfactory promote <run-id|receipt.json> [--human-ok]\n       boatfactory promote --receipt <receipt.json> [--human-ok]\n")
         return 2
     }
     if !exists(path) {
@@ -245,7 +255,7 @@ test "only kind=run receipts pass; valid run receipt passes and is held until a 
 }
 
 test "promote and apply refuse receipts with no kind, kind fleet, kind store, and grid receipts" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let dir = std.path.join(scratch_temp_dir(), "bf-kind-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
         ensure_dir(dir)
         let cases: Vec<str> = [
@@ -277,7 +287,7 @@ test "promote and apply refuse receipts with no kind, kind fleet, kind store, an
 }
 
 test "promote accepts a valid kind=run receipt with human OK and holds it without" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
         let dir = std.path.join(scratch_temp_dir(), "bf-promote-ok-${stamp}")
         ensure_dir(dir)
@@ -331,7 +341,7 @@ test "kind=run receipts fail strict checks when a gate field is missing, false, 
 }
 
 test "promote rejects tampered patch SHA, missing patch file, and unknown ledger run" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
         let dir = std.path.join(scratch_temp_dir(), "bf-promote-disk-${stamp}")
         ensure_dir(dir)
@@ -353,7 +363,7 @@ test "promote rejects tampered patch SHA, missing patch file, and unknown ledger
 }
 
 test "cmd_promote refuses flag-only calls without --receipt" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         assert cmd_promote(["--compute-ok", "--proof-present", "--human-ok"]) == 2
         assert cmd_promote([]) == 2
     }

@@ -3,4 +3,5 @@ Package {
     version: "10.0.0"
     toolchain: "0.0.23"
     entry: "boatfactory.main"
+    ffi: .Some { value: Ffi { symbols: [] } }
 }

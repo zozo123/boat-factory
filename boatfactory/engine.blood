@@ -75,7 +75,7 @@ pub fn cmd_crystalfab(args: Vec<str>) -> u8 needs { std.sys.Host } {
 }
 
 test "embedded CrystalFab pin matches engine.lock.json" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let root = find_root()
         assert root != ""
         assert normalize_lf(read_or(std.path.join(root, "engine.lock.json"), "")).trim() == normalize_lf(ENGINE_LOCK).trim()

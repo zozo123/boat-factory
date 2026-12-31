@@ -342,7 +342,7 @@ pub fn run_checker_once(
     run_id: str,
     writer_id: str,
     idem_key: str,
-) -> CheckerOutcome needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+) -> CheckerOutcome needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc } {
     let res = CheckerOutcome {
         sandbox_id: "", patch_applied: false, exit_code: -1, stdout: "", stderr: "",
         no_credentials: false, compute_ok: false, infra_error: false, error: "", cleanup: "",
@@ -445,7 +445,7 @@ pub fn run_one_attempt(
     size: str,
     ttl: i64,
     start_patch: str,
-) -> AttemptResult needs { std.sys.Host } {
+) -> AttemptResult needs { std.sys.Host, std.os.Libc } {
     let res = AttemptResult {
         id: attempt_id.clone(), passed: false, infra_error: false, has_score: false, score: 0, patch: "", patch_sha: "",
         failure_reason: "", handoff_note: "", writer_boat: "", checker_boat: "",
@@ -585,7 +585,7 @@ fn attempt_from_json(text: str, fallback_id: str) -> AttemptResult {
     a
 }
 
-pub fn cmd_run_attempt(args: Vec<str>) -> u8 needs { std.sys.Host } {
+pub fn cmd_run_attempt(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     let spec_p = flag_value(args, "--spec").trim().clone()
     let out_p = flag_value(args, "--out").trim().clone()
     if spec_p == "" || out_p == "" { return 2 }
@@ -617,7 +617,7 @@ fn run_round_parallel(
     run_dir: str, ws_b64_path: str, run_id: str, round_idx: u64, prompts: Vec<str>,
     ws_path: str, base_sha: str, verify_cmd: str, protect_globs: Vec<str>,
     providers: Vec<str>, models: Vec<str>, harnesses: Vec<str>, size: str, ttl: i64, start_patch: str,
-) -> Vec<AttemptResult> needs { std.sys.Host } {
+) -> Vec<AttemptResult> needs { std.sys.Host, std.os.Libc } {
     let self_bin = resolve_self_bin()
     let pids: Vec<i64> = []
     let out_paths: Vec<str> = []
@@ -633,6 +633,7 @@ fn run_round_parallel(
         ids.push(aid.clone())
         out_paths.push(op.clone())
         let sp_res = spawn_detached(self_bin, ["__run-attempt", "--spec", sp, "--out", op], lp, false)
+        if sp_res.ok { ledger_record_child_pid(run_id, sp_res.pid) }
         pids.push(if sp_res.ok { sp_res.pid } else { 0 })
         s += 1
     }
@@ -697,7 +698,7 @@ pub fn run_evidence_summary(
         s.push("- **Suggested test for a person to add:** ${std.text.join(suggested_tests, "; ")}\n")
     }
     if decision == "held" {
-        s.push("- **Next command:** boatfactory diff ${run_id} && boatfactory promote --receipt ${receipt_path} --human-ok\n")
+        s.push("- **Next command:** boatfactory diff ${run_id} && boatfactory promote ${run_id} --human-ok\n")
     } else {
         let diff_hint = if touched.len() > 0 { " or boatfactory diff ${run_id}" } else { "" }
         s.push("- **Next command:** run rejected; inspect with boatfactory logs ${run_id}${diff_hint} and retry\n")
@@ -763,7 +764,7 @@ pub fn multi_task_summary(tasks: Vec<str>, rids: Vec<str>, decisions: Vec<str>, 
     let i: u64 = 0
     while i < rids.len() {
         let dec = decisions[i].clone()
-        let next_cmd = if dec == "held" { "boatfactory promote --receipt ${receipts[i]} --human-ok" } else { "boatfactory logs ${rids[i]}" }
+        let next_cmd = if dec == "held" { "boatfactory promote ${rids[i]} --human-ok" } else { "boatfactory logs ${rids[i]}" }
         s.push("| ${i + 1} | ${rids[i]} | ${dec} | ${short(tasks[i], 48)} | ${next_cmd} |\n")
         i += 1
     }
@@ -832,7 +833,7 @@ fn run_log(as_json: bool, msg: str) needs { std.sys.Stdio } {
     if as_json { err(msg) } else { out(msg) }
 }
 
-pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
+pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     if args.contains("--help") || args.contains("-h") || args.len() == 0 {
         out("boatfactory run \"<task>\" --workspace <dir> [options]\n")
         out("  --workspace <dir>       Local git repo or worktree (default: .)\n")
@@ -881,7 +882,18 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
         return 2
     }
     if all_tasks.len() > 1 {
+        if detach {
+            let msg = "--detach is not supported with multiple tasks; run the multi-task command in the foreground, or detach each task separately"
+            if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("run: ${msg}\n") }
+            return 2
+        }
         let par = clamp_parallel(parse_i64_or(flag_value(args, "--parallel"), 2))
+        let batch_id = new_run_id("batch")
+        let batch_meta = empty_run_meta(batch_id)
+        batch_meta.pid = std.sys.Process.pid().to_i64()
+        batch_meta.status = "running"
+        batch_meta.started_at = now_utc()
+        let _ = save_run_meta(batch_meta)
         let self_bin = resolve_self_bin()
         let rids: Vec<str> = []
         let pids: Vec<i64> = []
@@ -899,6 +911,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
                 let log_p = std.path.join(rdir, "run.log")
                 rids.push(rid.clone())
                 receipts.push(rec_p.clone())
+                ledger_record_child_run(batch_id, rid)
                 if !wok {
                     let _ = write_text_file(log_p, "skipped: ${werr}\n")
                     pids.push(0)
@@ -908,6 +921,10 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
                 }
                 let cargs = build_single_task_args(args, all_tasks[next_i], rid)
                 let sp = spawn_detached(self_bin, cargs, log_p, false)
+                if sp.ok {
+                    ledger_record_child_pid(batch_id, sp.pid)
+                    ledger_record_child_pid(rid, sp.pid)
+                }
                 pids.push(if sp.ok { sp.pid } else { 0 })
                 decisions.push(if sp.ok { "running" } else { "rejected" })
                 if sp.ok { active.push(next_i) }
@@ -928,8 +945,12 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
                 active = still
             }
         }
+        batch_meta.status = "done"
+        batch_meta.updated_at = now_utc()
+        let _ = save_run_meta(batch_meta)
         let table = multi_task_summary(all_tasks, rids, decisions, receipts)
         out(table)
+        if !as_json { out("\nBatch ${batch_id}: boatfactory stop ${batch_id} stops every task in this batch.\n") }
         let any_ok = false
         for d in decisions { if d == "held" || d == "dry" { any_ok = true } }
         return if any_ok { 0 } else { 1 }
@@ -1128,7 +1149,8 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
         if w == 1 {
             let aid = "r${r_idx + 1}-1"
             let pr = build_run_prompt(task_text, verify_cmd, ws.base_sha, r_idx, 0, start_from_leader, combine_other, last_failure, board_notes)
-            round_res.push(run_one_attempt(run_id, aid, ws.path, ws.base_sha, ws_b64, pr, verify_cmd, protect_globs, provider, resolved_model, harness, size, ttl, start_patch))
+            let hi = r_idx % h_names.len()
+            round_res.push(run_one_attempt(run_id, aid, ws.path, ws.base_sha, ws_b64, pr, verify_cmd, protect_globs, h_providers[hi], h_models[hi], h_names[hi], size, ttl, start_patch))
         } else {
             let prompts: Vec<str> = []
             let slot: u64 = 0
@@ -1272,6 +1294,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
     rj.push("  \"workspace\": ${json_quote(ws.path)},\n")
     rj.push("  \"base_sha\": ${json_quote(ws.base_sha)},\n")
     rj.push("  \"verify_cmd\": ${json_quote(verify_cmd)},\n")
+    rj.push("  \"protect_globs\": [${str_list_json(protect_globs)}],\n")
     rj.push("  \"decision\": ${json_quote(decision)},\n")
     rj.push("  \"winner_attempt_id\": ${json_quote(win_id)},\n")
     rj.push("  \"patch_path\": ${json_quote(patch_path)},\n")
@@ -1359,7 +1382,7 @@ test "malicious handoff note cannot alter protected-file or receipt gate" {
 test "evidence summary shows conviction next to goal, never gates on it, and run validates --effort" {
     let held_low = run_evidence_summary("r-ok", "Fix bug", "low - main risk: unicode edge case", "held", "r1-1", ["a.py"], [], "abc", [], [], [], [], 4, 4, 30, "/tmp/r.json")
     assert held_low.contains("Original goal:") && held_low.contains("Conviction (untrusted, not a gate):** low - main risk: unicode edge case")
-    assert held_low.contains("boatfactory promote --receipt /tmp/r.json --human-ok")
+    assert held_low.contains("boatfactory promote r-ok --human-ok")
     // Conviction: low never blocks a passing receipt; Conviction: high never rescues a failed one
     let ok_with_low = "{\"kind\":\"run\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":${json_quote(held_low)},\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"writer_boat\":\"w1\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}"
     assert receipt_passes(receipt_facts(ok_with_low))
@@ -1478,6 +1501,6 @@ test "multi-task run parses positional/file tasks, clamps --parallel, and isolat
     assert from_f.len() == 2 && from_f[0] == "fix A" && from_f[1] == "fix B"
     assert clamp_parallel(0) == 1 && clamp_parallel(2) == 2 && clamp_parallel(9) == 4
     let tbl = multi_task_summary(["fix A", "fix B"], ["run-1", "run-2"], ["held", "rejected"], ["/tmp/r1.json", "/tmp/r2.json"])
-    assert tbl.contains("run-1") && tbl.contains("promote --receipt /tmp/r1.json --human-ok")
-    assert tbl.contains("run-2") && tbl.contains("boatfactory logs run-2") && !tbl.contains("promote --receipt /tmp/r2.json")
+    assert tbl.contains("run-1") && tbl.contains("promote run-1 --human-ok")
+    assert tbl.contains("run-2") && tbl.contains("boatfactory logs run-2") && !tbl.contains("promote run-2")
 }
