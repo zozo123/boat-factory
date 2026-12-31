@@ -1,0 +1,32 @@
+{
+  "name": "boatfactory",
+  "version": "12.1.0",
+  "description": "Fix coding tasks in disposable Boat sandboxes",
+  "homepage": "https://github.com/zozo123/boat-factory",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zozo123/boat-factory.git",
+    "directory": "packaging/npm"
+  },
+  "bin": {
+    "boatfactory": "boatfactory.js"
+  },
+  "scripts": {
+    "postinstall": "node boatfactory.js --npm-install"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ],
+  "files": [
+    "boatfactory.js"
+  ]
+}

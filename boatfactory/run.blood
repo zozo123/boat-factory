@@ -953,14 +953,14 @@ fn run_log(as_json: bool, msg: str) needs { std.sys.Stdio } {
 
 pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     if args.contains("--help") || args.contains("-h") || args.len() == 0 {
-        out("boatfactory run \"<task>\" --workspace <dir> [options]\n")
+        out("boatfactory run \"<task>\" --workspace <dir> [options]\n  Fix a task in Boats. Writers and checkers run in separate Boats, and a person approves the result.\n")
         out("  --workspace <dir>       Local git repo or worktree (default: .)\n")
         out("  --prompt <file>         Read task text from a file instead of positional arg\n")
         out("  --tasks <file>          Run multiple tasks (one per line) as independent runs\n")
         out("  --parallel <N>          Max concurrent tasks for multi-task run (default: 2, max: 4)\n")
         out("  --verify-cmd \"<cmd>\"   Verification command (auto-detected if unambiguous)\n")
         out("  --protect <glob>        Extra protected path glob (repeatable)\n")
-        out("  --effort <level>        Width schedule: low=[1], normal=[1], max=[1,4,2,1] (unproven; default: normal)\n")
+        out("  --effort <level>        How many attempts to make: low, normal (default), or max (experimental)\n")
         out("  --harness <name>        Writer harness (default: codex)\n")
         out("  --harnesses <a,b,...>   Rotate writer harnesses across parallel slots\n")
         out("  --model <model>         Model override for writer\n")

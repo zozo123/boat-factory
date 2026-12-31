@@ -32,7 +32,7 @@
     "url": "https://zozo123.github.io/boat-factory/",
     "downloadUrl": "https://github.com/zozo123/boat-factory/releases/latest",
     "codeRepository": "https://github.com/zozo123/boat-factory",
-    "softwareVersion": "12.0.0",
+    "softwareVersion": "12.1.0",
     "author": { "@type": "Person", "name": "Yossi Eliaz", "url": "https://github.com/zozo123" },
     "description": "A Blood CLI that has AI coding agents write a patch in one Boat sandbox and checks it in separate sandboxes, so the agent cannot grade its own work."
   }
@@ -75,12 +75,12 @@
 
     <section id="install">
       <h2>Install</h2>
-      <p>Channels below were checked on 31 December 2026. A channel is listed as ready only if that check worked. v12.1.0 is not on main yet. Live runs need <code>git</code> and a <code>BOAT_API_KEY</code> from <a href="https://boat.dev">boat.dev</a>.</p>
+      <p>Channels below were checked on 31 December 2026. A channel is listed as ready only if that check worked. Main is v12.1.0. The latest GitHub release is still v12.0.0, so package installs currently get that binary. Live runs need <code>git</code> and a <code>BOAT_API_KEY</code> from <a href="https://boat.dev">boat.dev</a>.</p>
       <div class="install-list">
         <div class="install-row">
-          <strong>GitHub release</strong>
-          <code>curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-amd64</code>
-          <button class="copy-btn" type="button" data-copy="curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-amd64" hidden>Copy</button>
+          <strong>curl | sh</strong>
+          <code>curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh</code>
+          <button class="copy-btn" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh" hidden>Copy</button>
         </div>
         <div class="install-row">
           <strong>Homebrew</strong>
@@ -93,32 +93,32 @@
           <button class="copy-btn" type="button" data-copy="scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket; scoop install boatfactory" hidden>Copy</button>
         </div>
         <div class="install-row">
+          <strong>Nix</strong>
+          <code>nix run github:zozo123/boat-factory -- version</code>
+          <button class="copy-btn" type="button" data-copy="nix run github:zozo123/boat-factory -- version" hidden>Copy</button>
+        </div>
+        <div class="install-row">
+          <strong>GitHub release</strong>
+          <code>curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-amd64</code>
+          <button class="copy-btn" type="button" data-copy="curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-amd64" hidden>Copy</button>
+        </div>
+        <div class="install-row">
           <strong>winget</strong>
-          <span><code>winget install Zozo123.Boatfactory</code> — coming soon</span>
+          <span><code>winget install --id Zozo123.Boatfactory --exact</code> — pending Microsoft review</span>
           <span class="badge coming">Coming soon</span>
         </div>
         <div class="install-row">
           <strong>npx</strong>
-          <span><code>npx boatfactory</code> — coming soon</span>
-          <span class="badge coming">Coming soon</span>
-        </div>
-        <div class="install-row">
-          <strong>Nix</strong>
-          <span><code>nix run github:zozo123/boat-factory</code> — coming soon</span>
-          <span class="badge coming">Coming soon</span>
-        </div>
-        <div class="install-row">
-          <strong>curl | sh</strong>
-          <span>One-line installer — coming soon</span>
+          <span><code>npx boatfactory doctor</code> — npm package not published yet</span>
           <span class="badge coming">Coming soon</span>
         </div>
         <div class="install-row">
           <strong>irm | iex</strong>
-          <span>Windows one-line installer — coming soon</span>
+          <span><code>irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex</code> — script is on main; Windows install was not run on this Linux check</span>
           <span class="badge coming">Coming soon</span>
         </div>
       </div>
-      <p>Homebrew: <code>brew install zozo123/tap/boatfactory</code> installed v12.0.0 on this Linux check. Scoop: the bucket and Windows SHA-256 hashes match the v12.0.0 release. After install, rename a GitHub binary to <code>boatfactory</code> if you did not use a package manager, and check it against <code>checksums.txt</code>.</p>
+      <p>Checked and working: the one-line <code>install.sh</code> installer, Homebrew, Scoop hashes, and <code>nix run</code>. Each of those currently installs or runs v12.0.0, which is the latest GitHub release. After a manual download, rename the binary to <code>boatfactory</code> and check it against <code>checksums.txt</code>.</p>
       <p>Download one binary from the <a data-latest-release href="https://github.com/zozo123/boat-factory/releases/latest">latest GitHub release</a> (<span data-release-label>v12.0.0</span>), rename it to <code>boatfactory</code> (<code>boatfactory.exe</code> on Windows), and put it on your <code>PATH</code>.</p>
       <div class="table-scroll">
         <table data-install-table>
