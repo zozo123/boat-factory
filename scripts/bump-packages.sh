@@ -156,6 +156,35 @@ ManifestType: defaultLocale
 ManifestVersion: 1.6.0
 EOF
 
+cat > "$out/PKGBUILD" <<EOF
+# Maintainer: zozo123 <https://github.com/zozo123>
+pkgname=boatfactory-bin
+pkgver=$version
+pkgrel=1
+pkgdesc="Fix coding tasks in disposable Boat sandboxes"
+arch=('x86_64' 'aarch64')
+url="https://github.com/zozo123/boat-factory"
+license=('custom')
+depends=('glibc' 'curl' 'git')
+provides=('boatfactory')
+conflicts=('boatfactory')
+options=('!strip' '!debug')
+source_x86_64=("boatfactory-linux-amd64-$version::$base/boatfactory-linux-amd64")
+source_aarch64=("boatfactory-linux-arm64-$version::$base/boatfactory-linux-arm64")
+sha256sums_x86_64=('$linux_x64')
+sha256sums_aarch64=('$linux_arm')
+
+package() {
+  local binary
+  case "\$CARCH" in
+    x86_64) binary="boatfactory-linux-amd64-$version" ;;
+    aarch64) binary="boatfactory-linux-arm64-$version" ;;
+    *) return 1 ;;
+  esac
+  install -Dm755 "\$srcdir/\$binary" "\$pkgdir/usr/bin/boatfactory"
+}
+EOF
+
 [ -z "${2:-}" ] || exit 0
 
 publish() {

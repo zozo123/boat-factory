@@ -284,35 +284,17 @@ jobs:
       - name: Update packages
         env:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
-          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
-          SCOOP_BUCKET_DEPLOY_KEY: ${{ secrets.SCOOP_BUCKET_DEPLOY_KEY }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PACKAGES_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then echo "::error::PACKAGES_TOKEN is not set."; exit 1; fi
           latest=$(gh api repos/zozo123/boat-factory/releases/latest --jq .tag_name)
           if [ "$latest" != "$RELEASE_TAG" ]; then
             echo "Skipping $RELEASE_TAG because the latest release is $latest"
             exit 0
           fi
-          t="$RUNNER_TEMP/packages"
-          mkdir -p "$t" ~/.ssh
-          sh scripts/bump-packages.sh "$RELEASE_TAG" "$t/out"
-          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> ~/.ssh/known_hosts
-          export GIT_SSH_COMMAND="ssh -i $t/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
-          update() {
-            repo=$1; file=$2; path=$3
-            (umask 077; printf '%s\n' "$4" > "$t/key")
-            git clone -q "git@github.com:zozo123/$repo.git" "$t/$repo"
-            cp "$t/out/$file" "$t/$repo/$path"
-            git -C "$t/$repo" add "$path"
-            if ! git -C "$t/$repo" diff --cached --quiet; then
-              git -C "$t/$repo" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "boatfactory $RELEASE_TAG"
-              git -C "$t/$repo" push origin HEAD
-            fi
-            rm -f "$t/key"
-          }
-          update homebrew-tap boatfactory.rb Formula/boatfactory.rb "$HOMEBREW_TAP_DEPLOY_KEY"
-          update scoop-bucket boatfactory.json boatfactory.json "$SCOOP_BUCKET_DEPLOY_KEY"
+          sh scripts/bump-packages.sh "$RELEASE_TAG"
+
   npm:
     name: Publish npm package
     needs: [publish]
@@ -334,12 +316,16 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::warning::NPM_TOKEN is not set; skipping npm publish."
-            exit 0
+            echo "::error::NPM_TOKEN is not set; cannot publish to npm."
+            exit 1
           fi
           cd packaging/npm
           npm version --no-git-tag-version --allow-same-version --no-scripts ${RELEASE_TAG#v}
-          npm publish --access public
+          if npm view "boatfactory@${RELEASE_TAG#v}" version >/dev/null 2>&1; then
+            echo "boatfactory@${RELEASE_TAG#v} is already published."
+          else
+            npm publish --access public
+          fi
           # Verify the registry install once published.
           cd "$RUNNER_TEMP"
           for i in 1 2 3 4 5 6; do
@@ -366,11 +352,10 @@ jobs:
           set -euo pipefail
           latest=$(gh api repos/zozo123/boat-factory/releases/latest --jq .tag_name)
           if [ "$latest" != "$RELEASE_TAG" ]; then echo "Skipping $RELEASE_TAG; latest is $latest"; exit 0; fi
-          git fetch -q origin "+refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
-          git show "$RELEASE_TAG:scripts/bump-packages.sh" > "$RUNNER_TEMP/bump.sh"
-          sh "$RUNNER_TEMP/bump.sh" "$RELEASE_TAG" "$RUNNER_TEMP/packages"
+          sh scripts/bump-packages.sh "$RELEASE_TAG" "$RUNNER_TEMP/packages"
           cp "$RUNNER_TEMP/packages/nix-release.json" packaging/nix-release.json
-          git add packaging/nix-release.json
+          cp "$RUNNER_TEMP/packages/PKGBUILD" packaging/aur/PKGBUILD
+          git add packaging/nix-release.json packaging/aur/PKGBUILD
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "packaging: update Nix data to $RELEASE_TAG"
             git push origin HEAD:main
@@ -392,9 +377,88 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$KOMAC_TOKEN" ]; then
-            echo "WINGET_TOKEN is not set. Submit manually with: KOMAC_TOKEN=... sh scripts/submit-winget.sh $RELEASE_TAG"
-            exit 0
+            echo "::error::WINGET_TOKEN is not set."
+            exit 1
           fi
           curl -fsSL https://github.com/russellbanks/Komac/releases/download/v2.17.2/komac-2.17.2-x86_64-unknown-linux-gnu.tar.gz | tar -xz -C "$RUNNER_TEMP"
           export PATH="$RUNNER_TEMP:$PATH"
           sh scripts/submit-winget.sh "$RELEASE_TAG"
+
+  aur:
+    name: Update AUR package
+    needs: [publish]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    concurrency: update-aur
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update AUR package
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AUR_SSH_KEY" ]; then
+            echo "::notice::AUR_SSH_KEY is not set; skipping AUR update."
+            exit 0
+          fi
+          latest=$(gh api repos/zozo123/boat-factory/releases/latest --jq .tag_name)
+          if [ "$latest" != "$RELEASE_TAG" ]; then echo "Skipping $RELEASE_TAG; latest is $latest"; exit 0; fi
+          t="$RUNNER_TEMP/aur"
+          mkdir -p "$t" ~/.ssh
+          (umask 077; echo "$AUR_SSH_KEY" > "$t/key")
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $t/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          sh scripts/bump-packages.sh "$RELEASE_TAG" "$t/out"
+          git clone -q ssh://aur@aur.archlinux.org/boatfactory-bin.git "$t/repo"
+          cp "$t/out/PKGBUILD" "$t/repo/PKGBUILD"
+          cd "$t/repo"
+          . ./PKGBUILD
+          {
+            echo "pkgbase = $pkgname"
+            echo "	pkgdesc = $pkgdesc"
+            echo "	pkgver = $pkgver"
+            echo "	pkgrel = $pkgrel"
+            echo "	url = $url"
+            for v in "${arch[@]}"; do echo "	arch = $v"; done
+            for v in "${license[@]}"; do echo "	license = $v"; done
+            for v in "${depends[@]}"; do echo "	depends = $v"; done
+            for v in "${provides[@]}"; do echo "	provides = $v"; done
+            for v in "${conflicts[@]}"; do echo "	conflicts = $v"; done
+            for v in "${options[@]}"; do echo "	options = $v"; done
+            for v in "${source_x86_64[@]}"; do echo "	source_x86_64 = $v"; done
+            for v in "${source_aarch64[@]}"; do echo "	source_aarch64 = $v"; done
+            for v in "${sha256sums_x86_64[@]}"; do echo "	sha256sums_x86_64 = $v"; done
+            for v in "${sha256sums_aarch64[@]}"; do echo "	sha256sums_aarch64 = $v"; done
+            echo
+            echo "pkgname = $pkgname"
+          } > .SRCINFO
+          git add PKGBUILD .SRCINFO
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "boatfactory-bin $RELEASE_TAG"
+            git push origin HEAD:master
+          fi
+          rm -f "$t/key"
+
+  install-checks:
+    name: Verify live installation channels
+    needs: [publish, packages, npm, nix, winget, aur]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/install-checks.yml
+    with:
+      tag: ${{ github.event.inputs.tag || github.ref_name }}
+
+  pages:
+    name: Deploy website after release
+    needs: [nix]
+    if: ${{ !cancelled() && needs.nix.result == 'success' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

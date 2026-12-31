@@ -1,0 +1,26 @@
+# Maintainer: zozo123 <https://github.com/zozo123>
+pkgname=boatfactory-bin
+pkgver=12.1.0
+pkgrel=1
+pkgdesc="Fix coding tasks in disposable Boat sandboxes"
+arch=('x86_64' 'aarch64')
+url="https://github.com/zozo123/boat-factory"
+license=('custom')
+depends=('glibc' 'curl' 'git')
+provides=('boatfactory')
+conflicts=('boatfactory')
+options=('!strip' '!debug')
+source_x86_64=("boatfactory-linux-amd64-12.1.0::https://github.com/zozo123/boat-factory/releases/download/v12.1.0/boatfactory-linux-amd64")
+source_aarch64=("boatfactory-linux-arm64-12.1.0::https://github.com/zozo123/boat-factory/releases/download/v12.1.0/boatfactory-linux-arm64")
+sha256sums_x86_64=('3465f24fefe5616abbd0177ec09559e99a993fa1a0ef63b72fc7c4dfff672a0c')
+sha256sums_aarch64=('824c855d84cfb50ef72d3b0c0048aa7fb4e31650c15975fc72aa9ad6b1fca4a5')
+
+package() {
+  local binary
+  case "$CARCH" in
+    x86_64) binary="boatfactory-linux-amd64-12.1.0" ;;
+    aarch64) binary="boatfactory-linux-arm64-12.1.0" ;;
+    *) return 1 ;;
+  esac
+  install -Dm755 "$srcdir/$binary" "$pkgdir/usr/bin/boatfactory"
+}

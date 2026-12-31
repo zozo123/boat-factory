@@ -1,0 +1,269 @@
+name: install-checks
+
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Expected release tag (defaults to latest)
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: Expected release tag
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  expected:
+    name: Determine expected version
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="$REQUESTED"
+          if [ -z "$tag" ]; then tag=$(gh api repos/zozo123/boat-factory/releases/latest --jq .tag_name); fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Expected boatfactory $tag"
+
+  install:
+    name: "${{ matrix.channel }} (${{ matrix.os }})"
+    needs: expected
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: installer
+            os: ubuntu-24.04
+          - channel: installer
+            os: macos-15
+          - channel: installer
+            os: windows-latest
+          - channel: homebrew
+            os: ubuntu-24.04
+          - channel: homebrew
+            os: macos-15
+          - channel: npm
+            os: ubuntu-24.04
+          - channel: npm
+            os: macos-15
+          - channel: npm
+            os: windows-latest
+          - channel: scoop
+            os: windows-latest
+          - channel: nix
+            os: ubuntu-24.04
+          - channel: nix
+            os: macos-15
+          - channel: winget
+            os: windows-latest
+          - channel: aur
+            os: ubuntu-24.04
+          - channel: manual
+            os: ubuntu-24.04
+          - channel: manual
+            os: macos-15
+          - channel: manual
+            os: windows-latest
+    env:
+      EXPECTED: ${{ needs.expected.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install and run Unix installer
+        if: matrix.channel == 'installer' && runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/installer-home"
+          mkdir -p "$HOME"
+          curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh
+          cd "$HOME"
+          "$HOME/.local/bin/boatfactory" version | tee version.txt
+          grep -Fx "boatfactory $EXPECTED" version.txt
+
+      - name: Install and run Windows installer
+        if: matrix.channel == 'installer' && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'installer-home'
+          irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex
+          cd $env:RUNNER_TEMP
+          $v = "$(boatfactory version)".Trim()
+          if ($LASTEXITCODE -ne 0 -or $v -ne "boatfactory $env:EXPECTED") { throw "PowerShell installer: expected boatfactory $env:EXPECTED, got '$v'" }
+          Write-Host $v
+
+      - name: Install and run Homebrew
+        if: matrix.channel == 'homebrew'
+        env:
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          set -euo pipefail
+          if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
+          brew tap zozo123/tap
+          brew install zozo123/tap/boatfactory
+          brew test zozo123/tap/boatfactory
+          cd "$RUNNER_TEMP"
+          boatfactory version | tee version.txt
+          grep -Fx "boatfactory $EXPECTED" version.txt
+
+      - uses: actions/setup-node@v4
+        if: matrix.channel == 'npm'
+        with:
+          node-version: 24
+
+      - name: Install and run npm
+        if: matrix.channel == 'npm'
+        shell: bash
+        run: |
+          set -euo pipefail
+          t="$RUNNER_TEMP/npm-live"
+          mkdir -p "$t"
+          cd "$t"
+          npm init -y >/dev/null
+          for i in 1 2 3; do
+            if npm install --foreground-scripts "boatfactory@${EXPECTED#v}"; then
+              npx --offline boatfactory version | tr -d '\r' | tee result.txt
+              grep -Fx "boatfactory $EXPECTED" result.txt
+              exit 0
+            fi
+            if [ "$i" -lt 3 ]; then sleep 20; fi
+          done
+          echo "::error::npm installation of boatfactory@${EXPECTED#v} failed."
+          exit 1
+
+      - name: Install and run Scoop
+        if: matrix.channel == 'scoop'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
+          irm https://get.scoop.sh | iex
+          $env:Path = "$env:USERPROFILE\scoop\shims;$env:Path"
+          scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket
+          scoop install boatfactory
+          cd $env:RUNNER_TEMP
+          $v = "$(boatfactory version)".Trim()
+          if ($LASTEXITCODE -ne 0 -or $v -ne "boatfactory $env:EXPECTED") { throw "Scoop: expected boatfactory $env:EXPECTED, got '$v'" }
+          Write-Host $v
+
+      - uses: cachix/install-nix-action@v31
+        if: matrix.channel == 'nix'
+
+      - name: Install and run Nix
+        if: matrix.channel == 'nix'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          nix run github:zozo123/boat-factory/main -- version | tee version.txt
+          grep -Fx "boatfactory $EXPECTED" version.txt
+
+      - name: Prepare WinGet manifests
+        if: matrix.channel == 'winget'
+        shell: bash
+        run: sh scripts/bump-packages.sh "$EXPECTED" "$RUNNER_TEMP/packages"
+
+      - name: Install and run WinGet
+        if: matrix.channel == 'winget'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'packages/winget'
+          winget validate --manifest $dir --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { throw "winget validate failed: $LASTEXITCODE" }
+          $live = curl.exe -s -o NUL -w "%{http_code}" -H "Authorization: Bearer $env:GH_TOKEN" https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/z/Zozo123/Boatfactory
+          if ($live -eq "200") {
+            winget source update --name winget
+            if ($LASTEXITCODE -ne 0) { throw "winget source update failed: $LASTEXITCODE" }
+            winget install --id Zozo123.Boatfactory --exact --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity
+            if ($LASTEXITCODE -ne 0) { throw "winget install failed: $LASTEXITCODE" }
+          } elseif ($live -eq "404") {
+            $pending = gh pr list --repo microsoft/winget-pkgs --author zozo123 --state open --json title --jq '.[] | select(.title | contains("Zozo123.Boatfactory")) | .title'
+            if ($LASTEXITCODE -ne 0 -or -not $pending) { throw "WinGet package is missing and no submission is pending." }
+            Write-Host "::warning::WinGet package is awaiting Microsoft review; testing the submitted manifest."
+            winget settings --enable LocalManifestFiles
+            if ($LASTEXITCODE -ne 0) { throw "Could not enable WinGet local manifests: $LASTEXITCODE" }
+            winget install --manifest $dir --accept-package-agreements --accept-source-agreements --disable-interactivity
+            if ($LASTEXITCODE -ne 0) { throw "WinGet manifest install failed: $LASTEXITCODE" }
+          } else {
+            throw "Could not check WinGet manifests: HTTP $live"
+          }
+          $env:Path = "$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:Path"
+          cd $env:RUNNER_TEMP
+          $v = "$(boatfactory version)".Trim()
+          if ($LASTEXITCODE -ne 0 -or $v -ne "boatfactory $env:EXPECTED") { throw "WinGet: expected boatfactory $env:EXPECTED, got '$v'" }
+          Write-Host $v
+
+      - name: Install and run AUR
+        if: matrix.channel == 'aur'
+        run: |
+          set -euo pipefail
+          docker run --rm -e EXPECTED="$EXPECTED" archlinux:latest bash -euo pipefail -c '
+            pacman -Syu --noconfirm --needed base-devel curl git >/tmp/pacman.log 2>&1 || { cat /tmp/pacman.log; exit 1; }
+            count=$(curl -fsSL https://aur.archlinux.org/rpc/v5/info/boatfactory-bin)
+            useradd -m builder
+            mkdir -p /tmp/aur
+            if printf "%s" "$count" | grep -q "resultcount.:0"; then
+              echo "::warning::AUR package boatfactory-bin is not published; testing the prepared PKGBUILD."
+              curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/packaging/aur/PKGBUILD -o /tmp/aur/PKGBUILD
+            else
+              rmdir /tmp/aur
+              git clone -q https://aur.archlinux.org/boatfactory-bin.git /tmp/aur
+            fi
+            chown -R builder:builder /tmp/aur
+            su builder -c "cd /tmp/aur && makepkg --force --noconfirm"
+            pacman -U --noconfirm /tmp/aur/boatfactory-bin-*.pkg.tar.*
+            boatfactory version | tee /tmp/version.txt
+            grep -Fx "boatfactory $EXPECTED" /tmp/version.txt
+          '
+
+      - name: Install and run manual binary
+        if: matrix.channel == 'manual'
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Linux) asset=boatfactory-linux-amd64 ;;
+            macOS) asset=boatfactory-darwin-arm64 ;;
+            Windows) asset=boatfactory-windows-amd64.exe ;;
+          esac
+          t="$RUNNER_TEMP/manual"
+          mkdir -p "$t"
+          cd "$t"
+          base="https://github.com/zozo123/boat-factory/releases/download/$EXPECTED"
+          curl -fsSL "$base/$asset" -o "$asset"
+          curl -fsSL "$base/checksums.txt" -o checksums.txt
+          grep "  $asset$" checksums.txt > selected.txt
+          sha256sum -c selected.txt
+          chmod +x "$asset"
+          "./$asset" version | tr -d '\r' | tee version.txt
+          grep -Fx "boatfactory $EXPECTED" version.txt
+
+  website:
+    name: Website
+    needs: expected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check published website
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://zozo123.github.io/boat-factory/ -o /tmp/site.html
+          grep -Fq "Boat factory is your low-maintenance, affordable BFF" /tmp/site.html
