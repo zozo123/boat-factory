@@ -94,8 +94,8 @@
         </div>
         <div class="install-row">
           <strong>Nix</strong>
-          <code>nix run github:zozo123/boat-factory -- version</code>
-          <button class="copy-btn" type="button" data-copy="nix run github:zozo123/boat-factory -- version" hidden>Copy</button>
+          <code>nix run --no-write-lock-file github:zozo123/boat-factory -- version</code>
+          <button class="copy-btn" type="button" data-copy="nix run --no-write-lock-file github:zozo123/boat-factory -- version" hidden>Copy</button>
         </div>
         <div class="install-row">
           <strong>GitHub release</strong>
@@ -118,7 +118,7 @@
           <span class="badge coming">Coming soon</span>
         </div>
       </div>
-      <p>Checked and working on 31 December 2026, each installing or running v12.1.0: <code>install.sh</code>, Homebrew, Scoop hashes, and <code>nix run github:zozo123/boat-factory</code>. The Windows installer script is published; this Linux check did not run <code>irm | iex</code>. After a manual download, rename the binary to <code>boatfactory</code> and check it against <code>checksums.txt</code>.</p>
+      <p>Checked and working on 31 December 2026, each installing or running v12.1.0: <code>install.sh</code>, Homebrew, Scoop hashes, and <code>nix run --no-write-lock-file github:zozo123/boat-factory</code>. The Windows installer script is published; this Linux check did not run <code>irm | iex</code>. After a manual download, rename the binary to <code>boatfactory</code> and check it against <code>checksums.txt</code>.</p>
       <p>Download one binary from the <a data-latest-release href="https://github.com/zozo123/boat-factory/releases/latest">latest GitHub release</a> (<span data-release-label>v12.1.0</span>), rename it to <code>boatfactory</code> (<code>boatfactory.exe</code> on Windows), and put it on your <code>PATH</code>.</p>
       <div class="table-scroll">
         <table data-install-table>

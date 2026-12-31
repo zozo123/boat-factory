@@ -172,7 +172,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          nix run github:zozo123/boat-factory/main -- version | tee version.txt
+          nix run --no-write-lock-file github:zozo123/boat-factory/main -- version | tee version.txt
           grep -Fx "boatfactory $EXPECTED" version.txt
 
       - name: Prepare WinGet manifests

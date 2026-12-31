@@ -40,7 +40,7 @@ Terms used below:
 | WinGet (Windows; pending Microsoft review) | `winget install --id Zozo123.Boatfactory --exact` |
 | npm (not yet published; see below) | `npx boatfactory doctor` |
 | Scoop (Windows) | `scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket; scoop install boatfactory` |
-| Nix (macOS, Linux) | `nix run github:zozo123/boat-factory -- version` |
+| Nix (macOS, Linux) | `nix run --no-write-lock-file github:zozo123/boat-factory -- version` |
 | AUR (Arch Linux; prepared, not yet published) | Build and install `PKGBUILD` from `packaging/aur` with `makepkg -si` |
 | One-line installer (macOS, Linux) | `curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh` |
 | One-line installer (Windows PowerShell) | `irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex` |
