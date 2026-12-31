@@ -545,29 +545,47 @@ fn parse_usage_tokens(c: std.json.Cursor) -> (i64, i64) fails { std.json.Bad } {
     (tin, tout)
 }
 
-fn boat_event_progress(id: str) -> (i64, i64, i64) needs { std.sys.Process, std.sys.Env } {
-    let count: i64 = 0
+fn boat_event_progress(id: str, start_cursor: str) -> (str, i64, i64, i64) needs { std.sys.Process, std.sys.Env } {
+    let cur = start_cursor.clone()
+    let tail_count: i64 = -1
     let tin: i64 = 0
     let tout: i64 = 0
-    let r = boat_call("GET", "/sandboxes/${id}/events?limit=100", "")
-    if r.error != "" { return (-1, 0, 0) }
-    try {
-        let top = std.json.Cursor.new(std.bytes.of_str(r.body))
-        if top.get_field("events")? is .Some(evs0) {
-            let evs = evs0
-            while evs.next_elem()? is .Some(e) {
-                count += 1
-                if e.get_field("data")? is .Some(d) {
-                    if d.kind()? is std.json.Kind.Object {
-                        let (ei, eo) = parse_usage_tokens(d)?
-                        if ei > tin { tin = ei }
-                        if eo > tout { tout = eo }
+    for _ in 0..10 {
+        let path = if cur == "" {
+            "/sandboxes/${id}/events?limit=100".clone()
+        } else {
+            "/sandboxes/${id}/events?limit=100&cursor=${cur}"
+        }
+        let r = boat_call("GET", path, "")
+        if r.error != "" { return (cur, -1, tin, tout) }
+        let page_count: i64 = 0
+        let more = false
+        let next = ""
+        try {
+            let top = std.json.Cursor.new(std.bytes.of_str(r.body))
+            if top.get_field("events")? is .Some(evs0) {
+                let evs = evs0
+                while evs.next_elem()? is .Some(e) {
+                    page_count += 1
+                    if e.get_field("data")? is .Some(d) {
+                        if d.kind()? is std.json.Kind.Object {
+                            let (ei, eo) = parse_usage_tokens(d)?
+                            if ei > tin { tin = ei }
+                            if eo > tout { tout = eo }
+                        }
                     }
                 }
             }
-        }
-    } catch { std.json.Bad { .. } => () }
-    (count, tin, tout)
+            if top.get_field("pageInfo")? is .Some(pi) {
+                more = pi.bool_or("hasMore", false)?
+                next = pi.str_or("nextCursor", "")?
+            }
+        } catch { std.json.Bad { .. } => () }
+        tail_count = page_count
+        if !more || next == "" || next == cur { break }
+        cur = next.clone()
+    }
+    (cur, tail_count, tin, tout)
 }
 
 pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_conv: bool, stall_s: i64, max_wall_s: i64, progress_path: str) -> PromptTurn needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Fs } {
@@ -605,6 +623,7 @@ pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_con
     let tout: i64 = 0
     let last_act = now_unix_s()
     let last_upd = ""
+    let ev_cursor = ""
     let last_ev: i64 = -1
     let wall_lim = if max_wall_s > 0 { max_wall_s } else { 720 }
     let poll: i64 = 0
@@ -644,10 +663,14 @@ pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_con
         }
         poll += 1
         if poll % 5 == 0 {
-            let (evn, ei, eo) = boat_event_progress(id)
+            let (ncur, evn, ei, eo) = boat_event_progress(id, ev_cursor)
             if ei > tin { tin = ei }
             if eo > tout { tout = eo }
-            if evn > last_ev { last_ev = evn; last_act = now_unix_s() }
+            if evn >= 0 && (ncur != ev_cursor || evn != last_ev) {
+                ev_cursor = ncur.clone()
+                last_ev = evn
+                last_act = now_unix_s()
+            }
         }
         if progress_path != "" {
             let progress = "${last_act}"
@@ -666,7 +689,7 @@ pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_con
         }
         sleep_s(3)
     }
-    let (_, ei2, eo2) = boat_event_progress(id)
+    let (_, _, ei2, eo2) = boat_event_progress(id, ev_cursor)
     if ei2 > tin { tin = ei2 }
     if eo2 > tout { tout = eo2 }
     if !completed {

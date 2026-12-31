@@ -308,23 +308,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
       - name: Publish npm package
         env:
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::NPM_TOKEN is not set; cannot publish to npm."
-            exit 1
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            (umask 077; echo "//registry.npmjs.org/:_authToken=$NODE_AUTH_TOKEN" > ~/.npmrc)
           fi
           cd packaging/npm
           npm version --no-git-tag-version --allow-same-version --no-scripts ${RELEASE_TAG#v}
           if npm view "boatfactory@${RELEASE_TAG#v}" version >/dev/null 2>&1; then
             echo "boatfactory@${RELEASE_TAG#v} is already published."
           else
-            npm publish --access public
+            npm publish --provenance --access public
           fi
           # Verify the registry install once published.
           cd "$RUNNER_TEMP"
@@ -412,6 +410,12 @@ jobs:
           (umask 077; echo "$AUR_SSH_KEY" > "$t/key")
           echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' >> ~/.ssh/known_hosts
           export GIT_SSH_COMMAND="ssh -i $t/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          auth_out=$(ssh -i "$t/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes aur@aur.archlinux.org help 2>&1 || true)
+          if printf '%s' "$auth_out" | grep -qi 'Permission denied'; then
+            echo "::notice::AUR_SSH_KEY is not yet registered on aur.archlinux.org; skipping AUR update."
+            rm -f "$t/key"
+            exit 0
+          fi
           sh scripts/bump-packages.sh "$RELEASE_TAG" "$t/out"
           git clone -q ssh://aur@aur.archlinux.org/boatfactory-bin.git "$t/repo"
           cp "$t/out/PKGBUILD" "$t/repo/PKGBUILD"

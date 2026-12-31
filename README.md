@@ -27,7 +27,7 @@ Terms used below:
 - **Receipt**: a SHA-256 receipt, a JSON record (`kind=run`) of the exact patch, the commit it applies to, the two checker verdicts, and the test command. `promote` and `apply` refuse any tampered, legacy, or single-checker receipt.
 - **Conviction**: a `high`, `medium`, or `low` diagnostic label, written by the AI harness, shown next to `Original goal` in the run summary. It is informational only and never approves or blocks a patch.
 - **Typed failure**: every writer turn ends as `ok` or one of four failure types—`limit` (rate or quota hit), `stall` (no output or progress), `crash` (non-zero error or server failure), or `timeout` (wall-clock limit)—recorded in the receipt.
-- **Stall detection**: if a writer has no output or progress for five-sixths of `--stall-seconds` (default `180` seconds), or has run for 360 seconds, Boatfactory starts one backup writer on a fresh Boat. The original keeps running up to its 720-second wall timeout.
+- **Stall detection**: if a writer has no output or progress for `--stall-seconds` (default `240` seconds), or has run for 780 seconds, Boatfactory starts one backup writer on a fresh Boat. The original keeps running up to its 900-second wall timeout.
 - **Infra retry**: on `limit`, `stall`, `crash`, or `timeout` (never on missing-key or 401/403 auth errors), Boatfactory retries the same writer on the same Boat up to 3 times with backoff, continuing its existing session where the harness supports it (or restarting with the handoff note). Infra retries never count as a quality round.
 - **Structured result**: the writer ends with a small JSON object (`summary`, `files`, `why`). If it is missing, Boatfactory sends one reminder. It is display-only and never gates a patch.
 - **Cost line**: every receipt records input/output tokens (when the harness API reports them), wall seconds, Boat-seconds (total time Boats were alive), and infra retries, summarized on one `Cost:` line in the evidence.
@@ -109,7 +109,7 @@ boatfactory run "refactor cache" --effort max --harnesses codex,claude --workspa
 | `doctor` | Check local tools, Boat API reachability, and wallet balance (`--offline` skips API checks). |
 | `engine` | Inspect or install the pinned CrystalFab engine (`engine.lock.json`). |
 | `crystalfab` | Same as `engine`: show the pinned CrystalFab commit, or clone it with `crystalfab install`. It does not run CrystalFab. |
-| `version` | Print the Boatfactory version (`v12.2.0`). |
+| `version` | Print the Boatfactory version (`v12.3.0`). |
 
 Inspired by [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) (MIT, unproven here), a successful `promote <run-id> --human-ok` appends one lesson line to `~/.boatfactory/brain/<repo-key>.md`, and later writer prompts for that repo include the newest lessons up to 1,500 characters, fenced as untrusted notes; the oldest lines drop off past the cap, and deleting the file clears the saved lessons.
 
@@ -132,7 +132,7 @@ Inspired by [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) (MIT, 
 | Cross-attempt handoff board (Reflexion, SWE-Search) | Capped, sanitized handoff notes shared across rounds inside the same run; treated as untrusted text. |
 | Diverse agent ensemble (Multi-Agent Debate) | `--harnesses codex,claude,...` rotates harnesses across parallel slots and across width-1 rounds; unavailable harnesses count as infra errors, not task failures. |
 | Separate secret-free verification (Hermetic CI, Google TAP) | Mandatory 2-checker `noEnv=true` final gate, zero-test guard, and git-level protected-file guard (blocks edits to tests and CI). |
-| Speculative execution (Apache Spark speculative tasks) | One backup writer per writer, started on a fresh Boat after 360 seconds or near the --stall-seconds limit. The first to pass checks wins; the other is stopped and its Boats are deleted. |
+| Speculative execution (Apache Spark speculative tasks) | One backup writer per writer, started on a fresh Boat after 780 seconds or --stall-seconds (default 240s) of silence. The first to pass checks wins; the other is stopped and its Boats are deleted. |
 | Action cache (Bazel) | Initial checks are cached in ~/.boatfactory/cache, keyed by base commit, patch, verify command, and engine pin. Evidence marks reused results as cached; both final checkers always run fresh. |
 | Hermetic inputs (Bazel) | Each receipt records the base commit, verify command, engine pin, harness, and model under inputs. |
 | Cooling stop on flat progress (Simulated Annealing / early stopping) | Stops early when two consecutive rounds show no test-score improvement and no new passing candidate. |

@@ -5,8 +5,8 @@ pub const HANDOFF_MAX_CHARS: u64 = 600
 pub const BOARD_MAX_CHARS: u64 = 1800
 pub const FINAL_GATE_BOATS: i64 = 2
 pub const INFRA_MAX_RETRIES: i64 = 3
-pub const DEFAULT_STALL_SECONDS: i64 = 180
-pub const DEFAULT_WRITER_WALL_S: i64 = 720
+pub const DEFAULT_STALL_SECONDS: i64 = 240
+pub const DEFAULT_WRITER_WALL_S: i64 = 900
 
 pub struct CheckerOutcome {
     sandbox_id: str,
@@ -391,7 +391,7 @@ pub fn build_run_prompt(
 }
 
 
-pub const SPECULATIVE_AFTER_S: i64 = 360
+pub const SPECULATIVE_AFTER_S: i64 = 780
 
 fn attempt_file(run_id: str, kind: str, attempt_id: str) -> str needs { std.sys.Env } {
     if run_id.trim() == "" || attempt_id.trim() == "" { return "" }
@@ -409,8 +409,8 @@ fn set_attempt_phase(run_id: str, attempt_id: str, phase: str) needs { std.sys.E
 }
 
 pub fn needs_backup(elapsed_s: i64, quiet_s: i64, stall_s: i64, phase: str) -> bool {
-    if phase == "checking" { return false }
-    elapsed_s >= SPECULATIVE_AFTER_S || (phase == "writing" && stall_s > 0 && quiet_s >= (if stall_s * 5 / 6 > 0 { stall_s * 5 / 6 } else { 1 }))
+    if phase != "writing" { return false }
+    elapsed_s >= SPECULATIVE_AFTER_S || (stall_s > 0 && quiet_s >= stall_s)
 }
 
 pub fn check_cache_key(base_sha: str, patch: str, verify_cmd: str, engine: str) -> str {
@@ -1600,6 +1600,16 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             let fc1 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-1"), "")
             total_boat_s += now_unix_s() - fc1_t0
             if fc1.sandbox_id != "" { boats_created.push(fc1.sandbox_id.clone()); if fc1.cleanup == "deleted" { boats_stopped.push(fc1.sandbox_id.clone()) } }
+            let fc1_try: i64 = 1
+            while fc1.infra_error && fc1.exit_code == -1 && fc1_try <= 2 {
+                total_infra_retries += 1
+                sleep_s(3 * fc1_try)
+                let rt0 = now_unix_s()
+                fc1 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-1-r${fc1_try}"), "")
+                total_boat_s += now_unix_s() - rt0
+                if fc1.sandbox_id != "" { boats_created.push(fc1.sandbox_id.clone()); if fc1.cleanup == "deleted" { boats_stopped.push(fc1.sandbox_id.clone()) } }
+                fc1_try += 1
+            }
             fc1_id = fc1.sandbox_id.clone()
             fc1_code = fc1.exit_code
             checks_run.push("final-checker-1 (noEnv=true) on ${fc1_id}: exit=${fc1_code} (${if checker_passed(fc1) { "PASS" } else { "FAIL" }})")
@@ -1607,6 +1617,16 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             let fc2 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-2"), "")
             total_boat_s += now_unix_s() - fc2_t0
             if fc2.sandbox_id != "" { boats_created.push(fc2.sandbox_id.clone()); if fc2.cleanup == "deleted" { boats_stopped.push(fc2.sandbox_id.clone()) } }
+            let fc2_try: i64 = 1
+            while fc2.infra_error && fc2.exit_code == -1 && fc2_try <= 2 {
+                total_infra_retries += 1
+                sleep_s(3 * fc2_try)
+                let rt0 = now_unix_s()
+                fc2 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-2-r${fc2_try}"), "")
+                total_boat_s += now_unix_s() - rt0
+                if fc2.sandbox_id != "" { boats_created.push(fc2.sandbox_id.clone()); if fc2.cleanup == "deleted" { boats_stopped.push(fc2.sandbox_id.clone()) } }
+                fc2_try += 1
+            }
             fc2_id = fc2.sandbox_id.clone()
             fc2_code = fc2.exit_code
             checks_run.push("final-checker-2 (noEnv=true) on ${fc2_id}: exit=${fc2_code} (${if checker_passed(fc2) { "PASS" } else { "FAIL" }})")
@@ -1908,4 +1928,22 @@ test "v12: typed writer failure classifier, retryability, structured result, and
     assert !ok3
     assert validate_run_flags(["Fix bug", "--workspace", ".", "--stall-seconds", "120"]) == ""
     assert validate_run_flags(["Fix bug", "--stall-seconds"]) != ""
+}
+
+test "needs_backup fires only while writing after slow or genuine-quiet thresholds" {
+    assert !needs_backup(900, 500, 240, "checking")
+    assert !needs_backup(900, 500, 240, "")
+    assert !needs_backup(500, 120, 240, "writing")
+    assert needs_backup(780, 10, 240, "writing")
+    assert needs_backup(300, 240, 240, "writing")
+}
+
+test "check_cache_key is deterministic and sensitive to every input" {
+    let k1 = check_cache_key("sha1", "diff1", "pytest", "eng1")
+    let k2 = check_cache_key("sha1", "diff1", "pytest", "eng1")
+    assert k1 == k2
+    assert k1 != check_cache_key("sha2", "diff1", "pytest", "eng1")
+    assert k1 != check_cache_key("sha1", "diff2", "pytest", "eng1")
+    assert k1 != check_cache_key("sha1", "diff1", "pytest -k a", "eng1")
+    assert k1 != check_cache_key("sha1", "diff1", "pytest", "eng2")
 }
