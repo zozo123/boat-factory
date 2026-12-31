@@ -1,6 +1,6 @@
 namespace boatfactory
 
-pub const VERSION: str = "v6.3.0"
+pub const VERSION: str = "v7.0.0"
 pub const TAGLINE: str = "Boat factory is your low-maintenance, affordable BFF"
 
 pub fn out(s: str) needs { std.sys.Stdio } {
@@ -499,4 +499,39 @@ test "detach helper starts a background child and redirects its log" {
         assert text2.contains("truncated-line")
         assert cmd_detach_launch(["append", log_p.clone(), "--", "bf-nonexistent-binary-xyz"]) == 1
     }
+}
+
+pub fn ensure_parent(path: str) needs { std.sys.Fs } {
+    let p = std.path.parent(path) ?? ""
+    if p != "" && p != "." {
+        try { std.sys.Fs.make_dir_all(p)? } catch { std.sys.IoError { .. } => () }
+    }
+}
+
+pub fn flag_value(args: Vec<str>, name: str) -> str {
+    for i in 0..args.len() {
+        if args[i] == name && i + 1 < args.len() { return args[i + 1].clone() }
+    }
+    ""
+}
+
+pub fn parse_flag(args: Vec<str>, name: str) -> (bool, str, str) {
+    for i in 0..args.len() {
+        if args[i] == name {
+            if i + 1 >= args.len() { return (true, "", "missing value for ${name}") }
+            return (true, args[i + 1].clone(), "")
+        }
+    }
+    (false, "", "")
+}
+
+pub fn resolve_self_bin() -> str needs { std.sys.Env, std.sys.Process } {
+    let env_bin = env_var("BOATFACTORY_BIN").trim().clone()
+    if env_bin != "" { return env_bin }
+    let native = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => "" }
+    if native.trim() != "" { return native.trim().clone() }
+    if std.os.target() is .Windows { return "boatfactory.exe" }
+    let p = sh("if [ -e /proc/$$PPID/exe ]; then readlink -f /proc/$$PPID/exe; elif command -v boatfactory >/dev/null 2>&1; then command -v boatfactory; else echo boatfactory; fi")
+    if p.ok && p.stdout.trim() != "" { return p.stdout.trim().clone() }
+    "boatfactory"
 }

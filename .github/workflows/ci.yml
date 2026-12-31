@@ -61,28 +61,16 @@ jobs:
           ver="boatfactory v$(grep 'version:' boatfactory/package.blood | awk -F'"' '{print $2}')"
           ./${{ matrix.asset }} > /dev/null
           ./${{ matrix.asset }} version | grep -x "$ver"
-          ./${{ matrix.asset }} check
-          ./${{ matrix.asset }} context > /dev/null
-          ./${{ matrix.asset }} context --skill > /dev/null
-          ./${{ matrix.asset }} autocaptain --mode compute > /dev/null
-          ./${{ matrix.asset }} store > /dev/null
-          ./${{ matrix.asset }} autocaptain
-          ./${{ matrix.asset }} fleet --scenario logo
-          ./${{ matrix.asset }} fleet --scenario evolution
-          ./${{ matrix.asset }} fleet --scenario math
+          ./${{ matrix.asset }} engine > /dev/null
+          ./${{ matrix.asset }} doctor --offline > /dev/null
           ./${{ matrix.asset }} run && exit 1 || true
-          ./${{ matrix.asset }} run --task "sum of 1 to 3" && exit 1 || true
-          ./${{ matrix.asset }} sources > /dev/null
-          ./${{ matrix.asset }} fleet --mode compute > /dev/null
-          ./${{ matrix.asset }} limits --offline > /dev/null
-          ./${{ matrix.asset }} crystalfab
+          ./${{ matrix.asset }} run "smoke task" --workspace . --verify-cmd "git status --short" --dry > /dev/null
           ./${{ matrix.asset }} promote --compute-ok --proof-present --test-result '{"tests_passed":true,"exit_code":0,"output":"385"}' && exit 1 || true
-          ./${{ matrix.asset }} factory
           cp ./${{ matrix.asset }} /tmp/boatfactory-standalone
           chmod +x /tmp/boatfactory-standalone
-          (cd /tmp && ./boatfactory-standalone version | grep -x "$ver" && ./boatfactory-standalone check && ./boatfactory-standalone autocaptain > /dev/null && ./boatfactory-standalone fleet --scenario logo > /dev/null && ./boatfactory-standalone factory > /dev/null)
+          (cd /tmp && ./boatfactory-standalone version | grep -x "$ver" && ./boatfactory-standalone engine > /dev/null && ./boatfactory-standalone doctor --offline > /dev/null)
           rm -f /tmp/boatfactory-standalone
-      - name: Detached start smoke (helper and spawn --detach, no Boat created)
+      - name: Detached start smoke (helper and run --detach, no Boat created)
         run: |
           set -euo pipefail
           bin="$PWD/${{ matrix.asset }}"
@@ -101,7 +89,7 @@ jobs:
           git -C "$work/repo" add a.txt
           git -C "$work/repo" commit -q -m init
           echo prompt > "$work/prompt.txt"
-          "$bin" spawn --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd "git status --short" --run-id ci-detach --json
+          "$bin" run --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd "git status --short" --run-id ci-detach --json
           log="$BOATFACTORY_HOME/runs/ci-detach/run.log"
           for i in $(seq 1 40); do grep -q "BOAT_API_KEY is not set" "$log" 2>/dev/null && break; sleep 0.25; done
           cat "$log"
@@ -135,9 +123,9 @@ jobs:
           ver="boatfactory v$(grep 'version:' boatfactory/package.blood | awk -F'"' '{print $2}')"
           cp ./boatfactory-darwin-arm64 /tmp/boatfactory-standalone
           chmod +x /tmp/boatfactory-standalone
-          (cd /tmp && ./boatfactory-standalone > /dev/null && ./boatfactory-standalone version | grep -x "$ver" && ./boatfactory-standalone check && ./boatfactory-standalone autocaptain > /dev/null && ./boatfactory-standalone fleet --scenario logo > /dev/null && ./boatfactory-standalone factory > /dev/null)
+          (cd /tmp && ./boatfactory-standalone > /dev/null && ./boatfactory-standalone version | grep -x "$ver" && ./boatfactory-standalone engine > /dev/null && ./boatfactory-standalone doctor --offline > /dev/null)
           rm -f /tmp/boatfactory-standalone
-      - name: Detached start smoke on Apple Silicon (helper and spawn --detach, no Boat created)
+      - name: Detached start smoke on Apple Silicon (helper and run --detach, no Boat created)
         run: |
           set -euo pipefail
           bin="$PWD/boatfactory-darwin-arm64"
@@ -156,7 +144,7 @@ jobs:
           git -C "$work/repo" add a.txt
           git -C "$work/repo" commit -q -m init
           echo prompt > "$work/prompt.txt"
-          "$bin" spawn --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd "git status --short" --run-id ci-detach --json
+          "$bin" run --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd "git status --short" --run-id ci-detach --json
           log="$BOATFACTORY_HOME/runs/ci-detach/run.log"
           for i in $(seq 1 40); do grep -q "BOAT_API_KEY is not set" "$log" 2>/dev/null && break; sleep 0.25; done
           cat "$log"
@@ -182,8 +170,8 @@ jobs:
           ver="boatfactory v$(grep 'version:' boatfactory/package.blood | awk -F'"' '{print $2}')"
           uname -m
           chmod +x /tmp/bf-intel/boatfactory-darwin-amd64
-          (cd /tmp && /tmp/bf-intel/boatfactory-darwin-amd64 > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 version | grep -x "$ver" && /tmp/bf-intel/boatfactory-darwin-amd64 check && /tmp/bf-intel/boatfactory-darwin-amd64 autocaptain > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 fleet --scenario logo > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 factory > /dev/null)
-      - name: Detached start smoke on Intel Mac (helper and spawn --detach, no Boat created)
+          (cd /tmp && /tmp/bf-intel/boatfactory-darwin-amd64 > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 version | grep -x "$ver" && /tmp/bf-intel/boatfactory-darwin-amd64 engine > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 doctor --offline > /dev/null)
+      - name: Detached start smoke on Intel Mac (helper and run --detach, no Boat created)
         run: |
           set -euo pipefail
           bin="/tmp/bf-intel/boatfactory-darwin-amd64"
@@ -202,7 +190,7 @@ jobs:
           git -C "$work/repo" add a.txt
           git -C "$work/repo" commit -q -m init
           echo prompt > "$work/prompt.txt"
-          "$bin" spawn --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd "git status --short" --run-id ci-detach --json
+          "$bin" run --detach --workspace "$work/repo" --prompt "$work/prompt.txt" --verify-cmd "git status --short" --run-id ci-detach --json
           log="$BOATFACTORY_HOME/runs/ci-detach/run.log"
           for i in $(seq 1 40); do grep -q "BOAT_API_KEY is not set" "$log" 2>/dev/null && break; sleep 0.25; done
           cat "$log"
@@ -262,15 +250,15 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "check failed" }
             & $exe autocaptain
             if ($LASTEXITCODE -ne 0) { throw "autocaptain failed" }
-            & $exe fleet --scenario logo | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "fleet logo failed" }
+            & $exe doctor --offline | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "doctor failed" }
             & $exe factory
             if ($LASTEXITCODE -ne 0) { throw "factory failed" }
           } finally {
             Pop-Location
             Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
           }
-      - name: Detached start smoke on Windows x64 (helper and spawn --detach, no Boat created)
+      - name: Detached start smoke on Windows x64 (helper and run --detach, no Boat created)
         run: |
           $bin = (Resolve-Path .\boatfactory-windows-amd64.exe).Path
           $work = Join-Path $env:RUNNER_TEMP ("bf-detach-" + [guid]::NewGuid().ToString("N"))
@@ -297,8 +285,8 @@ jobs:
           git -C $repo commit -q -m init
           $prompt = Join-Path $work "prompt.txt"
           Set-Content -Path $prompt -Value "prompt"
-          & $bin spawn --detach --workspace $repo --prompt $prompt --verify-cmd "git status --short" --run-id ci-detach --json
-          if ($LASTEXITCODE -ne 0) { throw "spawn --detach exited $LASTEXITCODE" }
+          & $bin run --detach --workspace $repo --prompt $prompt --verify-cmd "git status --short" --run-id ci-detach --json
+          if ($LASTEXITCODE -ne 0) { throw "run --detach exited $LASTEXITCODE" }
           $log = Join-Path $env:BOATFACTORY_HOME "runs\ci-detach\run.log"
           $ok = $false
           for ($i = 0; $i -lt 40; $i++) {
@@ -344,14 +332,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "check failed" }
             & $exe autocaptain
             if ($LASTEXITCODE -ne 0) { throw "autocaptain failed" }
-            & $exe fleet --scenario logo | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "fleet logo failed" }
+            & $exe doctor --offline | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "doctor failed" }
             & $exe factory
             if ($LASTEXITCODE -ne 0) { throw "factory failed" }
           } finally {
             Pop-Location
           }
-      - name: Detached start smoke on Windows ARM64 (helper and spawn --detach, no Boat created)
+      - name: Detached start smoke on Windows ARM64 (helper and run --detach, no Boat created)
         run: |
           $bin = (Join-Path $env:RUNNER_TEMP "bf-win-arm64\boatfactory-windows-arm64.exe")
           $work = Join-Path $env:RUNNER_TEMP ("bf-detach-" + [guid]::NewGuid().ToString("N"))
@@ -378,8 +366,8 @@ jobs:
           git -C $repo commit -q -m init
           $prompt = Join-Path $work "prompt.txt"
           Set-Content -Path $prompt -Value "prompt"
-          & $bin spawn --detach --workspace $repo --prompt $prompt --verify-cmd "git status --short" --run-id ci-detach --json
-          if ($LASTEXITCODE -ne 0) { throw "spawn --detach exited $LASTEXITCODE" }
+          & $bin run --detach --workspace $repo --prompt $prompt --verify-cmd "git status --short" --run-id ci-detach --json
+          if ($LASTEXITCODE -ne 0) { throw "run --detach exited $LASTEXITCODE" }
           $log = Join-Path $env:BOATFACTORY_HOME "runs\ci-detach\run.log"
           $ok = $false
           for ($i = 0; $i -lt 40; $i++) {

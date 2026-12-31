@@ -1,92 +1,32 @@
 namespace boatfactory
 
-pub const ART: str = r#"                      \   |   /
-                       .-'-.
-                   ---(  *  )---        BOATFACTORY // FLEET FACTORY
-                       '-.-'            COMMAND CENTER
-                      /   |   \
-              |
-              |\
-              | \
-              |  \      .-------------------------.
-              |   \     | write -> store -> check |
-       _______|____\___ |      -> human gate      |
-       \  boatfactory   /'-------------------------'
-        \______________/
-     ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~
-    ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~  ~"#
-
 pub fn center() needs { std.sys.Stdio } {
-    out("${ART}\n")
-    out("                                        ${VERSION}\n\n")
+    out("boatfactory ${VERSION}\n")
     out("  ${TAGLINE}\n")
     out("  One Blood binary for Mac, Windows, and Linux. No Boat CLI, Blood, or Python needed.\n")
-    out("  Runtime requirements: BOAT_API_KEY + curl (built into macOS, Windows 10/11, and Linux).\n\n")
-    let bar = "+-------------------------------------------------------------------------------+"
-    out("${bar}\n")
-    out("| MODE 1      compute fleet      --mode compute (noEnv=true everywhere; $0 AI)  |\n")
-    out("| MODE 2      hybrid fleet       --mode hybrid  (writers + compute checkers)    |\n")
-    out("| STORE       no-S3 Store Boat   noEnv=true; /dev/shm HTTP store on HTTPS       |\n")
-    out("| ENGINE      CrystalFab         zozo123/crystalfab @ ${short(engine_commit(), 12)} (Apache-2.0)   |\n")
-    out("| GATE        Human approval     held until a person passes --human-ok          |\n")
-    out("${bar}\n\n")
-    out("Start here (${VERSION}):\n")
-    out("  boatfactory run \"<task>\" [--workspace <dir>] [--verify-cmd \"<cmd>\"] [--effort low|normal|max] [--protect <glob>] [--detach] [--dry]\n")
-    out("                           One front-door command: starts small (1 writer + 1 check), escalates only on task failure,\n")
-    out("                           and always finishes with git-based protected-file checks, 2 distinct noEnv=true checkers, and --human-ok.\n")
-    out("  boatfactory status | ps | logs <run_id> | stop <run_id> | gc\n")
-    out("  boatfactory promote --receipt <receipt.json> --human-ok\n")
-    out("  boatfactory apply --receipt <receipt.json> --human-ok\n\n")
-    out("Advanced commands:\n")
-    out("  boatfactory loop         Send local repo/worktree (with uncommitted changes) to writer Boat,\n")
-    out("                           verify git patch on two fresh noEnv=true checker Boats:\n")
-    out("                           --workspace <dir> --prompt <file> --verify-cmd \"<cmd>\"\n")
-    out("                           [--harness auto|claude|codex|pi|opencode|prime|kimi|mistral|antigravity] [--model <m>]\n")
-    out("                           [--harnesses claude,codex,kimi,...] [--review <h>] [--max-iters N] [--idempotency-key <k|auto>]\n")
-    out("                           [--stagger S] [--size S] [--ttl N] [--from SNAP] [--json]\n")
-    out("  boatfactory fanout       Multi-track wave fan-out & fan-in (--spec <json> | --workspaces d1,d2 --prompt <f> --verify-cmd \"<c>\") [--max-parallel N] [--json]\n")
-    out("  boatfactory spawn        Launch loop in background (--detach) with idempotent dedupe [--json]\n")
-    out("  boatfactory status       Compact fleet overview: runs, pending approvals, waves, live limits [--json]\n")
-    out("  boatfactory ps           Show local fleet ledger runs (--active, --json)\n")
-    out("  boatfactory attach       Connect to an active managed Boat (REPL, --cmd \"<c>\", --follow) [--json]\n")
-    out("  boatfactory logs         Read or tail (-f) a run's log (--lines N, --json)\n")
-    out("  boatfactory diff         Preview verified patch, hashes, and git apply --check before approval [--json]\n")
-    out("  boatfactory stop         Stop a background run and clean only its managed Boats [--json]\n")
-    out("  boatfactory yolo         Liquid -> Fleets -> Crystal cooling search (voluntary board + 2x noEnv=true checkers + --human-ok)
-  boatfactory blind        2 blind writers (distinct families) + 2 blind reviewers; fails closed on disagreement [--json]\n")
-    out("  boatfactory queue        Fail-closed merge queue (batches <= 3, O(log N) bisect on Linux Boats) [--json]\n")
-    out("  boatfactory apply        Apply a verified patch locally (requires --human-ok; never git push) [--json]\n")
-    out("  boatfactory gc           Delete only Boats labeled managed-by=boatfactory (--run <id>, --include-running, --dry-run, --json; active Boats skipped by default)\n")
-    out("  boatfactory base build   Build a noEnv=true warm-start snapshot with dependencies installed [--json]\n\n")
-    out("Fleet & utility commands:\n")
-    out("  boatfactory autocaptain  Grid fleet manager (1 shared Store Boat across lanes):\n")
-    out("                           --mode compute|hybrid [--lanes logo,math] [--grid 4x4] [--live]\n")
-    out("  boatfactory fleet        Multi-Boat ensemble via no-S3 Boat Store:\n")
-    out("                           --mode compute|hybrid [--scenario compute|logo|evolution|math] [--live]\n")
-    out("  boatfactory run          Single task: --task \"...\" --expect \"...\" [--out out/program.py] [--human-ok]\n")
-    out("  boatfactory store        Indie S3 alternative on one Boat (--live runs a 2-Boat latency test)\n")
-    out("  boatfactory limits       Query live boat.dev account limits (GET /limits) or print plan caps\n")
-    out("  boatfactory doctor       Preflight check: curl, git, BOAT_API_KEY, live /limits, ledger, rules (--offline, --json)\n")
-    out("  boatfactory check        Pre-run rules, pins, and security audit (--json)\n")
-    out("  boatfactory factory      Offline demo: audit -> CrystalFab engine -> search -> gate -> proof\n")
-    out("  boatfactory fractal      Recursive Boat tree with bounded depth/fanout/budget, per-level checkers, root-only human gate:\n")
-    out("                           --workspace <dir> (--prompt <file> | --spec <tree.json>) --verify-cmd \"<cmd>\" [--max-depth 2] [--max-fanout 2] [--max-boats 12] [--dry]\n")
-    out("  boatfactory relay        Fresh agents in sequence; each starts from only the best solution so far:\n")
-    out("                           --workspace <dir> --prompt <file> --score-cmd \"<cmd>\" [--legs N] [--swarm K] [--target <score>] [--dry]\n")
-    out("  boatfactory promote      Promotion gate: --compute-ok --proof-present --human-ok --test-result JSON
-                           or approve a saved receipt offline: --receipt <receipt.json> [--human-ok]\n")
-    out("  boatfactory context      Print loaded rules & contracts (--skill prints the harness skill)\n")
-    out("  boatfactory crystalfab   Show pinned CrystalFab engine ('crystalfab install' clones it)\n")
-    out("  boatfactory sources      List the 20 pinned source repos (--stage)\n")
-    out("  boatfactory version      Print the version\n")
+    out("  Default engine: CrystalFab (zozo123/crystalfab @ ${short(engine_commit(), 12)}, Apache-2.0, pinned in engine.lock.json).\n\n")
+    out("Commands:\n")
+    out("  boatfactory run \"<task>\" --workspace <dir> [--verify-cmd \"<cmd>\"] [--protect <glob>] [--detach] [--dry]\n")
+    out("                           1 writer Boat + 1 check Boat, at most 1 clean-base retry with handoff note,\n")
+    out("                           git-based check-file protection, 2 distinct noEnv=true final checkers, human gate.\n")
+    out("  boatfactory diff <run-id|receipt.json>                Preview verified patch before approval\n")
+    out("  boatfactory promote --receipt <receipt.json> --human-ok   Verify receipt and approve promotion\n")
+    out("  boatfactory apply <run-id|receipt.json> --human-ok    Apply verified patch locally (never commits/pushes)\n")
+    out("  boatfactory ps [--active] [--json]                    List recorded runs\n")
+    out("  boatfactory logs <run-id> [-f]                        Show or follow a run log\n")
+    out("  boatfactory stop <run-id>                             Stop a run and delete only its Boats\n")
+    out("  boatfactory gc [--run <id>] [--include-running]       Clean up managed Boats\n")
+    out("  boatfactory doctor                                    Check local prerequisites and Boat API\n")
+    out("  boatfactory engine [install]                          Inspect or install pinned CrystalFab commit\n")
+    out("  boatfactory version                                   Print version\n")
 }
 
 pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     if args.contains("--receipt") { return promote_receipt(args) }
+    let human = args.contains("--human-ok")
     let compute = args.contains("--compute-ok")
     let proof = args.contains("--proof-present")
-    let human = args.contains("--human-ok")
-    let raw = flag_value(args, "--test-result")
+    let tr = flag_value(args, "--test-result")
     let kind = "missing"
     let text = ""
     let has_passed = false
@@ -95,10 +35,9 @@ pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.
     let exit_zero = false
     let has_output = false
     let output_text = ""
-    if raw != "" {
-        text = raw.clone()
+    if tr != "" {
         try {
-            let c = std.json.Cursor.new(std.bytes.of_str(raw))
+            let c = std.json.Cursor.new(std.bytes.of_str(tr))
             if c.kind()? is std.json.Kind.Object {
                 kind = "object"
                 if c.get_field("tests_passed")? is .Some(v) {
@@ -127,92 +66,6 @@ pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.
     if g.allowed { 0 } else { 1 }
 }
 
-pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
-    if args.len() == 0 { center(); return 0 }
-    let cmd = args[0].clone()
-    let rest = args.slice(1, args.len())
-    match cmd {
-        "center" | "help" | "-h" | "--help" => { center(); 0 },
-        "autocaptain" | "captain" => cmd_autocaptain(rest),
-        "fleet" => cmd_fleet(rest),
-        "store" => cmd_store(rest),
-        "limits" => cmd_limits(rest),
-        "fanout" | "wave" => cmd_fanout(rest),
-        "status" => cmd_status(rest),
-        "attach" => cmd_attach(rest),
-        "diff" => cmd_diff(rest),
-        "gc" => cmd_gc(rest),
-        "ps" => cmd_ps(rest),
-        "logs" => cmd_logs(rest),
-        "stop" => cmd_stop(rest),
-        "loop" => cmd_loop(rest),
-        "base" => cmd_base(rest),
-        "spawn" => cmd_spawn(rest),
-        "__detach-launch" => cmd_detach_launch(rest),
-        "apply" => cmd_apply(rest),
-        "run" => cmd_run(rest),
-        "context" => cmd_context(rest),
-        "factory" | "e2e" => cmd_factory(rest),
-        "doctor" => cmd_doctor(rest),
-        "check" => cmd_check(rest),
-        "crystalfab" | "engine" => cmd_crystalfab(rest),
-        "sources" => cmd_sources(rest),
-        "promote" => cmd_promote(rest),
-        "fractal" => cmd_fractal(rest),
-        "blind" => cmd_blind(rest),
-        "queue" => cmd_queue(rest),
-        "relay" => cmd_relay(rest),
-        "yolo" => cmd_yolo(rest),
-        "__yolo-attempt" => cmd_yolo_attempt(rest),
-        "__tree-check" => cmd_tree_check(rest),
-        "version" | "--version" | "-V" => { out("boatfactory ${VERSION}\n"); 0 },
-        _ => { err("unknown command ${cmd}\n\n"); center(); 2 },
-    }
-}
-
-pub fn main() -> u8 needs { std.sys.Host } {
-    let args = std.os.args()
-    // The hidden detach helper must stay fast and must not swap binaries mid-launch.
-    let helper = args.len() > 0 && (args[0] == DETACH_HELPER_CMD || args[0] == "__yolo-attempt")
-    if !helper {
-        let _ = self_update()
-    }
-    dispatch(args)
-}
-
-test "parse_fleet_mode and resolve_fleet_args enforce valid non-conflicting targets" {
-    assert parse_fleet_mode("compute", "") == "compute"
-    assert parse_fleet_mode("nonsense", "") == ""
-    assert parse_fleet_mode("", "compute") == "compute"
-    assert parse_fleet_mode("", "logo") == "hybrid"
-    assert parse_fleet_mode("hybrid", "math") == "hybrid"
-
-    let (m1, s1, e1) = resolve_fleet_args(["--mode", "compute"])
-    assert e1 == "" && m1 == "compute" && s1 == "compute"
-    let (m2, s2, e2) = resolve_fleet_args(["--mode", "hybrid", "--scenario", "math"])
-    assert e2 == "" && m2 == "hybrid" && s2 == "math"
-    let (_, _, e3) = resolve_fleet_args(["--mode", "compute", "--scenario", "logo"])
-    assert e3 != ""
-    let (_, _, e4) = resolve_fleet_args(["--mode", "hybrid", "--scenario", "compute"])
-    assert e4 != ""
-    let (_, _, e5) = resolve_fleet_args(["--mode", "nonsense"])
-    assert e5 != ""
-    let (_, _, e6) = resolve_fleet_args(["--scenario", "bogus"])
-    assert e6 != ""
-}
-
-test "built-in copies match the repo files" {
-    provide { std.sys.Host } {
-        let root = find_root()
-        assert root != ""
-        assert normalize_lf(read_or(std.path.join(root, "sources.lock.json"), "")) == normalize_lf(SOURCES_LOCK)
-        assert normalize_lf(read_or(std.path.join(root, "engine.lock.json"), "")) == normalize_lf(ENGINE_LOCK)
-        assert normalize_lf(read_or(std.path.join(root, "AGENTS.md"), "")) == normalize_lf(AGENTS_RULES)
-        assert normalize_lf(read_or(std.path.join(root, "skills/boatfactory/SKILL.md"), "")) == normalize_lf(SKILL_BOATFACTORY)
-    }
-}
-
-// Hidden helper so a test can run the result-tree check from a child process.
 pub fn cmd_tree_check(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let ws = flag_value(args, "--workspace").trim().clone()
     let patch = flag_value(args, "--patch").trim().clone()
@@ -221,4 +74,31 @@ pub fn cmd_tree_check(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let (ok, reason) = check_patch_result_tree(ws, body)
     out("${if ok { "ok" } else { "reject" }} ${reason}\n")
     if ok { 0 } else { 1 }
+}
+
+pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    if args.len() == 0 { center(); return 0 }
+    let cmd = args[0].clone()
+    let rest = args.slice(1, args.len())
+    match cmd {
+        "help" | "-h" | "--help" => { center(); 0 },
+        "run" => cmd_run(rest),
+        "promote" => cmd_promote(rest),
+        "apply" => cmd_apply(rest),
+        "diff" => cmd_diff(rest),
+        "ps" => cmd_ps(rest),
+        "logs" => cmd_logs(rest),
+        "stop" => cmd_stop(rest),
+        "gc" => cmd_gc(rest),
+        "doctor" => cmd_doctor(rest),
+        "engine" | "crystalfab" => cmd_crystalfab(rest),
+        "version" | "--version" | "-V" => { out("boatfactory ${VERSION}\n"); 0 },
+        "__detach-launch" => cmd_detach_launch(rest),
+        "__tree-check" => cmd_tree_check(rest),
+        _ => { err("unknown command ${cmd}\n\n"); center(); 2 },
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    dispatch(std.os.args())
 }
