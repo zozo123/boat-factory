@@ -187,6 +187,8 @@ pub fn promote_verify_disk(text: str) -> str needs { std.sys.Fs, std.sys.Env } {
 }
 
 pub fn promote_receipt(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    let ferr = validate_flags("promote", args, ["--human-ok"], ["--receipt"])
+    if ferr != "" { err("promote: ${ferr}\n"); return 2 }
     let path = flag_value(args, "--receipt").trim().clone()
     let human = args.contains("--human-ok")
     if path == "" {

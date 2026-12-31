@@ -240,6 +240,11 @@ pub fn list_runs() -> Vec<RunMeta> needs { std.sys.Env, std.sys.Fs, std.sys.Proc
 
 pub fn cmd_ps(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let as_json = args.contains("--json")
+    let ferr = validate_flags("ps", args, ["--active", "--json"], [])
+    if ferr != "" {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(ferr)}}\n") } else { err("ps: ${ferr}\n") }
+        return 2
+    }
     let active_only = args.contains("--active")
     let all = list_runs()
     let shown: Vec<RunMeta> = []
@@ -292,6 +297,11 @@ pub fn tail_lines(text: str, max_lines: i64) -> str {
 pub fn cmd_logs(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
     let follow = args.contains("-f") || args.contains("--follow")
     let as_json = args.contains("--json")
+    let ferr = validate_flags("logs", args, ["-f", "--follow", "--json"], ["--lines"])
+    if ferr != "" {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(ferr)}}\n") } else { err("logs: ${ferr}\n") }
+        return 2
+    }
     let lines_n = parse_i64_or(flag_value(args, "--lines"), 0)
     let run_id = ""
     let i: u64 = 0
@@ -471,6 +481,11 @@ pub fn belongs_to_child_run(boat_id: str, boat_run_id: str, child_runs: Vec<str>
 
 pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.os.Libc } {
     let as_json = args.contains("--json")
+    let ferr = validate_flags("stop", args, ["--json"], [])
+    if ferr != "" {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(ferr)}}\n") } else { err("stop: ${ferr}\n") }
+        return 2
+    }
     let run_id = ""
     for a in args {
         if !a.starts_with("-") && run_id == "" { run_id = a.clone() }
@@ -757,6 +772,11 @@ pub fn apply_patch_verified(
 
 pub fn cmd_apply(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.os.Libc } {
     let as_json = args.contains("--json")
+    let ferr = validate_flags("apply", args, ["--human-ok", "--json"], ["--workspace"])
+    if ferr != "" {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(ferr)}}\n") } else { err("apply: ${ferr}\n") }
+        return 2
+    }
     let human_ok = args.contains("--human-ok")
     let ws_override = flag_value(args, "--workspace").trim().clone()
     let target = ""
@@ -842,6 +862,11 @@ test "apply_patch_verified holds without human_ok, rejects tampered hash and mov
 
 pub fn cmd_diff(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
     let as_json = args.contains("--json")
+    let ferr = validate_flags("diff", args, ["--json"], ["--workspace"])
+    if ferr != "" {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(ferr)}}\n") } else { err("diff: ${ferr}\n") }
+        return 2
+    }
     let ws_override = flag_value(args, "--workspace").trim().clone()
     let target = ""
     let skip_next = false

@@ -800,20 +800,7 @@ fn check_wallet_ok_for_launch() -> (bool, str) needs { std.sys.Process, std.sys.
 pub fn validate_run_flags(args: Vec<str>) -> str {
     let value_flags: Vec<str> = ["--workspace", "--prompt", "--tasks", "--parallel", "--verify-cmd", "--protect", "--effort", "--harness", "--harnesses", "--model", "--size", "--ttl", "--max-minutes", "--run-id"]
     let bool_flags: Vec<str> = ["--dry", "--json", "--detach", "--help", "-h"]
-    let i: u64 = 0
-    while i < args.len() {
-        let a = args[i].clone()
-        if a.starts_with("-") {
-            if bool_flags.contains(a) { i += 1; continue }
-            if value_flags.contains(a) {
-                if i + 1 >= args.len() { return "missing value for ${a}" }
-                i += 2; continue
-            }
-            return "unknown flag for run: ${a}"
-        }
-        i += 1
-    }
-    ""
+    validate_flags("run", args, bool_flags, value_flags)
 }
 
 pub fn run_detach_args(run_id: str, args: Vec<str>) -> Vec<str> {

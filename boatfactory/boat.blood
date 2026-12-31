@@ -596,10 +596,15 @@ pub fn parse_limits_json(body: str) -> LimitsInfo {
 }
 
 pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let as_json = args.contains("--json")
+    let ferr = validate_flags("gc", args, ["--dry-run", "--include-running", "--json"], ["--run"])
+    if ferr != "" {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(ferr)}}\n") } else { err("gc: ${ferr}\n") }
+        return 2
+    }
     let dry_run = args.contains("--dry-run")
     let include_running = args.contains("--include-running")
     let run_filter = flag_value(args, "--run").trim().clone()
-    let as_json = args.contains("--json")
     if args.contains("--run") && run_filter == "" {
         let msg = "--run requires a non-empty run ID"
         if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("gc: ${msg}\n") }

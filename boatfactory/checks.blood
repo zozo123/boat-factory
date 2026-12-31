@@ -904,6 +904,11 @@ pub fn doctor_check_tool(bin: str, flag: str) -> (bool, str) needs { std.sys.Pro
 
 pub fn cmd_doctor(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let as_json = args.contains("--json")
+    let ferr = validate_flags("doctor", args, ["--offline", "--json"], [])
+    if ferr != "" {
+        if as_json { out("{\"ok\": false, \"error\": ${json_quote(ferr)}}\n") } else { err("doctor: ${ferr}\n") }
+        return 2
+    }
     let offline = args.contains("--offline")
     let items: Vec<CheckItem> = []
 

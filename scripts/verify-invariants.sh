@@ -376,3 +376,18 @@ RC=$?
 set -e
 [ "$RC" -eq 2 ] && printf '%s\n' "$MTD" | grep -q -- "--detach is not supported with multiple tasks" || { echo "FAIL: multi-task --detach not refused clearly" >&2; exit 1; }
 echo "PASS: multi-task --detach refused with a clear message"
+
+# 3j. Every public command rejects unknown flags with exit 2 (including promote --broken-flag <id>)
+for cmd in $CMDS; do
+  set +e
+  "$BIN" "$cmd" --no-such-flag >/dev/null 2>&1
+  RC=$?
+  set -e
+  [ "$RC" -eq 2 ] || { echo "FAIL: '$BIN $cmd --no-such-flag' exited $RC (expected 2)" >&2; exit 1; }
+done
+set +e
+"$BIN" promote --broken-flag "$RID" >/dev/null 2>&1
+RC=$?
+set -e
+[ "$RC" -eq 2 ] || { echo "FAIL: 'promote --broken-flag <id>' exited $RC (expected 2)" >&2; exit 1; }
+echo "PASS: every public command rejects unknown flags with exit 2"

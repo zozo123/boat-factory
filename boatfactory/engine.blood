@@ -50,6 +50,8 @@ pub fn install_engine(root: str) -> str needs { std.sys.Process, std.sys.Fs } {
 }
 
 pub fn cmd_crystalfab(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let ferr = validate_flags("engine", args, [], [])
+    if ferr != "" { err("engine: ${ferr}\n"); return 2 }
     let pin = engine_commit()
     if args.contains("install") {
         let root = find_root()

@@ -50,7 +50,11 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
         return 2
     }
     match cmd {
-        "help" | "-h" | "--help" => { center(); 0 },
+        "help" | "-h" | "--help" => {
+            let ferr = validate_flags("help", rest, [], [])
+            if ferr != "" { err("help: ${ferr}\n"); return 2 }
+            center(); 0
+        },
         "run" => cmd_run(rest),
         "promote" => cmd_promote(rest),
         "apply" => cmd_apply(rest),
@@ -61,7 +65,11 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
         "gc" => cmd_gc(rest),
         "doctor" => cmd_doctor(rest),
         "engine" | "crystalfab" => cmd_crystalfab(rest),
-        "version" | "--version" | "-V" => { out("boatfactory ${VERSION}\n"); 0 },
+        "version" | "--version" | "-V" => {
+            let ferr = validate_flags("version", rest, [], [])
+            if ferr != "" { err("version: ${ferr}\n"); return 2 }
+            out("boatfactory ${VERSION}\n"); 0
+        },
         "__detach-launch" => cmd_detach_launch(rest),
         "__tree-check" => cmd_tree_check(rest),
         "__run-attempt" => cmd_run_attempt(rest),
@@ -85,5 +93,18 @@ test "public_commands table covers every documented command and unknown commands
         assert dispatch(["yolo"]) == 2
         assert dispatch(["factory"]) == 2
         assert dispatch(["autocaptain"]) == 2
+    }
+}
+
+test "every public command rejects unknown flags with exit 2" {
+    provide { std.sys.Host, std.os.Libc } {
+        for c in public_commands() {
+            assert dispatch([c.clone(), "--no-such-flag"]) == 2
+        }
+        assert dispatch(["promote", "--no-such-flag", "run-1"]) == 2
+        assert dispatch(["apply", "run-1", "--no-such-flag"]) == 2
+        assert dispatch(["diff", "run-1", "--no-such-flag"]) == 2
+        assert dispatch(["logs", "run-1", "--no-such-flag"]) == 2
+        assert dispatch(["stop", "run-1", "--no-such-flag"]) == 2
     }
 }
