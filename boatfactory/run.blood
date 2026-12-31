@@ -1141,16 +1141,13 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
         if w == 1 {
             let aid = "r${r_idx + 1}-1"
             let pr = build_run_prompt(task_text, verify_cmd, ws.base_sha, r_idx, 0, start_from_leader, combine_other, last_failure, board_notes, lessons_used)
-            let _ = write_text_file(std.path.join(run_dir, "writer-prompt-${aid}.txt"), pr)
             let hi = r_idx % h_names.len()
             round_res.push(run_one_attempt(run_id, aid, ws.path, ws.base_sha, ws_b64, pr, verify_cmd, protect_globs, h_providers[hi], h_models[hi], h_names[hi], size, ttl, start_patch))
         } else {
             let prompts: Vec<str> = []
             let slot: u64 = 0
             while slot < w.to_u64() {
-                let pp = build_run_prompt(task_text, verify_cmd, ws.base_sha, r_idx, slot, start_from_leader, "", last_failure, board_notes, lessons_used)
-                let _ = write_text_file(std.path.join(run_dir, "writer-prompt-r${r_idx + 1}-${slot + 1}.txt"), pp)
-                prompts.push(pp)
+                prompts.push(build_run_prompt(task_text, verify_cmd, ws.base_sha, r_idx, slot, start_from_leader, "", last_failure, board_notes, lessons_used))
                 slot += 1
             }
             round_res = run_round_parallel(run_dir, ws_b64_path, run_id, r_idx, prompts, ws.path, ws.base_sha, verify_cmd, protect_globs, h_providers, h_models, h_names, size, ttl, start_patch)
