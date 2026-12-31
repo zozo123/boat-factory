@@ -82,9 +82,10 @@ if [ -n "$bad_prod" ]; then
   echo "FAIL: non-Blood file(s) in boatfactory/: $bad_prod" >&2
   exit 1
 fi
+# site/ is the public documentation website, not product code. Product files stay Blood-only.
 # packaging/npm/boatfactory.js is only a distribution wrapper: it downloads, verifies and runs
 # the released Blood CLI for npm users. The CLI itself remains 100% Blood.
-bad_lang=$(git -C "$ROOT" ls-files --cached --others --exclude-standard | grep -E '\.(py|js|ts|tsx|jsx|html|css)$' | grep -vxF packaging/npm/boatfactory.js || true)
+bad_lang=$(git -C "$ROOT" ls-files --cached --others --exclude-standard | grep -E '\.(py|js|ts|tsx|jsx|html|css)$' | grep -vE '^site/' | grep -vxF packaging/npm/boatfactory.js || true)
 if [ -n "$bad_lang" ]; then
   echo "FAIL: forbidden non-Blood product/UI file(s) in repo: $bad_lang" >&2
   exit 1

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 230" role="img" aria-labelledby="fn-title fn-desc">
+  <title id="fn-title">Two final checks</title>
+  <desc id="fn-desc">After a patch passes the first checker, two freshly booted checker Boats apply the same patch. Both must pass, both must run at least one test, and neither is the writer Boat.</desc>
+  <rect width="860" height="230" fill="#fffdf8"/>
+  <g font-family="Inter, system-ui, sans-serif" fill="#1a2118" font-size="14">
+    <rect x="24" y="80" width="170" height="70" rx="10" fill="#efe6d6" stroke="#1f6b4a"/>
+    <text x="109" y="110" text-anchor="middle">Held patch</text>
+    <text x="109" y="130" text-anchor="middle" font-size="12">from the writer</text>
+    <path d="M194 115h36" stroke="#1f6b4a" stroke-width="2"/>
+    <rect x="230" y="30" width="250" height="70" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <text x="355" y="60" text-anchor="middle">Final checker 1</text>
+    <text x="355" y="80" text-anchor="middle" font-size="12">fresh Boat, no secrets</text>
+    <rect x="230" y="130" width="250" height="70" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <text x="355" y="160" text-anchor="middle">Final checker 2</text>
+    <text x="355" y="180" text-anchor="middle" font-size="12">fresh Boat, no secrets</text>
+    <path d="M480 65h50v50" fill="none" stroke="#1f6b4a" stroke-width="2"/>
+    <path d="M480 165h50v-50" fill="none" stroke="#1f6b4a" stroke-width="2"/>
+    <path d="M530 115h40" stroke="#1f6b4a" stroke-width="2"/>
+    <rect x="570" y="80" width="260" height="70" rx="10" fill="#efe6d6" stroke="#1f6b4a"/>
+    <text x="700" y="110" text-anchor="middle">Both must pass</text>
+    <text x="700" y="130" text-anchor="middle" font-size="12">and run at least one test</text>
+  </g>
+</svg>

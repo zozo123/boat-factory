@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boat factory | low-maintenance CLI for checked coding patches</title>
+  <meta name="description" content="Boat factory is a Blood CLI that has a coding agent write a patch in one Boat sandbox and checks it in separate sandboxes. A person approves the version that passed.">
+  <meta name="author" content="Yossi Eliaz">
+  <link rel="canonical" href="https://zozo123.github.io/boat-factory/">
+  <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Boat factory">
+  <meta property="og:title" content="Boat factory | low-maintenance CLI for checked coding patches">
+  <meta property="og:description" content="A coding agent writes a patch in one Boat. Separate Boats check it. A person approves the exact version that passed.">
+  <meta property="og:url" content="https://zozo123.github.io/boat-factory/">
+  <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Boat factory: a CLI that writes a patch in one Boat and checks it in separate Boats.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Boat factory | low-maintenance CLI for checked coding patches">
+  <meta name="twitter:description" content="A coding agent writes a patch in one Boat. Separate Boats check it. A person approves the exact version that passed.">
+  <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Boat factory",
+    "alternateName": "Boatfactory",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": ["Windows", "macOS", "Linux"],
+    "url": "https://zozo123.github.io/boat-factory/",
+    "downloadUrl": "https://github.com/zozo123/boat-factory/releases/latest",
+    "codeRepository": "https://github.com/zozo123/boat-factory",
+    "softwareVersion": "12.1.0",
+    "author": { "@type": "Person", "name": "Yossi Eliaz", "url": "https://github.com/zozo123" },
+    "description": "A Blood CLI that has AI coding agents write a patch in one Boat sandbox and checks it in separate sandboxes, so the agent cannot grade its own work."
+  }
+  </script>
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site">
+    <div class="wrap bar">
+      <a class="brand" href="./">Boat factory</a>
+      <nav class="primary" aria-label="Primary">
+        <a href="./" aria-current="page">Home</a>
+        <a href="demos/">Demos</a>
+        <a href="how-it-works/">How it works</a>
+        <a href="results/">Results</a>
+        <a href="cost/">Cost</a>
+        <a href="compare/">Compare</a>
+        <a href="paradigms/">Paradigms</a>
+        <a href="why/">Why it is worth it</a>
+        <button class="theme-btn" type="button" data-theme-toggle hidden>Dark mode</button>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    <section class="hero">
+      <div>
+        <h1>Boat factory</h1>
+        <p class="tagline"><strong>Boat factory is your low-maintenance, affordable BFF</strong></p>
+        <p class="why-line">Why: a coding agent writes a patch, separate Boats check it, and you approve the exact version that passed.</p>
+        <p class="lede">Boat factory is a CLI, written in Blood, that has AI coding agents write a patch in one boat.dev sandbox (a Boat) and checks it in separate sandboxes, so the agent cannot grade its own work, and a person approves the exact version that passed.</p>
+        <div class="cta-row">
+          <a class="btn" href="#install">Install</a>
+          <a class="btn secondary" href="https://github.com/zozo123/boat-factory">Star on GitHub</a>
+          <a class="btn secondary" href="demos/">Watch demos</a>
+        </div>
+      </div>
+      <img class="banner" src="img/banner.jpg" width="1376" height="768" alt="A wooden boat workshop on a dock at sunset, with a small boat and a lantern.">
+    </section>
+
+    <section id="install">
+      <h2>Install</h2>
+      <p>Channels below were checked on 31 December 2026. A channel is listed as ready only if that check worked and installed the newest release, then v12.1.0. Live runs need <code>git</code> and a <code>BOAT_API_KEY</code> from <a href="https://boat.dev">boat.dev</a>.</p>
+      <div class="install-list">
+        <div class="install-row">
+          <strong>curl | sh</strong>
+          <code>curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh</code>
+          <button class="copy-btn" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh" hidden>Copy</button>
+        </div>
+        <div class="install-row">
+          <strong>Homebrew</strong>
+          <code>brew install zozo123/tap/boatfactory</code>
+          <button class="copy-btn" type="button" data-copy="brew install zozo123/tap/boatfactory" hidden>Copy</button>
+        </div>
+        <div class="install-row">
+          <strong>Scoop</strong>
+          <code>scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket; scoop install boatfactory</code>
+          <button class="copy-btn" type="button" data-copy="scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket; scoop install boatfactory" hidden>Copy</button>
+        </div>
+        <div class="install-row">
+          <strong>Nix</strong>
+          <code>nix run github:zozo123/boat-factory -- version</code>
+          <button class="copy-btn" type="button" data-copy="nix run github:zozo123/boat-factory -- version" hidden>Copy</button>
+        </div>
+        <div class="install-row">
+          <strong>GitHub release</strong>
+          <code>curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-amd64</code>
+          <button class="copy-btn" type="button" data-copy="curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-amd64" hidden>Copy</button>
+        </div>
+        <div class="install-row">
+          <strong>winget</strong>
+          <span><code>winget install --id Zozo123.Boatfactory --exact</code> — pending Microsoft review</span>
+          <span class="badge coming">Coming soon</span>
+        </div>
+        <div class="install-row">
+          <strong>npx</strong>
+          <span><code>npx boatfactory doctor</code> — npm package not published yet</span>
+          <span class="badge coming">Coming soon</span>
+        </div>
+        <div class="install-row">
+          <strong>irm | iex</strong>
+          <span><code>irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex</code> — script is published; this Linux check did not run the Windows installer</span>
+          <span class="badge coming">Coming soon</span>
+        </div>
+      </div>
+      <p>Checked and working on 31 December 2026, each installing or running v12.1.0: <code>install.sh</code>, Homebrew, Scoop hashes, and <code>nix run github:zozo123/boat-factory</code>. The Windows installer script is published; this Linux check did not run <code>irm | iex</code>. After a manual download, rename the binary to <code>boatfactory</code> and check it against <code>checksums.txt</code>.</p>
+      <p>Download one binary from the <a data-latest-release href="https://github.com/zozo123/boat-factory/releases/latest">latest GitHub release</a> (<span data-release-label>v12.1.0</span>), rename it to <code>boatfactory</code> (<code>boatfactory.exe</code> on Windows), and put it on your <code>PATH</code>.</p>
+      <div class="table-scroll">
+        <table data-install-table>
+          <thead>
+            <tr><th>System</th><th>File</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Windows x64</td><td data-asset="boatfactory-windows-amd64.exe"><a href="https://github.com/zozo123/boat-factory/releases/download/v12.1.0/boatfactory-windows-amd64.exe">boatfactory-windows-amd64.exe</a></td></tr>
+            <tr><td>Windows ARM64</td><td data-asset="boatfactory-windows-arm64.exe"><a href="https://github.com/zozo123/boat-factory/releases/download/v12.1.0/boatfactory-windows-arm64.exe">boatfactory-windows-arm64.exe</a></td></tr>
+            <tr><td>macOS, Apple Silicon</td><td data-asset="boatfactory-darwin-arm64"><a href="https://github.com/zozo123/boat-factory/releases/download/v12.1.0/boatfactory-darwin-arm64">boatfactory-darwin-arm64</a></td></tr>
+            <tr><td>macOS, Intel</td><td data-asset="boatfactory-darwin-amd64"><a href="https://github.com/zozo123/boat-factory/releases/download/v12.1.0/boatfactory-darwin-amd64">boatfactory-darwin-amd64</a></td></tr>
+            <tr><td>Linux x86_64</td><td data-asset="boatfactory-linux-amd64"><a href="https://github.com/zozo123/boat-factory/releases/download/v12.1.0/boatfactory-linux-amd64">boatfactory-linux-amd64</a></td></tr>
+            <tr><td>Linux ARM64</td><td data-asset="boatfactory-linux-arm64"><a href="https://github.com/zozo123/boat-factory/releases/download/v12.1.0/boatfactory-linux-arm64">boatfactory-linux-arm64</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <pre><code>boatfactory version
+boatfactory doctor</code></pre>
+    </section>
+
+    <section>
+      <h2>Demos</h2>
+      <p>These GIFs were recorded with charmbracelet/vhs from the real v12.0.0 Linux binary. The held-run clip is a labeled replay of README table rows. The repository does not include a full evidence-summary transcript, so none is invented here.</p>
+      <div class="demo-grid">
+        <figure class="figure">
+          <img src="img/demos/install.gif" width="1100" height="520" alt="Terminal recording: download the Linux binary from the latest GitHub release and print boatfactory v12.0.0.">
+          <figcaption>Install from the latest GitHub release, then <code>boatfactory version</code>.</figcaption>
+        </figure>
+        <figure class="figure">
+          <img src="img/demos/doctor.gif" width="1200" height="520" alt="Terminal recording of boatfactory doctor --offline showing five passing checks.">
+          <figcaption><code>boatfactory doctor --offline</code> on the real v12.0.0 binary.</figcaption>
+        </figure>
+      </div>
+      <p><a href="demos/">All demos, including help, a dry run, and the held-run replay</a></p>
+    </section>
+
+    <section class="cards">
+      <article class="card">
+        <h2>How it works</h2>
+        <p>One run loop: write, check, two final checks, then a person.</p>
+        <p><a href="how-it-works/">See the diagrams</a></p>
+      </article>
+      <article class="card">
+        <h2>Results</h2>
+        <p>v12.0.0 held 14 of 15 real bug-fix tasks. One real failure remains.</p>
+        <p><a href="results/">Read the numbers</a></p>
+      </article>
+      <article class="card">
+        <h2>Cost</h2>
+        <p>Estimate Boat VM time from public boat.dev prices. Labeled as an estimate.</p>
+        <p><a href="cost/">Open the calculator</a></p>
+      </article>
+    </section>
+  </main>
+  <footer class="site">
+    <div class="wrap">
+      <p>By Yossi Eliaz. Source: <a href="https://github.com/zozo123/boat-factory">github.com/zozo123/boat-factory</a>.</p>
+    </div>
+  </footer>
+  <script src="js/site.js"></script>
+</body>
+</html>

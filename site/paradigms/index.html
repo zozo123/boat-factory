@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paradigms | what Boat factory learns from build systems</title>
+  <meta name="description" content="How Boat factory borrows from Bazel hermetic builds and the action cache, remote execution, Spark speculative execution, Spark lineage and retries, and Google TAP-style presubmit.">
+  <meta name="author" content="Yossi Eliaz">
+  <link rel="canonical" href="https://zozo123.github.io/boat-factory/paradigms/">
+  <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Paradigms: what Boat factory learns from build systems">
+  <meta property="og:description" content="Bazel, Spark, and TAP ideas, marked as shipped or still coming after v12.1.0.">
+  <meta property="og:url" content="https://zozo123.github.io/boat-factory/paradigms/">
+  <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Paradigms: what Boat factory learns from build systems">
+  <meta name="twitter:description" content="Bazel, Spark, and TAP ideas, marked as shipped or still coming after v12.1.0.">
+  <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <link rel="stylesheet" href="../css/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site">
+    <div class="wrap bar">
+      <a class="brand" href="../">Boat factory</a>
+      <nav class="primary" aria-label="Primary">
+        <a href="../">Home</a>
+        <a href="../demos/">Demos</a>
+        <a href="../how-it-works/">How it works</a>
+        <a href="../results/">Results</a>
+        <a href="../cost/">Cost</a>
+        <a href="../compare/">Compare</a>
+        <a href="./" aria-current="page">Paradigms</a>
+        <a href="../why/">Why it is worth it</a>
+        <button class="theme-btn" type="button" data-theme-toggle hidden>Dark mode</button>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    <h1>Paradigms</h1>
+    <p class="lede">What agent factories learn from build systems. A build system takes named inputs, runs work on machines, retries failures, and keeps a record of how a result was made. Boat factory uses the same ideas for coding patches.</p>
+    <p>Status below is from the repository on main at v12.1.0. v12.2 is not on main yet. When that release lands, this page should be updated from the README facts.</p>
+
+    <h2>Shipped and coming</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Idea</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Remote execution on Boats</td><td><span class="badge shipped">Shipped in v12.0.0</span></td></tr>
+          <tr><td>Independent checker Boats, TAP-style presubmit</td><td><span class="badge shipped">Shipped in v12.0.0</span></td></tr>
+          <tr><td>Receipt as lineage; same-Boat infra retry</td><td><span class="badge shipped">Shipped in v12.0.0</span></td></tr>
+          <tr><td>Checker uses a clean checkout and <code>noEnv=true</code></td><td><span class="badge shipped">Shipped in v12.0.0</span></td></tr>
+          <tr><td>One-line installers</td><td><span class="badge shipped">Shipped in v12.1.0</span></td></tr>
+          <tr><td>Speculative backup writer</td><td><span class="badge coming">Not in the v12.1.0 README</span></td></tr>
+          <tr><td>Content-addressed check cache</td><td><span class="badge coming">Not in the v12.1.0 README</span></td></tr>
+          <tr><td>Hermetic input record</td><td><span class="badge coming">Not in the v12.1.0 README</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small muted">The v12.1.0 README documents one-line installers. Speculative backup writer, content-addressed check cache, and hermetic input record are still not in the README, so they stay marked as coming.</p>
+
+    <h2>Bazel hermetic builds</h2>
+    <p><span class="badge shipped">Partial in v12.0.0</span> <span class="badge coming">Hermetic input record coming</span></p>
+    <p>A <strong>hermetic</strong> build uses named inputs and does not depend on leftover tools or files on the host. Bazel’s docs say that, given the same source and configuration, a hermetic build returns the same output because it is isolated from the host. See <a href="https://bazel.build/basics/hermeticity">Bazel: Hermeticity</a>.</p>
+    <p>Boat factory already checks a patch on a clean checkout in a Boat with no secrets. The coming <strong>hermetic input record</strong> is a stored list of the exact inputs that produced a check: commit, patch, test command, and related hashes, so a later run can see whether those inputs are the same.</p>
+    <figure class="figure">
+      <img src="../img/para-hermetic.svg" width="860" height="210" alt="Named inputs go into a checker Boat. The same inputs can be audited later.">
+      <figcaption>Hermetic inputs: name the commit, patch, and test command, and keep host leftovers out of the checker.</figcaption>
+    </figure>
+
+    <h2>Bazel action cache</h2>
+    <p><span class="badge coming">Content-addressed check cache not in the v12.1.0 README</span></p>
+    <p>Bazel’s <strong>action cache</strong> stores the result of a build step under a hash of that step’s inputs. If the inputs have not changed, the cached result can be reused. See <a href="https://bazel.build/remote/caching">Bazel: Remote Caching</a>.</p>
+    <p>For Boat factory, the same idea is a <strong>content-addressed check cache</strong>: hash the check inputs, and if that hash already has a recorded result, reuse it instead of booting another checker. That cache is not in v12.0.0. Today every check still runs.</p>
+    <figure class="figure">
+      <img src="../img/para-cache.svg" width="860" height="210" alt="Hash the inputs, look in the cache, reuse a hit or run the check on a miss, then store the result by hash.">
+      <figcaption>Same inputs give the same result, so reuse it. Coming: content-addressed check cache.</figcaption>
+    </figure>
+
+    <h2>Remote execution</h2>
+    <p><span class="badge shipped">Shipped in v12.0.0</span></p>
+    <p><strong>Remote execution</strong> means the work runs on other machines, not on your laptop. Bazel can send build and test actions to many remote machines. See <a href="https://bazel.build/remote/rbe">Bazel: Remote Execution Overview</a>.</p>
+    <p>Boat factory already does this with Boats. Your machine runs the CLI. Writer and checker work runs in hosted sandboxes. Several tasks can run in parallel, with a default of 2 and a cap of 4. Boats are deleted when the run finishes.</p>
+    <figure class="figure">
+      <img src="../img/para-remote.svg" width="860" height="220" alt="The CLI on your machine sends work to writer and checker Boats, then receives a held patch and deletes the Boats.">
+      <figcaption>Remote execution: run work on many remote machines, here Boats.</figcaption>
+    </figure>
+
+    <h2>Spark speculative execution</h2>
+    <p><span class="badge coming">Speculative backup writer not in the v12.1.0 README</span></p>
+    <p><strong>Speculative execution</strong> starts a backup copy of a slow task and keeps whichever copy finishes first. Spark documents this as <code>spark.speculation</code>: if tasks are running slowly, they can be re-launched. See <a href="https://spark.apache.org/docs/latest/configuration.html">Spark Configuration: spark.speculation</a>.</p>
+    <p>The coming <strong>speculative backup writer</strong> would start a second writer Boat when the first writer is slow, keep the first finished result, and stop the other Boat. v12.0.0 does not do this. It retries the same writer on the same Boat after an infra failure. That is a retry, not a backup copy running at the same time.</p>
+    <figure class="figure">
+      <img src="../img/para-speculate.svg" width="860" height="220" alt="A slow writer starts a backup writer. The first finished result wins and the other Boat is stopped.">
+      <figcaption>Start a backup copy of a slow task and take whichever finishes first. Coming: speculative backup writer.</figcaption>
+    </figure>
+
+    <h2>Spark lineage and retries</h2>
+    <p><span class="badge shipped">Shipped in v12.0.0</span></p>
+    <p><strong>Lineage</strong> is the record of how a result was produced. Spark remembers the transformations that built a dataset, so a lost piece can be recomputed from that record. See <a href="https://spark.apache.org/docs/latest/rdd-programming-guide.html">Spark RDD Programming Guide</a>.</p>
+    <p>Boat factory already writes a receipt: the patch hash, the commit, the two checker verdicts, the test command, Boat-seconds, and infra retries. If a writer hits a limit, stall, crash, or timeout, v12.0.0 retries that writer on the same Boat up to 3 times. The receipt is the lineage you can audit. A full replay command is not a separate shipped feature beyond running the task again from the recorded inputs you still have.</p>
+    <figure class="figure">
+      <img src="../img/para-lineage.svg" width="860" height="210" alt="Commit, writer patch, two checks, and a receipt form a lineage that can be audited or retried.">
+      <figcaption>Record how a result was produced so it can be checked again.</figcaption>
+    </figure>
+
+    <h2>Google TAP-style presubmit</h2>
+    <p><span class="badge shipped">Shipped in v12.0.0</span></p>
+    <p>A <strong>presubmit</strong> is an independent check that runs before a change is kept. Google’s TAP runs tests on a proposed change and reports pass or fail before the change is allowed in. See <a href="https://abseil.io/resources/swe-book/html/ch23.html">Software Engineering at Google, chapter 23</a> and <a href="https://testing.googleblog.com/2018/09/efficacy-presubmit.html">Google Testing Blog: Efficacy Presubmit</a>.</p>
+    <p>Boat factory already uses this pattern. After the writer finishes, separate checker Boats run your test command. The README maps this to hermetic CI and Google TAP. A person still decides whether to promote and apply. Boat factory does not merge for you.</p>
+    <figure class="figure">
+      <img src="../img/para-tap.svg" width="860" height="200" alt="The writer patch goes to independent checkers, then a person decides before apply.">
+      <figcaption>An independent check before merge. The writer does not grade the patch.</figcaption>
+    </figure>
+
+    <h2>One-line installers</h2>
+    <p><span class="badge shipped">Shipped in v12.1.0</span></p>
+    <p>The v12.1.0 README documents one-line installers: <code>curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh</code> on macOS and Linux, and <code>irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex</code> on Windows. The Linux installer was checked on 31 December 2026 and installed v12.1.0.</p>
+
+    <h2>Sources</h2>
+    <ul>
+      <li><a href="https://bazel.build/basics/hermeticity">Bazel hermeticity</a></li>
+      <li><a href="https://bazel.build/remote/caching">Bazel remote caching and the action cache</a></li>
+      <li><a href="https://bazel.build/remote/rbe">Bazel remote execution</a></li>
+      <li><a href="https://spark.apache.org/docs/latest/configuration.html">Spark configuration, including speculative execution</a></li>
+      <li><a href="https://spark.apache.org/docs/latest/rdd-programming-guide.html">Spark RDD programming guide, including lineage</a></li>
+      <li><a href="https://abseil.io/resources/swe-book/html/ch23.html">Software Engineering at Google, continuous integration and TAP</a></li>
+    </ul>
+  </main>
+  <footer class="site">
+    <div class="wrap">
+      <p>By Yossi Eliaz. <a href="../">Home</a></p>
+    </div>
+  </footer>
+  <script src="../js/site.js"></script>
+</body>
+</html>

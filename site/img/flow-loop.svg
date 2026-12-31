@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 220" role="img" aria-labelledby="loop-title loop-desc">
+  <title id="loop-title">One run loop</title>
+  <desc id="loop-desc">A task goes to a writer Boat, then a checker Boat. If the check fails, the run can try another round. If it passes, two final checker Boats run, then a person decides.</desc>
+  <rect width="920" height="220" fill="#fffdf8"/>
+  <g font-family="Inter, system-ui, sans-serif" font-size="14" fill="#1a2118">
+    <rect x="16" y="78" width="110" height="56" rx="10" fill="#efe6d6" stroke="#1f6b4a"/>
+    <text x="71" y="111" text-anchor="middle">Task</text>
+    <path d="M126 106h28" stroke="#1f6b4a" stroke-width="2" marker-end="url(#arr)"/>
+    <rect x="154" y="78" width="130" height="56" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <text x="219" y="104" text-anchor="middle">Writer Boat</text>
+    <text x="219" y="122" text-anchor="middle" font-size="12">writes a patch</text>
+    <path d="M284 106h28" stroke="#1f6b4a" stroke-width="2"/>
+    <rect x="312" y="78" width="140" height="56" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <text x="382" y="104" text-anchor="middle">Checker Boat</text>
+    <text x="382" y="122" text-anchor="middle" font-size="12">runs your tests</text>
+    <path d="M452 106h28" stroke="#1f6b4a" stroke-width="2"/>
+    <rect x="480" y="78" width="110" height="56" rx="10" fill="#efe6d6" stroke="#1f6b4a"/>
+    <text x="535" y="111" text-anchor="middle">Passed?</text>
+    <path d="M590 106h28" stroke="#1f6b4a" stroke-width="2"/>
+    <rect x="618" y="78" width="140" height="56" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <text x="688" y="104" text-anchor="middle">Two final checks</text>
+    <text x="688" y="122" text-anchor="middle" font-size="12">fresh Boats</text>
+    <path d="M758 106h28" stroke="#1f6b4a" stroke-width="2"/>
+    <rect x="786" y="78" width="118" height="56" rx="10" fill="#efe6d6" stroke="#1f6b4a"/>
+    <text x="845" y="104" text-anchor="middle">Person</text>
+    <text x="845" y="122" text-anchor="middle" font-size="12">approves</text>
+    <path d="M535 134v36H219v-36" fill="none" stroke="#8a3b12" stroke-width="2"/>
+    <text x="377" y="188" text-anchor="middle" fill="#8a3b12">fail: next round, with a handoff note</text>
+  </g>
+</svg>

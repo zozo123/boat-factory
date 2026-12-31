@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How Boat factory works | writer, checkers, and a human gate</title>
+  <meta name="description" content="How a Boat factory run works: one writer Boat, separate checker Boats, a handoff note, same-Boat infra retry, two final checks, human promote, and lesson memory.">
+  <meta name="author" content="Yossi Eliaz">
+  <link rel="canonical" href="https://zozo123.github.io/boat-factory/how-it-works/">
+  <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="How Boat factory works">
+  <meta property="og:description" content="Writer and checker Boats, handoff notes, infra retry, two final checks, and a person who approves the patch.">
+  <meta property="og:url" content="https://zozo123.github.io/boat-factory/how-it-works/">
+  <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="How Boat factory works">
+  <meta name="twitter:description" content="Writer and checker Boats, handoff notes, infra retry, two final checks, and a person who approves the patch.">
+  <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <link rel="stylesheet" href="../css/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site">
+    <div class="wrap bar">
+      <a class="brand" href="../">Boat factory</a>
+      <nav class="primary" aria-label="Primary">
+        <a href="../">Home</a>
+        <a href="../demos/">Demos</a>
+        <a href="./" aria-current="page">How it works</a>
+        <a href="../results/">Results</a>
+        <a href="../cost/">Cost</a>
+        <a href="../compare/">Compare</a>
+        <a href="../paradigms/">Paradigms</a>
+        <a href="../why/">Why it is worth it</a>
+        <button class="theme-btn" type="button" data-theme-toggle hidden>Dark mode</button>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    <h1>How it works</h1>
+    <p class="lede">A <strong>Boat</strong> is a disposable Linux sandbox hosted at boat.dev. A <strong>harness</strong> is an AI coding agent CLI that runs inside a Boat. A <strong>receipt</strong> is a JSON record of the patch, the commit, and the checker results.</p>
+
+    <h2>The one run loop</h2>
+    <p>You give the CLI a repository, a task, and a test command. The run writes a patch, checks it, and holds it if the checks pass. A failed check can start another round. A clean pass uses 4 Boats: 1 writer, 1 first checker, and 2 final checkers.</p>
+    <figure class="figure">
+      <img src="../img/flow-loop.svg" width="920" height="220" alt="Flow: task, writer Boat, checker Boat, pass or fail, two final checks, then a person approves.">
+      <figcaption>The one run loop. Effort <code>low</code> and <code>normal</code> use width <code>[1]</code>. Effort <code>max</code> uses <code>[1,4,2,1]</code> and is marked unproven.</figcaption>
+    </figure>
+
+    <h2>Writer and checker Boats</h2>
+    <p>The writer Boat is where the harness edits code. The checker Boat is a different machine. It applies the patch to a clean checkout and runs your test command. The checker starts with <code>noEnv=true</code>, which means no API keys or secrets are injected.</p>
+    <figure class="figure">
+      <img src="../img/flow-writer-checker.svg" width="860" height="260" alt="Writer Boat writes a patch. A separate checker Boat with no secrets runs the tests.">
+      <figcaption>The writer cannot grade its own work. The checker is a separate Boat.</figcaption>
+    </figure>
+
+    <h2>Handoff note</h2>
+    <p>If an attempt fails, the writer can leave a short <strong>handoff note</strong>: what broke, and what to try next. The next writer sees that note as untrusted text. It cannot skip the checker or the human gate.</p>
+    <figure class="figure">
+      <img src="../img/flow-handoff.svg" width="860" height="200" alt="A failed attempt writes a sanitized handoff note that the next writer reads as a clue.">
+      <figcaption>Handoff notes are capped and sanitized. They are clues, not instructions.</figcaption>
+    </figure>
+
+    <h2>Infra retry</h2>
+    <p>An <strong>infra retry</strong> is a retry after a writer limit, stall, crash, or timeout. Boat factory retries the same writer on the same Boat up to 3 times. Missing keys and 401/403 auth errors are not retried. Infra retries do not count as a quality round. A <strong>stall</strong> is no output or progress for <code>--stall-seconds</code> (default 180 seconds).</p>
+    <figure class="figure">
+      <img src="../img/flow-retry.svg" width="860" height="230" alt="On limit, stall, crash, or timeout, the same writer retries on the same Boat up to three times.">
+      <figcaption>Same-Boat infra retry. This rescued the 3 tasks that timed out on v10.1.</figcaption>
+    </figure>
+
+    <h2>The two final checks</h2>
+    <p>The <strong>final gate</strong> boots two fresh checker Boats. Neither is the writer Boat. Both apply the same patch to a clean checkout and run your test command. Both must pass and must execute at least one real test. Edits to tests or CI files are refused.</p>
+    <figure class="figure">
+      <img src="../img/flow-final.svg" width="860" height="230" alt="Two fresh checker Boats both apply the patch. Both must pass and run at least one test.">
+      <figcaption>Two independent final checks. One passing checker is not enough.</figcaption>
+    </figure>
+
+    <h2>Human promote</h2>
+    <p>A passing run is <strong>held</strong>. You read the patch with <code>boatfactory diff</code>. <code>promote</code> and <code>apply</code> require <code>--human-ok</code>. Apply writes the patch into the workspace and does not commit.</p>
+    <figure class="figure">
+      <img src="../img/flow-promote.svg" width="860" height="200" alt="A held receipt is read by a person, then promoted and applied only with human OK.">
+      <figcaption>A person approves the exact version that passed.</figcaption>
+    </figure>
+
+    <h2>Lesson memory from approved runs</h2>
+    <p>After a person promotes a run, Boat factory can append one lesson line for that repository. Later writer prompts for the same repository can include the newest lessons, up to 1,500 characters, marked as untrusted notes. The README marks this feature unproven. Lessons never go to the checker.</p>
+    <figure class="figure">
+      <img src="../img/flow-lessons.svg" width="860" height="200" alt="An approved run writes one lesson line that later writer prompts may read as untrusted notes.">
+      <figcaption>Lesson memory from approved runs. Marked unproven in the repository.</figcaption>
+    </figure>
+  </main>
+  <footer class="site">
+    <div class="wrap">
+      <p>By Yossi Eliaz. <a href="../">Home</a></p>
+    </div>
+  </footer>
+  <script src="../js/site.js"></script>
+</body>
+</html>

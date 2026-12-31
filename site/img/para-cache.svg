@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 210" role="img" aria-labelledby="ch-title ch-desc">
+  <title id="ch-title">Action cache</title>
+  <desc id="ch-desc">If the same inputs were already checked, reuse the stored result. If any input changed, run the check again.</desc>
+  <rect width="860" height="210" fill="#fffdf8"/>
+  <g font-family="Inter, system-ui, sans-serif" fill="#1a2118" font-size="14">
+    <rect x="24" y="70" width="180" height="70" rx="10" fill="#efe6d6" stroke="#1f6b4a"/>
+    <text x="114" y="100" text-anchor="middle">Hash the inputs</text>
+    <text x="114" y="120" text-anchor="middle" font-size="12">commit, patch, tests</text>
+    <path d="M204 105h40" stroke="#1f6b4a" stroke-width="2"/>
+    <rect x="244" y="70" width="180" height="70" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <text x="334" y="100" text-anchor="middle">Look in the cache</text>
+    <text x="334" y="120" text-anchor="middle" font-size="12">same hash?</text>
+    <path d="M424 90h50" stroke="#1f6b4a" stroke-width="2"/>
+    <path d="M424 120h50" stroke="#8a3b12" stroke-width="2"/>
+    <rect x="474" y="30" width="170" height="60" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <text x="559" y="65" text-anchor="middle">Hit: reuse result</text>
+    <rect x="474" y="120" width="170" height="60" rx="10" fill="#efe6d6" stroke="#8a3b12"/>
+    <text x="559" y="155" text-anchor="middle">Miss: run check</text>
+    <path d="M644 60h40v90h-40" fill="none" stroke="#1f6b4a" stroke-width="2"/>
+    <rect x="684" y="70" width="150" height="70" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <text x="759" y="110" text-anchor="middle">Store by hash</text>
+  </g>
+</svg>

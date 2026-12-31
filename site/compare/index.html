@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compare Boat factory with other ways to run coding agents</title>
+  <meta name="description" content="An honest comparison of Boat factory, a single agent on a laptop or CI, local Docker agents, and other hosted agent sandboxes: isolation, self-grading, cost, setup, evidence, and a human gate.">
+  <meta name="author" content="Yossi Eliaz">
+  <link rel="canonical" href="https://zozo123.github.io/boat-factory/compare/">
+  <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Compare Boat factory with other agent setups">
+  <meta property="og:description" content="Isolation, self-grading, cost, setup, evidence, and a human gate, compared by approach.">
+  <meta property="og:url" content="https://zozo123.github.io/boat-factory/compare/">
+  <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Compare Boat factory with other agent setups">
+  <meta name="twitter:description" content="Isolation, self-grading, cost, setup, evidence, and a human gate, compared by approach.">
+  <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <link rel="stylesheet" href="../css/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site">
+    <div class="wrap bar">
+      <a class="brand" href="../">Boat factory</a>
+      <nav class="primary" aria-label="Primary">
+        <a href="../">Home</a>
+        <a href="../demos/">Demos</a>
+        <a href="../how-it-works/">How it works</a>
+        <a href="../results/">Results</a>
+        <a href="../cost/">Cost</a>
+        <a href="./" aria-current="page">Compare</a>
+        <a href="../paradigms/">Paradigms</a>
+        <a href="../why/">Why it is worth it</a>
+        <button class="theme-btn" type="button" data-theme-toggle hidden>Dark mode</button>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    <h1>Comparison and paradigms</h1>
+    <p class="lede">This table compares approaches, not named products. A given laptop, CI job, Docker setup, or hosted sandbox can be stricter or looser than the usual case. For the build-system ideas behind Boat factory, see <a href="../paradigms/">Paradigms</a>.</p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Row</th>
+            <th>Boat factory</th>
+            <th>Single agent on your laptop or CI</th>
+            <th>Agents in Docker locally</th>
+            <th>Other hosted agent sandboxes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th>Isolation</th>
+            <td>Each attempt runs in a disposable Boat. Checker Boats are separate machines with no secrets injected.</td>
+            <td>The agent usually shares the machine, files, and often the same credentials as you.</td>
+            <td>A container can separate the process from the host. Isolation depends on how the container is started and what is mounted.</td>
+            <td>A hosted sandbox can isolate the agent from your laptop. Isolation depends on that service’s defaults and on whether checkers are separate.</td>
+          </tr>
+          <tr>
+            <th>The agent cannot grade itself</th>
+            <td>Yes. Separate checker Boats apply the patch and run the tests. The writer is not a checker.</td>
+            <td>Often no. The same agent session can edit tests or report that the work passed.</td>
+            <td>Only if you add a second container that the writer cannot control.</td>
+            <td>Only if the setup uses a checker the writer cannot control. A sandbox alone does not provide that.</td>
+          </tr>
+          <tr>
+            <th>Cost</th>
+            <td>Boat VM time, billed per second, plus the model API. Default size is <code>small</code> at $0.018/hour from public boat.dev prices on 31 December 2026. The repo does not publish a dollar cost per benchmark task.</td>
+            <td>Your machine time, plus the model API. CI minutes if the agent runs there.</td>
+            <td>Your machine time, plus the model API. No hosted sandbox bill unless you add one.</td>
+            <td>That host’s sandbox price, plus the model API. Prices differ by provider and were not compared here.</td>
+          </tr>
+          <tr>
+            <th>Setup</th>
+            <td>One native binary, <code>git</code>, and a Boat API key. No Blood toolchain on the product path.</td>
+            <td>Install the agent on the machine you already use. Lowest extra setup.</td>
+            <td>Install Docker, write or copy a container recipe, and keep images updated.</td>
+            <td>Create an account, keys, and whatever CLI or SDK that host requires.</td>
+          </tr>
+          <tr>
+            <th>Evidence</th>
+            <td>A receipt records the patch hash, commit, two checker verdicts, and the test command. Tampered receipts are refused.</td>
+            <td>Usually a chat log or a local diff. Easy to lose or to mix with later edits.</td>
+            <td>You can save logs if you set that up. The container does not create a receipt by itself.</td>
+            <td>Depends on the host. Some keep session logs. A log is not the same as a two-checker receipt.</td>
+          </tr>
+          <tr>
+            <th>Human gate</th>
+            <td>A passing patch is held. Promote and apply require <code>--human-ok</code>. The tool does not commit.</td>
+            <td>You can review before commit if you choose to. Nothing in the usual loop forces that pause.</td>
+            <td>Same as a laptop unless you add a review step.</td>
+            <td>Depends on the workflow around the sandbox. The sandbox itself does not approve a patch.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+  <footer class="site">
+    <div class="wrap">
+      <p>By Yossi Eliaz. <a href="../paradigms/">Paradigms</a> · <a href="../">Home</a></p>
+    </div>
+  </footer>
+  <script src="../js/site.js"></script>
+</body>
+</html>
