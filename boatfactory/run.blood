@@ -244,11 +244,11 @@ pub fn parse_harnesses_list(raw: str, fallback: str, model: str) -> (Vec<str>, V
     (names, providers, models, "")
 }
 
-// Total Boat budget for a schedule, reserving FINAL_GATE_BOATS up front.
+// Total Boat budget for a schedule: each writer and its optional backup need a writer and checker, plus FINAL_GATE_BOATS.
 pub fn schedule_boat_budget(sched: Vec<i64>) -> i64 {
     let sum: i64 = 0
     for w in sched { sum += w }
-    FINAL_GATE_BOATS + 2 * sum
+    FINAL_GATE_BOATS + 4 * sum
 }
 
 // True when a failed attempt represents a real task failure (eligible for next round),
@@ -390,6 +390,55 @@ pub fn build_run_prompt(
     p
 }
 
+
+pub const SPECULATIVE_AFTER_S: i64 = 360
+
+fn attempt_file(run_id: str, kind: str, attempt_id: str) -> str needs { std.sys.Env } {
+    if run_id.trim() == "" || attempt_id.trim() == "" { return "" }
+    std.path.join(ledger_run_dir(run_id), "${kind}-${sanitize_id(attempt_id)}")
+}
+
+fn record_attempt_boat(run_id: str, attempt_id: str, boat_id: str) needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let p = attempt_file(run_id, "boats", attempt_id)
+    if p != "" { let _ = append_text_file(p, "${boat_id} ") }
+}
+
+fn set_attempt_phase(run_id: str, attempt_id: str, phase: str) needs { std.sys.Env, std.sys.Fs } {
+    let p = attempt_file(run_id, "phase", attempt_id)
+    if p != "" { let _ = write_text_file(p, phase) }
+}
+
+pub fn needs_backup(elapsed_s: i64, quiet_s: i64, stall_s: i64, phase: str) -> bool {
+    if phase == "checking" { return false }
+    elapsed_s >= SPECULATIVE_AFTER_S || (phase == "writing" && stall_s > 0 && quiet_s >= (if stall_s * 5 / 6 > 0 { stall_s * 5 / 6 } else { 1 }))
+}
+
+pub fn check_cache_key(base_sha: str, patch: str, verify_cmd: str, engine: str) -> str {
+    sha256_text("[${json_quote(base_sha)},${json_quote(sha256_text(patch))},${json_quote(verify_cmd)},${json_quote(engine)}]")
+}
+
+fn check_cache_path(key: str) -> str needs { std.sys.Env } {
+    std.path.join(std.path.join(ledger_root(), "cache"), "${key}.json")
+}
+
+fn cached_check(key: str) -> (bool, CheckerOutcome) needs { std.sys.Env, std.sys.Fs } {
+    let ck = CheckerOutcome {
+        sandbox_id: "", patch_applied: false, exit_code: -1, stdout: "", stderr: "",
+        no_credentials: false, compute_ok: false, infra_error: false, error: "", cleanup: "",
+    }
+    let text = read_or(check_cache_path(key), "")
+    if text == "" || json_str(text, "key") != key { return (false, ck) }
+    let result = json_str(text, "result")
+    if result != "pass" && result != "fail" { return (false, ck) }
+    ck.sandbox_id = "cached"
+    ck.patch_applied = true
+    ck.no_credentials = true
+    ck.exit_code = parse_i64_or(json_str(text, "exit_code"), -1)
+    ck.stdout = json_str(text, "detail")
+    ck.compute_ok = result == "pass" && ck.exit_code == 0
+    (true, ck)
+}
+
 pub fn run_checker_once(
     ws_b64: str,
     base_sha: str,
@@ -400,12 +449,14 @@ pub fn run_checker_once(
     run_id: str,
     writer_id: str,
     idem_key: str,
+    attempt_id: str,
 ) -> CheckerOutcome needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc } {
     let res = CheckerOutcome {
         sandbox_id: "", patch_applied: false, exit_code: -1, stdout: "", stderr: "",
         no_credentials: false, compute_ok: false, infra_error: false, error: "", cleanup: "",
     }
     let opts = default_boat_opts(true, "checker")
+    if attempt_id != "" { opts.role = "checker-${attempt_id}" }
     opts.size = size.clone()
     opts.ttl = ttl
     opts.run_id = run_id.clone()
@@ -415,6 +466,7 @@ pub fn run_checker_once(
     let id = c.body.clone()
     res.sandbox_id = id.clone()
     ledger_record_boat_id(run_id, id)
+    record_attempt_boat(run_id, attempt_id, id)
     if writer_id != "" && id == writer_id {
         res.error = "checker isolation violated: checker sandbox id matched writer sandbox id"
         res.infra_error = true
@@ -507,6 +559,10 @@ pub fn run_one_attempt(
 ) -> AttemptResult needs { std.sys.Host, std.os.Libc } {
     let att_t0 = now_unix_s()
     let res = empty_attempt(attempt_id)
+    let input_path = attempt_file(run_id, "input", attempt_id)
+    if input_path != "" {
+        let _ = write_text_file(input_path, "{\"harness\":${json_quote(harness)},\"provider\":${json_quote(provider)},\"model\":${json_quote(resolved_model)}}")
+    }
     let wopts = default_boat_opts(false, "writer-${attempt_id}")
     wopts.size = size.clone()
     wopts.ttl = ttl
@@ -519,6 +575,7 @@ pub fn run_one_attempt(
     res.writer_boat = wid.clone()
     res.boats_created.push(wid.clone())
     ledger_record_boat_id(run_id, wid)
+    record_attempt_boat(run_id, attempt_id, wid)
     let wready = boat_wait_ready(wid)
     if wready != "" {
         res.failure_reason = "writer wait ready failed: ${wready}"
@@ -548,10 +605,16 @@ pub fn run_one_attempt(
     let w_kind = "ok"
     let w_err = ""
     let retry: i64 = 0
+    let progress_path = attempt_file(run_id, "progress", attempt_id)
     while retry <= INFRA_MAX_RETRIES {
-        let turn = boat_prompt_turn(wid, cur_prompt, provider, resolved_model, use_new, stall_s, DEFAULT_WRITER_WALL_S)
+        if progress_path != "" { let _ = write_text_file(progress_path, "${now_unix_s()}") }
+        set_attempt_phase(run_id, attempt_id, "writing")
+        let turn = boat_prompt_turn(wid, cur_prompt, provider, resolved_model, use_new, stall_s, DEFAULT_WRITER_WALL_S, progress_path)
         res.tokens_in += turn.tokens_in
         res.tokens_out += turn.tokens_out
+        if progress_path != "" {
+            let _ = write_text_file("${progress_path}.usage", "${res.tokens_in} ${res.tokens_out} ${turn.model}")
+        }
         if turn.failure_kind == "ok" {
             w_ok = true
             w_kind = "ok"
@@ -577,6 +640,7 @@ pub fn run_one_attempt(
         }
         break
     }
+    set_attempt_phase(run_id, attempt_id, "checking")
     if !w_ok {
         res.failure_kind = w_kind.clone()
         res.failure_reason = "writer ${w_kind}: ${short(w_err, 220)}"
@@ -588,7 +652,7 @@ pub fn run_one_attempt(
     }
     let (sr_ok, sr_sum, sr_files, sr_why) = parse_structured_result(final_reply)
     if !sr_ok {
-        let rem = boat_prompt_turn(wid, "Reply with only one JSON object: {\"summary\": \"<one line>\", \"files\": [\"<path>\"], \"why\": \"<one line>\"}", provider, resolved_model, false, 45, 60)
+        let rem = boat_prompt_turn(wid, "Reply with only one JSON object: {\"summary\": \"<one line>\", \"files\": [\"<path>\"], \"why\": \"<one line>\"}", provider, resolved_model, false, 45, 60, "")
         res.tokens_in += rem.tokens_in
         res.tokens_out += rem.tokens_out
         if rem.failure_kind == "ok" {
@@ -604,7 +668,7 @@ pub fn run_one_attempt(
     if xerr != "" {
         res.failure_kind = "crash"
         res.failure_reason = "patch extract failed: ${xerr}"
-        res.infra_error = xinfra || true
+        res.infra_error = true
         if boat_stop_and_delete(wid) == "deleted" { res.boats_stopped.push(wid.clone()) }
         res.boat_s += now_unix_s() - wb_t0
         res.wall_s = now_unix_s() - att_t0
@@ -631,9 +695,20 @@ pub fn run_one_attempt(
     res.patch_sha = sha256_text(clean_p)
 
     let ck_t0 = now_unix_s()
-    let ck = run_checker_once(ws_b64, base_sha, clean_p, verify_cmd, size, ttl, run_id, wid, run_boat_key(run_id, "c-${attempt_id}"))
-    res.boat_s += now_unix_s() - ck_t0
-    if ck.sandbox_id != "" {
+    let cache_key = check_cache_key(base_sha, clean_p, verify_cmd, engine_commit())
+    let (cache_hit, cached) = cached_check(cache_key)
+    let ck = if cache_hit { cached } else { run_checker_once(ws_b64, base_sha, clean_p, verify_cmd, size, ttl, run_id, wid, run_boat_key(run_id, "c-${attempt_id}"), attempt_id) }
+    if !cache_hit { res.boat_s += now_unix_s() - ck_t0 }
+    if !cache_hit && ck.error == "" && !ck.infra_error && ck.exit_code >= 0 && ck.patch_applied && ck.no_credentials && !output_ran_zero_tests(ck.stdout, ck.stderr) {
+        let cache_result = if checker_passed(ck) { "pass" } else { "fail" }
+        let detail = short("${ck.stdout.trim()} ${ck.stderr.trim()}".trim(), 12000)
+        let exit_text = "${ck.exit_code}"
+        let entry = "{\"key\":${json_quote(cache_key)},\"result\":${json_quote(cache_result)},\"exit_code\":${json_quote(exit_text)},\"detail\":${json_quote(detail)}}"
+        let _ = write_text_file(check_cache_path(cache_key), entry)
+    }
+    if cache_hit {
+        res.checker_boat = "cached"
+    } else if ck.sandbox_id != "" {
         res.checker_boat = ck.sandbox_id.clone()
         res.boats_created.push(ck.sandbox_id.clone())
         if ck.cleanup == "deleted" { res.boats_stopped.push(ck.sandbox_id.clone()) }
@@ -739,51 +814,187 @@ pub fn cmd_run_attempt(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc }
         let c = std.json.Cursor.new(std.bytes.of_str(text))
         protect_globs = parse_str_array(c, "protect_globs")?
     } catch { std.json.Bad { .. } => () }
-    let res = run_one_attempt(run_id, attempt_id, ws_path, base_sha, ws_b64, prompt_text, verify_cmd, protect_globs, provider, resolved_model, harness, size, ttl, stall_s, start_patch)
+    let actual_id = if args.contains("--backup") { "${attempt_id}-backup".clone() } else { attempt_id.clone() }
+    let res = run_one_attempt(run_id, actual_id, ws_path, base_sha, ws_b64, prompt_text, verify_cmd, protect_globs, provider, resolved_model, harness, size, ttl, stall_s, start_patch)
     let _ = write_text_file(out_p, attempt_to_json(res))
     0
+}
+
+fn attempt_finished(path: str, pid: i64) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if pid <= 0 || !is_pid_alive(pid) { return true }
+    exists(path) && read_or(path, "").ends_with("}\n")
+}
+
+fn attempt_boats(run_id: str, aid: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let ids: Vec<str> = []
+    let p = attempt_file(run_id, "boats", aid)
+    if p != "" {
+        for b in read_or(p, "").split(" ") {
+            if b.trim() != "" && !ids.contains(b) { ids.push(b.trim().clone()) }
+        }
+    }
+    ids
+}
+
+fn stop_attempt(run_id: str, aid: str, pid: i64) needs { std.sys.Host, std.os.Libc } {
+    if pid > 0 && is_pid_alive(pid) {
+        let _ = kill_pid(pid)
+        if is_pid_alive(pid) { sleep_s(1) }
+        if is_pid_alive(pid) { let _ = native_signal(pid, 9) }
+    }
+    let known = attempt_boats(run_id, aid)
+    let (live, list_err) = boat_list_managed()
+    if list_err == "" {
+        for mb in live {
+            if run_id != "" && mb.run_id == run_id && (known.contains(mb.id) || mb.role == "writer-${aid}" || mb.role == "checker-${aid}") {
+                if !known.contains(mb.id) {
+                    ledger_record_boat_id(run_id, mb.id)
+                    record_attempt_boat(run_id, aid, mb.id)
+                }
+                let _ = boat_stop_and_delete(mb.id)
+            }
+        }
+    } else {
+        for b in known {
+            if !boat_confirm_deleted(b) { let _ = boat_stop_and_delete(b) }
+        }
+    }
+}
+
+fn stopped_attempt(run_id: str, aid: str, path: str, started: i64) -> AttemptResult needs { std.sys.Host, std.os.Libc } {
+    let text = read_or(path, "")
+    if text.ends_with("}\n") { return attempt_from_json(text, aid) }
+    let a = empty_attempt(aid)
+    a.infra_error = true
+    a.failure_kind = "timeout"
+    a.failure_reason = "attempt stopped"
+    a.wall_s = now_unix_s() - started
+    a.boat_s = a.wall_s
+    let usage_path = attempt_file(run_id, "progress", aid)
+    let usage = read_or("${usage_path}.usage", "")
+    let parts = usage.split(" ")
+    if parts.len() >= 2 {
+        a.tokens_in = parse_i64_or(parts[0], 0)
+        a.tokens_out = parse_i64_or(parts[1], 0)
+    }
+    for b in attempt_boats(run_id, aid) {
+        a.boats_created.push(b.clone())
+        if boat_confirm_deleted(b) { a.boats_stopped.push(b.clone()) }
+    }
+    a
 }
 
 fn run_round_parallel(
     run_dir: str, ws_b64_path: str, run_id: str, round_idx: u64, prompts: Vec<str>,
     ws_path: str, base_sha: str, verify_cmd: str, protect_globs: Vec<str>,
     providers: Vec<str>, models: Vec<str>, harnesses: Vec<str>, size: str, ttl: i64, stall_s: i64, start_patch: str,
+    backup_slots: i64, as_json: bool,
 ) -> Vec<AttemptResult> needs { std.sys.Host, std.os.Libc } {
     let self_bin = resolve_self_bin()
     let pids: Vec<i64> = []
     let out_paths: Vec<str> = []
     let ids: Vec<str> = []
+    let backup_pids: Vec<i64> = []
+    let backup_started: Vec<i64> = []
+    let settled: Vec<bool> = []
+    let round_start = now_unix_s()
     let s: u64 = 0
     while s < prompts.len() {
         let aid = "r${round_idx + 1}-${s + 1}"
+        let hi = if prompts.len() == 1 { round_idx } else { s }
         let sp = std.path.join(run_dir, "spec-${aid}.json")
         let op = std.path.join(run_dir, "out-${aid}.json")
         let lp = std.path.join(run_dir, "log-${aid}.log")
-        let j = "{\"run_id\":${json_quote(run_id)},\"attempt_id\":${json_quote(aid)},\"ws_path\":${json_quote(ws_path)},\"base_sha\":${json_quote(base_sha)},\"ws_b64_path\":${json_quote(ws_b64_path)},\"prompt\":${json_quote(prompts[s])},\"verify_cmd\":${json_quote(verify_cmd)},\"protect_globs\":[${str_list_json(protect_globs)}],\"provider\":${json_quote(providers[s % providers.len()])},\"resolved_model\":${json_quote(models[s % models.len()])},\"harness\":${json_quote(harnesses[s % harnesses.len()])},\"size\":${json_quote(size)},\"ttl\":\"${ttl}\",\"stall_s\":\"${stall_s}\",\"start_patch\":${json_quote(start_patch)}}\n"
+        let j = "{\"run_id\":${json_quote(run_id)},\"attempt_id\":${json_quote(aid)},\"ws_path\":${json_quote(ws_path)},\"base_sha\":${json_quote(base_sha)},\"ws_b64_path\":${json_quote(ws_b64_path)},\"prompt\":${json_quote(prompts[s])},\"verify_cmd\":${json_quote(verify_cmd)},\"protect_globs\":[${str_list_json(protect_globs)}],\"provider\":${json_quote(providers[hi % providers.len()])},\"resolved_model\":${json_quote(models[hi % models.len()])},\"harness\":${json_quote(harnesses[hi % harnesses.len()])},\"size\":${json_quote(size)},\"ttl\":\"${ttl}\",\"stall_s\":\"${stall_s}\",\"start_patch\":${json_quote(start_patch)}}\n"
         let _ = write_text_file(sp, j)
         ids.push(aid.clone())
         out_paths.push(op.clone())
         let sp_res = spawn_detached(self_bin, ["__run-attempt", "--spec", sp, "--out", op], lp, false)
         if sp_res.ok { ledger_record_child_pid(run_id, sp_res.pid) }
         pids.push(if sp_res.ok { sp_res.pid } else { 0 })
+        backup_pids.push(-1)
+        backup_started.push(0)
+        settled.push(false)
         s += 1
     }
-    let waited: i64 = 0
-    while waited < ttl + 120 {
+
+    let backups_left = backup_slots
+    let limit = if ttl + 120 > 2 * (DEFAULT_WRITER_WALL_S + 600) { ttl + 120 } else { 2 * (DEFAULT_WRITER_WALL_S + 600) }
+    while now_unix_s() - round_start < limit {
         let done = true
         let i: u64 = 0
-        while i < out_paths.len() {
-            if !exists(out_paths[i]) && pids[i] > 0 && is_pid_alive(pids[i]) { done = false; break }
+        while i < ids.len() {
+            if !settled[i] {
+                let aid = ids[i].clone()
+                let bid = "${aid}-backup"
+                let bp = std.path.join(run_dir, "out-${bid}.json")
+                let p_done = attempt_finished(out_paths[i], pids[i])
+                let b_done = backup_pids[i] < 0 || attempt_finished(bp, backup_pids[i])
+                let p_pass = p_done && attempt_from_json(read_or(out_paths[i], ""), aid).passed
+                let b_pass = backup_pids[i] >= 0 && b_done && attempt_from_json(read_or(bp, ""), bid).passed
+                if p_pass || b_pass {
+                    if backup_pids[i] >= 0 {
+                        if p_pass && !b_done { stop_attempt(run_id, bid, backup_pids[i]) }
+                        else if !p_pass && !p_done { stop_attempt(run_id, aid, pids[i]) }
+                    }
+                    settled[i] = true
+                } else if p_done && b_done {
+                    settled[i] = true
+                } else if !p_done && backup_pids[i] < 0 && backups_left > 0 {
+                    let now = now_unix_s()
+                    let last = parse_i64_or(read_or(attempt_file(run_id, "progress", aid), ""), now)
+                    let phase = read_or(attempt_file(run_id, "phase", aid), "")
+                    if needs_backup(now - round_start, now - last, stall_s, phase) {
+                        let (wallet_ok, _) = check_wallet_ok_for_launch()
+                        if wallet_ok {
+                            let sp = std.path.join(run_dir, "spec-${aid}.json")
+                            let lp = std.path.join(run_dir, "log-${bid}.log")
+                            let spawned = spawn_detached(self_bin, ["__run-attempt", "--spec", sp, "--out", bp, "--backup"], lp, false)
+                            backup_started[i] = now
+                            backup_pids[i] = if spawned.ok { spawned.pid } else { 0 }
+                            if spawned.ok { ledger_record_child_pid(run_id, spawned.pid) }
+                            backups_left -= 1
+                            run_log(as_json, "[run] ${aid} is slow or quiet; started backup ${bid}\n")
+                        } else {
+                            backups_left = 0
+                        }
+                    }
+                }
+                if !settled[i] { done = false }
+            }
             i += 1
         }
         if done { break }
         sleep_s(1)
-        waited += 1
     }
+
     let results: Vec<AttemptResult> = []
     let i: u64 = 0
-    while i < out_paths.len() {
-        results.push(attempt_from_json(read_or(out_paths[i], ""), ids[i]))
+    while i < ids.len() {
+        let aid = ids[i].clone()
+        let bid = "${aid}-backup"
+        let bp = std.path.join(run_dir, "out-${bid}.json")
+        if !settled[i] {
+            if !attempt_finished(out_paths[i], pids[i]) { stop_attempt(run_id, aid, pids[i]) }
+            if backup_pids[i] >= 0 && !attempt_finished(bp, backup_pids[i]) { stop_attempt(run_id, bid, backup_pids[i]) }
+        }
+        let primary = stopped_attempt(run_id, aid, out_paths[i], round_start)
+        if backup_pids[i] < 0 {
+            results.push(primary)
+        } else {
+            let backup = stopped_attempt(run_id, bid, bp, backup_started[i])
+            let use_backup = !primary.passed && (backup.passed || (primary.patch.trim() == "" && backup.patch.trim() != "") || (primary.infra_error && !backup.infra_error))
+            let chosen = if use_backup { backup.clone() } else { primary.clone() }
+            let other = if use_backup { primary.clone() } else { backup.clone() }
+            chosen.tokens_in += other.tokens_in
+            chosen.tokens_out += other.tokens_out
+            chosen.boat_s += other.boat_s
+            chosen.infra_retries += other.infra_retries
+            chosen.wall_s = now_unix_s() - round_start
+            for b in other.boats_created { if !chosen.boats_created.contains(b) { chosen.boats_created.push(b.clone()) } }
+            for b in other.boats_stopped { if !chosen.boats_stopped.contains(b) { chosen.boats_stopped.push(b.clone()) } }
+            results.push(chosen)
+        }
         i += 1
     }
     results
@@ -1269,20 +1480,22 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
         }
         run_log(as_json, "[run] round ${r_idx + 1} (width=${w}${if is_combine { ", combine" } else if start_from_leader { ", from-leader" } else if r_idx > 0 { ", clean-base" } else { "" }})\n")
 
-        let round_res: Vec<AttemptResult> = []
-        if w == 1 {
-            let aid = "r${r_idx + 1}-1"
-            let pr = build_run_prompt(task_text, verify_cmd, ws.base_sha, r_idx, 0, start_from_leader, combine_other, last_failure, board_notes, lessons_used)
-            let hi = r_idx % h_names.len()
-            round_res.push(run_one_attempt(run_id, aid, ws.path, ws.base_sha, ws_b64, pr, verify_cmd, protect_globs, h_providers[hi], h_models[hi], h_names[hi], size, ttl, stall_s, start_patch))
-        } else {
-            let prompts: Vec<str> = []
-            let slot: u64 = 0
-            while slot < w.to_u64() {
-                prompts.push(build_run_prompt(task_text, verify_cmd, ws.base_sha, r_idx, slot, start_from_leader, "", last_failure, board_notes, lessons_used))
-                slot += 1
+        let prompts: Vec<str> = []
+        let slot: u64 = 0
+        while slot < w.to_u64() {
+            let other = if w == 1 { combine_other.clone() } else { "" }
+            prompts.push(build_run_prompt(task_text, verify_cmd, ws.base_sha, r_idx, slot, start_from_leader, other, last_failure, board_notes, lessons_used))
+            slot += 1
+        }
+        let round_res = run_round_parallel(run_dir, ws_b64_path, run_id, r_idx, prompts, ws.path, ws.base_sha, verify_cmd, protect_globs, h_providers, h_models, h_names, size, ttl, stall_s, start_patch, (rem_boats - 2 * w) / 2, as_json)
+
+        let bs: u64 = 0
+        while bs < round_res.len() {
+            let base_id = "r${r_idx + 1}-${bs + 1}"
+            if exists(std.path.join(run_dir, "log-${base_id}-backup.log")) {
+                checks_run.push("${base_id}: speculative backup started; kept ${round_res[bs].id}")
             }
-            round_res = run_round_parallel(run_dir, ws_b64_path, run_id, r_idx, prompts, ws.path, ws.base_sha, verify_cmd, protect_globs, h_providers, h_models, h_names, size, ttl, stall_s, start_patch)
+            bs += 1
         }
 
         let cur_has_score = false
@@ -1298,6 +1511,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             for b in a.boats_created { if !boats_created.contains(b) { boats_created.push(b.clone()) } }
             for b in a.boats_stopped { if !boats_stopped.contains(b) { boats_stopped.push(b.clone()) } }
             checks_run.push("${a.id} writer=${a.writer_boat} checker=${a.checker_boat}: ${if a.passed { "PASS" } else { "FAIL" }}")
+            if a.checker_boat == "cached" { checks_run[checks_run.len() - 1].push(" (cached)") }
             if !a.passed && a.failure_reason != "" {
                 failures.push("${a.id}: ${short(a.failure_reason, 200)}")
                 last_failure = a.failure_reason.clone()
@@ -1383,14 +1597,14 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             let base_prot = list_base_protected_paths(ws.path, [verify_cmd.clone()], protect_globs)
             let fcmd = final_checker_cmd(verify_cmd, ws.base_sha, base_prot)
             let fc1_t0 = now_unix_s()
-            let fc1 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-1"))
+            let fc1 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-1"), "")
             total_boat_s += now_unix_s() - fc1_t0
             if fc1.sandbox_id != "" { boats_created.push(fc1.sandbox_id.clone()); if fc1.cleanup == "deleted" { boats_stopped.push(fc1.sandbox_id.clone()) } }
             fc1_id = fc1.sandbox_id.clone()
             fc1_code = fc1.exit_code
             checks_run.push("final-checker-1 (noEnv=true) on ${fc1_id}: exit=${fc1_code} (${if checker_passed(fc1) { "PASS" } else { "FAIL" }})")
             let fc2_t0 = now_unix_s()
-            let fc2 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-2"))
+            let fc2 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-2"), "")
             total_boat_s += now_unix_s() - fc2_t0
             if fc2.sandbox_id != "" { boats_created.push(fc2.sandbox_id.clone()); if fc2.cleanup == "deleted" { boats_stopped.push(fc2.sandbox_id.clone()) } }
             fc2_id = fc2.sandbox_id.clone()
@@ -1427,6 +1641,16 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     let mem_src = "{\n  \"repo_key\": ${json_quote(repo_key)},\n  \"task\": ${json_quote(task_text)},\n  \"handoff\": ${json_quote(sanitize_handoff_note(win_note))}\n}\n"
     let _ = write_text_file(std.path.join(run_dir, "memory-source.json"), mem_src)
 
+    let input_attempt = if winner.passed { winner.id.clone() } else if best.id != "" { best.id.clone() } else { "r1-1" }
+    let input_text = read_or(std.path.join(run_dir, "input-${sanitize_id(input_attempt)}"), "")
+    let input_harness = if json_str(input_text, "harness") != "" { json_str(input_text, "harness") } else { harness.clone() }
+    let input_model = json_str(input_text, "model")
+    if input_text == "" { input_model = resolved_model.clone() }
+    let actual_usage = read_or(std.path.join(run_dir, "progress-${sanitize_id(input_attempt)}.usage"), "")
+    let actual_parts = actual_usage.split(" ")
+    if actual_parts.len() >= 3 && actual_parts[2] != "" { input_model = actual_parts[2].clone() }
+    let receipt_inputs = "{\"base_sha\":${json_quote(ws.base_sha)},\"verify_cmd\":${json_quote(verify_cmd)},\"engine_commit\":${json_quote(engine_commit())},\"harness\":${json_quote(input_harness)},\"model\":${json_quote(input_model)}}"
+    if winner.passed { meta.winner_harness = input_harness.clone() }
     let rj = "{\n"
     rj.push("  \"kind\": \"run\",\n")
     rj.push("  \"run_id\": ${json_quote(run_id)},\n")
@@ -1437,6 +1661,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     rj.push("  \"workspace\": ${json_quote(ws.path)},\n")
     rj.push("  \"base_sha\": ${json_quote(ws.base_sha)},\n")
     rj.push("  \"verify_cmd\": ${json_quote(verify_cmd)},\n")
+    rj.push("  \"inputs\": ${receipt_inputs},\n")
     rj.push("  \"protect_globs\": [${str_list_json(protect_globs)}],\n")
     rj.push("  \"decision\": ${json_quote(decision)},\n")
     rj.push("  \"winner_attempt_id\": ${json_quote(win_id)},\n")
@@ -1573,11 +1798,11 @@ test "zero-test checker output fails even when the checker exits 0" {
 
 test "effort schedule table, first-pass cost (4 Boats), cooling stop, and shared board flow" {
     let (s_low, e_low) = effort_schedule("low")
-    assert e_low == "" && s_low.len() == 1 && s_low[0] == 1 && schedule_boat_budget(s_low) == 4
+    assert e_low == "" && s_low.len() == 1 && s_low[0] == 1 && schedule_boat_budget(s_low) == 6
     let (s_norm, e_norm) = effort_schedule("normal")
-    assert e_norm == "" && s_norm.len() == 1 && s_norm[0] == 1 && schedule_boat_budget(s_norm) == 4
+    assert e_norm == "" && s_norm.len() == 1 && s_norm[0] == 1 && schedule_boat_budget(s_norm) == 6
     let (s_max, e_max) = effort_schedule("max")
-    assert e_max == "" && s_max.len() == 4 && s_max[0] == 1 && s_max[1] == 4 && s_max[2] == 2 && s_max[3] == 1 && schedule_boat_budget(s_max) == 18
+    assert e_max == "" && s_max.len() == 4 && s_max[0] == 1 && s_max[1] == 4 && s_max[2] == 2 && s_max[3] == 1 && schedule_boat_budget(s_max) == 34
     let (_, e_bad) = effort_schedule("turbo")
     assert e_bad != ""
     // First-pass cost: round 1 width is always 1 (1 writer + 1 check) + FINAL_GATE_BOATS (2) = 4 Boats

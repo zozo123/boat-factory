@@ -570,7 +570,7 @@ fn boat_event_progress(id: str) -> (i64, i64, i64) needs { std.sys.Process, std.
     (count, tin, tout)
 }
 
-pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_conv: bool, stall_s: i64, max_wall_s: i64) -> PromptTurn needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_conv: bool, stall_s: i64, max_wall_s: i64, progress_path: str) -> PromptTurn needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Fs } {
     let t0 = now_unix_s()
     let ready = boat_wait_ready(id)
     if ready != "" {
@@ -608,6 +608,8 @@ pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_con
     let last_ev: i64 = -1
     let wall_lim = if max_wall_s > 0 { max_wall_s } else { 720 }
     let poll: i64 = 0
+    let saved_progress = ""
+    let saved_usage = ""
     while now_unix_s() - t0 < wall_lim {
         let p = boat_call("GET", "/sandboxes/${id}/prompts/${pid}", "")
         if p.error != "" {
@@ -647,7 +649,18 @@ pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_con
             if eo > tout { tout = eo }
             if evn > last_ev { last_ev = evn; last_act = now_unix_s() }
         }
-        if stall_s > 0 && now_unix_s() - last_act >= stall_s {
+        if progress_path != "" {
+            let progress = "${last_act}"
+            if progress != saved_progress {
+                let _ = write_text_file(progress_path, progress)
+                saved_progress = progress.clone()
+            }
+            let usage = "${tin} ${tout} ${resolved_model}"
+            if usage != saved_usage {
+                let _ = write_text_file("${progress_path}.usage", usage)
+                saved_usage = usage.clone()
+            }
+        } else if stall_s > 0 && now_unix_s() - last_act >= stall_s {
             let _ = boat_call("POST", "/sandboxes/${id}/prompts/${pid}/cancel", "")
             return PromptTurn { reply: "", model: resolved_model, failure_kind: "stall", error: "writer stalled (no output for ${stall_s}s)", tokens_in: tin, tokens_out: tout, wall_s: now_unix_s() - t0 }
         }
