@@ -1,20 +1,31 @@
-# Boatfactory Roadmap
+# Boatfactory Roadmap (2027–2028)
 
-Boat factory is your low-maintenance, affordable BFF.
+Each item is one line and ships only when its evidence gate is met.
 
-## Shipped in v7.0.0: one front door
+## 2027 Q1
+- Measure `low` vs `normal` vs `max` pass rate and dollars per held patch across 20 real open-source tasks — **Gate**: reproducible CSV with >=20 runs and zero leaked Boats.
+- Add pre-warmed Boat base snapshots per language toolchain to cut cold-start time — **Gate**: median Boat setup time drops >=40% across 10 runs without weakening `noEnv=true` isolation.
 
-v7.0.0 keeps only what was proven live and covered by tests (see [docs/CONVICTION.md](docs/CONVICTION.md)):
+## 2027 Q2
+- Support structured JSON output (`--json`) on `run`, `ps`, and `diff` for CI and scripts — **Gate**: schema-validated in `verify-invariants.sh` with zero breaking changes to human output.
+- Add per-run budget cap (`--max-dollars`) enforced against `/api/v1/limits` before each round — **Gate**: unit + live test proving a run halts cleanly before exceeding its cap.
 
-- `boatfactory run "<task>" --workspace .`: 1 writer Boat + 1 separate check Boat, then at most 1 retry from the clean base commit with a handoff note.
-- Check-file protection through git in a scratch tree.
-- Two distinct final checker Boats with `noEnv=true` (no secrets); a checker that ran 0 tests fails.
-- A receipt, and `promote` / `apply` that accept only `kind=run` receipts and need a person's `--human-ok`.
-- Boat cleanup confirmed through the Boat API, `--detach`, `ps`, `logs`, `stop`, and `gc`.
+## 2027 Q3
+- Add read-only baseline test-count caching per repo commit so zero-test and regression guards tighten — **Gate**: zero false positives on 10 real repos with mixed pytest/cargo/go test suites.
+- Support custom protected-path rules in `.boatfactory.json` on top of the built-in test/CI guard — **Gate**: end-to-end invariant test proves built-in rules cannot be weakened.
 
-Removed: the multi-phase `yolo` search and the overlapping `loop`, `spawn`, `fanout`, `fleet`, `store`, `relay`, `fractal`, `blind`, `queue`, and `factory` commands.
+## 2027 Q4
+- Publish signed release binaries with SLSA provenance for Linux (amd64/arm64) and macOS (arm64/x86_64) — **Gate**: clean install + checksum + provenance verification on a fresh Boat.
+- Evaluate multi-harness rotation (`--harnesses`) on hard failures where a single harness stalls — **Gate**: >=15% rescue lift over single-harness `normal` on a 20-task hard set.
 
-## Next
+## 2028 Q1
+- Add resumable multi-task runs (`--resume <batch-id>`) that skip already-held tasks — **Gate**: killed batch resumes cleanly with zero duplicate Boats or lost receipts.
+- Add optional read-only PR draft export (`boatfactory diff <id> --pr-body`) without auto-pushing — **Gate**: verified offline with zero network writes.
 
-- Measure the single retry on real tasks that genuinely fail on the first try.
-- Record per-test counts from checker output in the receipt.
+## 2028 Q2
+- Upstream CrystalFab engine upgrades via `engine.lock.json` only (never vendored) — **Gate**: all CI invariant checks pass on the new pinned commit.
+- Stabilize `v10` CLI and receipt schema with backward-compatibility tests — **Gate**: 100% of v10 receipts verify cleanly under every minor release.
+
+## 2028 Q3–Q4
+- Publish open benchmark suite of 50+ real-world Boatfactory tasks with cost and rescue curves — **Gate**: public dataset and replayable commands with independent verification.
+- Keep the binary 100% Blood, CLI-only, and Boat-only with zero runtime dependencies — **Gate**: `scripts/verify-invariants.sh` stays green on every commit.

@@ -1,6 +1,6 @@
 namespace boatfactory
 
-pub const VERSION: str = "v7.0.0"
+pub const VERSION: str = "v10.0.0"
 pub const TAGLINE: str = "Boat factory is your low-maintenance, affordable BFF"
 
 pub fn out(s: str) needs { std.sys.Stdio } {
@@ -36,39 +36,8 @@ pub fn run(program: str, args: Vec<str>, cwd: str) -> Proc needs { std.sys.Proce
     run_env(program, args, cwd, .None)
 }
 
-pub fn run_stdin(program: str, args: Vec<str>, cwd: str, input: str) -> Proc needs { std.sys.Process } {
-    let c = std.sys.Command {
-        program: program.clone(),
-        args: args.clone(),
-        cwd: cwd.clone(),
-        env: .None,
-        stdout: std.sys.Stream.Capture,
-        stderr: std.sys.Stream.Capture,
-        timeout_ns: 0,
-    }
-    try {
-        let child = std.sys.spawn_stdin(c)?
-        try { child.write_all(std.bytes.of_str(input))? } catch { std.sys.IoError { .. } => () }
-        child.close_stdin()
-        let o = child.close()?
-        let code = match o.status { .Code { code } => code, .Signal { .. } => 128, .Unknown => 1 }
-        Proc { code: code, ok: code == 0, stdout: o.stdout.clone(), stderr: o.stderr.clone() }
-    } catch {
-        std.sys.IoError { .. } => Proc { code: 127, ok: false, stdout: "", stderr: "could not run ${program}" },
-    }
-}
-
 pub fn sh(script: str) -> Proc needs { std.sys.Process } {
     run("sh", ["-c", script.clone()], "")
-}
-
-pub fn has_program(name: str) -> bool needs { std.sys.Process } {
-    if std.os.target() is .Windows {
-        if run("where.exe", [name.clone()], "").ok { return true }
-        return run(name, ["--version"], "").ok
-    }
-    if run("sh", ["-c", "command -v ${name} >/dev/null 2>&1"], "").ok { return true }
-    run(name, ["--version"], "").ok
 }
 
 pub fn current_dir() -> str needs { std.sys.Process } {
@@ -126,27 +95,9 @@ pub fn pad(s: str, n: u64) -> str {
     r
 }
 
-pub fn pad_left(s: str, n: u64) -> str {
-    let r = ""
-    while r.len() + s.len() < n { r.push(" ") }
-    r.push(s)
-    r
-}
-
 pub fn short(s: str, n: u64) -> str {
     if s.len() <= n { return s.clone() }
     s[0..s.floor_char_boundary(n)].clone()
-}
-
-pub fn head_tail(s: str, max_bytes: u64) -> str {
-    if s.len() <= max_bytes { return s.clone() }
-    let sep = "\n... [truncated] ...\n"
-    if max_bytes <= sep.len() + 16 { return short(s, max_bytes) }
-    let budget = max_bytes - sep.len()
-    let head_len = s.floor_char_boundary(budget / 3)
-    let tail_len = budget - (budget / 3)
-    let tail_start = s.floor_char_boundary(s.len() - tail_len)
-    "${s[0..head_len]}${sep}${s[tail_start..s.len()]}"
 }
 
 pub fn json_quote(s: str) -> str {
@@ -258,25 +209,6 @@ pub fn new_run_id(prefix: str) -> str needs { std.sys.Clock } {
     let sub = (ns % 1000000000) / 1000
     let p = sanitize_id(prefix)
     "${p}-${sec}-${sub}"
-}
-
-pub fn first_hex_token(s: str) -> str {
-    let t = s.trim().clone()
-    let b = std.bytes.of_str(t)
-    let i: u64 = 0
-    while i < b.len() {
-        let c = b[i]
-        let is_hex = (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)
-        if !is_hex { break }
-        i += 1
-    }
-    if i == 64 { return t[0..64].clone() }
-    // Handle "SHA256(stdin)= <64-hex>" style output from openssl
-    if find_opt(t, "= ") is .Some(eq) {
-        let rest = t[eq + 2..t.len()].trim().clone()
-        if rest.len() >= 64 { return rest[0..64].clone() }
-    }
-    ""
 }
 
 pub fn sha256_text(text: str) -> str {
@@ -403,12 +335,6 @@ pub fn kill_pid(pid: i64) -> bool needs { std.sys.Process } {
     run("sh", ["-c", "kill -TERM ${pid} 2>/dev/null || true"], "").ok
 }
 
-pub fn force_kill_pid(pid: i64) -> bool needs { std.sys.Process } {
-    if pid <= 0 { return false }
-    if std.os.target() is .Windows { return native_signal(pid, 9) }
-    run("sh", ["-c", "kill -KILL ${pid} 2>/dev/null || true"], "").ok
-}
-
 test "sha256_text matches NIST vectors" {
     provide { std.sys.Host } {
         assert sha256_text("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -513,16 +439,6 @@ pub fn flag_value(args: Vec<str>, name: str) -> str {
         if args[i] == name && i + 1 < args.len() { return args[i + 1].clone() }
     }
     ""
-}
-
-pub fn parse_flag(args: Vec<str>, name: str) -> (bool, str, str) {
-    for i in 0..args.len() {
-        if args[i] == name {
-            if i + 1 >= args.len() { return (true, "", "missing value for ${name}") }
-            return (true, args[i + 1].clone(), "")
-        }
-    }
-    (false, "", "")
 }
 
 pub fn resolve_self_bin() -> str needs { std.sys.Env, std.sys.Process } {

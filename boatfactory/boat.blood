@@ -210,21 +210,10 @@ pub fn boat_create_opts(opts: BoatOpts) -> Reply needs { std.sys.Process, std.sy
     last
 }
 
-pub fn boat_create(no_env: bool) -> Reply needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
-    let role = if no_env { "compute" } else { "writer" }
-    boat_create_opts(default_boat_opts(no_env, role))
-}
-
 pub fn boat_stop(id: str) -> bool needs { std.sys.Process, std.sys.Env } {
     if id == "" { return true }
     let r = boat_call("POST", "/sandboxes/${id}/stop", "")
     r.error == "" || r.status == 404 || r.status == 409
-}
-
-pub fn boat_delete(id: str) -> bool needs { std.sys.Process, std.sys.Env } {
-    if id == "" { return true }
-    let r = boat_call_headers("DELETE", "/sandboxes/${id}", "", ["X-Ascii-Confirm-Delete: ${id}"])
-    r.error == "" || r.status == 404
 }
 
 pub fn boat_confirm_deleted(id: str) -> bool needs { std.sys.Process, std.sys.Env } {
@@ -266,49 +255,6 @@ pub fn boat_stop_and_delete(id: str) -> str needs { std.sys.Process, std.sys.Env
     }
     if stopped { return "stopped" }
     "cleanup_failed"
-}
-
-pub struct BoatInfo {
-    ok: bool,
-    id: str,
-    state: str,
-    size: str,
-    managed: bool,
-    role: str,
-    run_id: str,
-    error: str,
-}
-
-pub fn boat_get_info(id: str) -> BoatInfo needs { std.sys.Process, std.sys.Env } {
-    let empty = BoatInfo { ok: false, id: id.clone(), state: "", size: "", managed: false, role: "", run_id: "", error: "" }
-    if id.trim() == "" {
-        empty.error = "empty sandbox id"
-        return empty
-    }
-    let r = boat_call("GET", "/sandboxes/${id.trim()}", "")
-    if r.error != "" {
-        empty.error = r.error.clone()
-        return empty
-    }
-    let info = empty.clone()
-    try {
-        let c = std.json.Cursor.new(std.bytes.of_str(r.body))
-        let sb = c.get_field("sandbox")? ?? c
-        info.id = sb.str_or("id", id.trim())?
-        info.state = sb.str_or("state", "")?
-        if info.state == "" { info.state = sb.str_or("status", "")? }
-        info.size = sb.str_or("type", "")?
-        if sb.get_field("labels")? is .Some(lb) {
-            info.managed = lb.str_or("managed-by", "")? == MANAGED_LABEL_VAL
-            info.role = lb.str_or("bf-role", "")?
-            info.run_id = lb.str_or("bf-run", "")?
-        }
-        info.ok = info.id != ""
-    } catch { std.json.Bad { .. } => {
-        info.ok = false
-        info.error = "malformed JSON from GET /sandboxes/${id.trim()}"
-    } }
-    info
 }
 
 pub struct ManagedBoat {
@@ -383,30 +329,6 @@ pub fn boat_list_managed() -> (Vec<ManagedBoat>, str) needs { std.sys.Process, s
     (all, "")
 }
 
-pub fn boat_save_snapshot(sandbox_id: str, name: str) -> (bool, str) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
-    let body = "{\"sandboxId\": ${json_quote(sandbox_id)}, \"name\": ${json_quote(name)}}"
-    let r = boat_call("POST", "/saved-snapshots", body)
-    if r.error != "" { return (false, r.error) }
-    let last_status = "saving"
-    for _ in 0..180 {
-        let p = boat_call("GET", "/saved-snapshots/${name}", "")
-        if p.error != "" { return (false, p.error) }
-        let st = ""
-        let err_msg = ""
-        try {
-            let c = std.json.Cursor.new(std.bytes.of_str(p.body))
-            let sn = c.get_field("snapshot")? ?? c
-            st = sn.str_or("status", "")?
-            err_msg = sn.str_or("error", "")?
-        } catch { std.json.Bad { .. } => () }
-        last_status = st.clone()
-        if st == "ready" { return (true, "") }
-        if st == "failed" { return (false, if err_msg != "" { err_msg } else { "saved snapshot failed" }) }
-        sleep_s(3)
-    }
-    (false, "saved snapshot timed out (last status: ${last_status})")
-}
-
 pub fn boat_wait_ready(id: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
     let last = ""
     for _ in 0..60 {
@@ -453,32 +375,8 @@ pub fn boat_command_retry(id: str, command: str, timeout_s: i64, retries: i64) -
     last
 }
 
-pub struct Ask { sandbox_id: str, prompt_id: str, status: str, model: str, reply: str, program: str, error: str, cleanup: str }
-
-pub fn fence() -> str { let b = std.bytes.Bytes.new(); b.push_byte(96); b.push_byte(96); b.push_byte(96); b.to_str() ?? "" }
-
-pub fn task_prompt(task: str) -> str {
-    let f = fence()
-    "Write a small Python 3 program that prints only this value: the ${task}. Use only the Python standard library. Do not read or write files. Reply with only the program inside one fenced block that starts with ${f}python and ends with ${f}. Do not add any other text."
-}
-
 pub fn find_opt(s: str, needle: str) -> Option<u64> {
     try { .Some(s.find(needle)?) } catch { std.NotFound { .. } => .None }
-}
-
-pub fn extract_program(reply: str) -> str {
-    let f = fence()
-    let text = reply.trim().clone()
-    if text == "" { return "" }
-    if find_opt(text, f) is .Some(start) {
-        let after = text[start + 3..text.len()].clone()
-        let body = if find_opt(after, "\n") is .Some(nl) { after[nl + 1..after.len()].clone() } else { "" }
-        if find_opt(body, f) is .Some(end) {
-            return body[0..end].trim().clone()
-        }
-        return ""
-    }
-    text
 }
 
 pub fn event_text(content: std.json.Cursor) -> str fails { std.json.Bad } {
@@ -622,68 +520,9 @@ pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_con
     (reply, resolved_model, "", false)
 }
 
-pub fn ask_model_inner(id: str, prompt: str, provider: str, model: str, mut a: Ask) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
-    let (reply, resolved_model, perr, _) = boat_prompt_turn(id, prompt, provider, model, true)
-    a.model = resolved_model.clone()
-    if perr != "" { a.status = "failed"; return perr }
-    a.status = "completed"
-    a.reply = reply.clone()
-    a.program = extract_program(a.reply)
-    if a.program == "" { return "no program found in the model reply" }
-    ""
-}
-
-pub fn ask_model_with_prompt(prompt: str, provider: str, model: str) -> Ask needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
-    let a = Ask { sandbox_id: "", prompt_id: "", status: "", model: "", reply: "", program: "", error: "", cleanup: "" }
-    let c = boat_create(false)
-    if c.error != "" { a.error = c.error.clone(); return a }
-    let id = c.body.clone()
-    a.sandbox_id = id.clone()
-    a.error = ask_model_inner(id, prompt, provider, model, mut a)
-    a.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
-    a
-}
-
-pub fn ask_model(task: str, provider: str, model: str) -> Ask needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
-    ask_model_with_prompt(task_prompt(task), provider, model)
-}
-
 pub struct Check { sandbox_id: str, no_env: bool, exit_code: i64, stdout: str, expected: str, no_credentials: bool, matches: bool, compute_ok: bool, executed: bool, error: str, cleanup: str }
 
 pub const CRED_CHECK: str = "test ! -e /home/user/.codex/auth.json && test ! -e /home/user/.claude/.credentials.json && test -z \"$$OPENAI_API_KEY$$ANTHROPIC_API_KEY$$BOAT_API_KEY\" && echo no-credentials"
-
-pub fn check_command(program: str) -> str {
-    let blob = std.enc.base64_str(std.bytes.of_str(program), std.enc.Base64.Standard)
-    "echo ${blob} | base64 -d > /tmp/model_program.py && python3 /tmp/model_program.py"
-}
-
-pub fn check_on_compute(program: str, expected: str) -> Check needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
-    let r = Check { sandbox_id: "", no_env: true, exit_code: -1, stdout: "", expected: expected.clone(), no_credentials: false, matches: false, compute_ok: false, executed: false, error: "", cleanup: "" }
-    if program == "" { r.error = "no program"; return r }
-    let c = boat_create(true)
-    r.sandbox_id = c.body.clone()
-    if c.error != "" { r.error = c.error.clone(); if r.sandbox_id != "" { let _ = boat_stop(r.sandbox_id) }; return r }
-    let id = c.body.clone()
-    let ready = boat_wait_ready(id)
-    if ready != "" { r.error = ready } else {
-        let creds = boat_command(id, CRED_CHECK, 40)
-        r.no_credentials = creds.error == "" && creds.exit_code == 0 && creds.stdout.trim() == "no-credentials"
-        if !r.no_credentials {
-            r.error = if creds.error != "" { "credential isolation check failed: ${creds.error}" } else { "credential isolation check failed on compute Boat" }
-        } else {
-            let res = boat_command(id, check_command(program), 40)
-            if res.error != "" { r.error = res.error.clone() } else {
-                r.executed = true
-                r.exit_code = res.exit_code
-                r.stdout = res.stdout.trim().clone()
-                r.matches = r.exit_code == 0 && r.stdout == expected
-                r.compute_ok = r.matches && r.no_credentials
-            }
-        }
-    }
-    r.cleanup = if boat_stop(id) { "stopped" } else { "stop_failed" }
-    r
-}
 
 pub fn add_provider_setup_hint(err_msg: str) -> str {
     let lo = ascii_lower(err_msg)
@@ -697,15 +536,6 @@ pub fn add_provider_setup_hint(err_msg: str) -> str {
         || lo.contains("not signed in")
     if !is_cred { return err_msg.clone() }
     "${err_msg} (Connect your AI subscription or API key on https://boat.dev -> Agents & Proxying, or pass --harness <${SUPPORTED_HARNESSES}>)"
-}
-
-pub fn writer_display(provider: str, model: str) -> str {
-    let p = provider.trim().clone()
-    let m = model.trim().clone()
-    if p == "" && m == "" { return "boat default".clone() }
-    if p == "" { return m }
-    if m == "" { return p }
-    "${p}/${m}"
 }
 
 pub fn resolve_harness(name: str) -> (str, str, str) {
@@ -732,22 +562,6 @@ pub fn resolve_harness_with_model(name: str, model_override: str) -> (str, str, 
     let lo = ascii_lower(ov)
     if lo == "default" || lo == "auto" { return (prov, "", "") }
     (prov, ov, "")
-}
-
-pub fn resolve_model(preset: str) -> (str, str) {
-    let p = preset.trim().clone()
-    if p == "" || ascii_lower(p) == "auto" || ascii_lower(p) == "default" { return ("", "") }
-    let (hp, hm, herr) = resolve_harness(p)
-    if herr == "" { return (hp, hm) }
-    if find_opt(p, ":") is .Some(colon) {
-        let prefix = p[0..colon].trim().clone()
-        let rest = p[colon + 1..p.len()].trim().clone()
-        if prefix != "" && rest != "" {
-            let (pp, _, perr) = resolve_harness(prefix)
-            if perr == "" && pp != "" { return (pp, rest) }
-        }
-    }
-    ("", p)
 }
 
 pub struct LimitsInfo { can_start: bool, active: i64, max_conc: i64, min_rem: i64, hr_rem: i64, day_rem: i64 }
@@ -779,87 +593,6 @@ pub fn parse_limits_json(body: str) -> LimitsInfo {
     } catch { std.json.Bad { .. } => () }
     if active < 0 { active = 0 }
     LimitsInfo { can_start: can_start, active: active, max_conc: max_conc, min_rem: min_rem, hr_rem: hr_rem, day_rem: day_rem }
-}
-
-pub fn compute_stagger_seconds(need_slots: i64, lim: LimitsInfo) -> i64 {
-    if need_slots <= 1 { return 0 }
-    if lim.min_rem == 0 { return 10 }
-    if lim.min_rem > 0 && lim.min_rem < need_slots {
-        let s = 1 + 59 / lim.min_rem
-        if s < 2 { return 2 }
-        if s > 60 { return 60 }
-        return s
-    }
-    if lim.min_rem > 0 && lim.min_rem <= 15 { return 2 }
-    1
-}
-
-pub fn boat_preflight_and_pace(need_slots: i64) -> (bool, LimitsInfo, i64, str) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
-    let r = boat_call("GET", "/limits?include=features", "")
-    if r.error != "" {
-        let empty = LimitsInfo { can_start: false, active: 0, max_conc: 0, min_rem: -1, hr_rem: -1, day_rem: -1 }
-        return (false, empty, 0, r.error)
-    }
-    let lim = parse_limits_json(r.body)
-    if !lim.can_start && lim.max_conc > 0 {
-        return (false, lim, 0, "account cannot start new sandboxes right now (canStart=false)")
-    }
-    if lim.max_conc > 0 && lim.active + need_slots > lim.max_conc {
-        return (false, lim, 0, "active sandboxes (${lim.active}) + needed (${need_slots}) exceeds concurrency cap (${lim.max_conc})")
-    }
-    if lim.day_rem >= 0 && lim.day_rem < need_slots {
-        return (false, lim, 0, "daily start quota remaining (${lim.day_rem}) is below needed (${need_slots})")
-    }
-    if lim.hr_rem >= 0 && lim.hr_rem < need_slots {
-        return (false, lim, 0, "hourly start quota remaining (${lim.hr_rem}) is below needed (${need_slots})")
-    }
-    if lim.min_rem == 0 {
-        sleep_s(10)
-    }
-    let stagger = compute_stagger_seconds(need_slots, lim)
-    (true, lim, stagger, "")
-}
-
-pub fn boat_preflight_limits(need_slots: i64) -> (bool, LimitsInfo, str) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
-    let (ok, lim, _, err_msg) = boat_preflight_and_pace(need_slots)
-    (ok, lim, err_msg)
-}
-
-pub fn cmd_limits(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio } {
-    let key = boat_key()
-    if key == "" || args.contains("--offline") {
-        out("Boatfactory ${VERSION} — boat.dev Machine Sizes & Plan Limits (offline reference)\n\n")
-        out("  Sizes (billed per second while running; stopped = $0 machine time, disk kept >= 14 days):\n")
-        out("    small   :  2 vCPU |  4 GB RAM |  51 GB disk | $0.018/h  (default in boatfactory)\n")
-        out("    default :  4 vCPU |  8 GB RAM |  51 GB disk | $0.036/h  (alias: medium)\n")
-        out("    large   :  8 vCPU | 16 GB RAM | 111 GB disk | $0.072/h  ($100+ plan)\n")
-        out("    xlarge  : 16 vCPU | 32 GB RAM | 251 GB disk | $0.200/h  ($250+ plan)\n\n")
-        out("  Plan concurrency & rolling start caps (docs.boat.dev/limits):\n")
-        out("    Trial  :    2 concurrent |   5/min |    25/h |     75/day\n")
-        out("    $20    :  100 concurrent |  12/min |    60/h |    200/day\n")
-        out("    $100   :  330 concurrent |  33/min |   231/h |    924/day\n")
-        out("    $250   :  672 concurrent |  53/min |   352/h |  1,408/day\n")
-        out("    $500   : 1150 concurrent |  75/min | 1,000/h |  8,000/day\n")
-        out("    $2000  : 2400 concurrent | 108/min | 1,500/h | 12,000/day\n\n")
-        out("  Tip: Set BOAT_API_KEY and run `boatfactory limits` to query GET /limits for your live account.\n")
-        return 0
-    }
-    let r = boat_call("GET", "/limits?include=features", "")
-    if r.error != "" {
-        err("limits: ${r.error}\n")
-        return 1
-    }
-    if args.contains("--json") {
-        out("${r.body}\n")
-        return 0
-    }
-    let lim = parse_limits_json(r.body)
-    out("Boatfactory ${VERSION} — Live boat.dev Account Limits (GET /limits)\n\n")
-    out("  canStart:          ${yes_no(lim.can_start)}\n")
-    out("  active sandboxes:  ${lim.active} / ${lim.max_conc}\n")
-    if lim.min_rem >= 0 { out("  starts remaining:  ${lim.min_rem}/min | ${lim.hr_rem}/h | ${lim.day_rem}/day\n") }
-    out("  raw JSON:          boatfactory limits --json\n")
-    0
 }
 
 pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
@@ -920,13 +653,6 @@ pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sy
         out("  nothing to clean up.\n")
     }
     if failed_ids.len() == 0 { 0 } else { 1 }
-}
-
-test "extracts the program from a fenced reply" {
-    let f = fence()
-    let reply = "${f}python\nprint(385)\n${f}"
-    assert extract_program(reply) == "print(385)"
-    assert extract_program("   ") == ""
 }
 
 test "parse_limits_json reads top-level activeSandboxes and falls back to active.current" {
@@ -996,31 +722,15 @@ test "resolve_harness supports all 8 Boat harnesses plus auto and rejects unknow
     assert e9 == "" && p9 == "claude-code" && m9 == "claude-sonnet-5"
     let (p10, m10, e10) = resolve_harness_with_model("codex", "default")
     assert e10 == "" && p10 == "codex" && m10 == ""
-    let (rp, rm) = resolve_model("pi:google:gemini-4-neon")
-    assert rp == "pi" && rm == "google:gemini-4-neon"
-    let (dp, dm) = resolve_model("")
-    assert dp == "" && dm == ""
     assert add_provider_setup_hint("provider_not_configured").contains("Agents & Proxying")
     let (_, _, ex) = resolve_harness("unknown-bot")
     assert ex != ""
 }
 
-test "compute_stagger_seconds adapts to per-minute quota" {
-    let plenty = LimitsInfo { can_start: true, active: 2, max_conc: 100, min_rem: 50, hr_rem: 500, day_rem: 2000 }
-    assert compute_stagger_seconds(1, plenty) == 0
-    assert compute_stagger_seconds(4, plenty) == 1
-    let tight = LimitsInfo { can_start: true, active: 2, max_conc: 100, min_rem: 3, hr_rem: 500, day_rem: 2000 }
-    assert compute_stagger_seconds(10, tight) == 20
-    let one = LimitsInfo { can_start: true, active: 2, max_conc: 100, min_rem: 1, hr_rem: 500, day_rem: 2000 }
-    assert compute_stagger_seconds(3, one) == 60
-    let zero = LimitsInfo { can_start: true, active: 2, max_conc: 100, min_rem: 0, hr_rem: 500, day_rem: 2000 }
-    assert compute_stagger_seconds(5, zero) == 10
-}
-
 test "derived_idempotency_key uses explicit key or falls back to run_id and role" {
     let o1 = default_boat_opts(true, "checker")
-    o1.run_id = "loop-123"
-    assert derived_idempotency_key(o1) == "bf-loop-123-checker"
+    o1.run_id = "run-123"
+    assert derived_idempotency_key(o1) == "bf-run-123-checker"
     o1.idempotency_key = "custom-key-1"
     assert derived_idempotency_key(o1) == "custom-key-1"
 }

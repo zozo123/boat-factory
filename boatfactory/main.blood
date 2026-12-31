@@ -7,7 +7,7 @@ pub fn center() needs { std.sys.Stdio } {
     out("  Default engine: CrystalFab (zozo123/crystalfab @ ${short(engine_commit(), 12)}, Apache-2.0, pinned in engine.lock.json).\n\n")
     out("Commands:\n")
     out("  boatfactory run \"<task>\" --workspace <dir> [--verify-cmd \"<cmd>\"] [--protect <glob>] [--detach] [--dry]\n")
-    out("                           1 writer Boat + 1 check Boat, at most 1 clean-base retry with handoff note,\n")
+    out("                           shrinking-width search loop (low=[1], normal=[1,2,1], max=[1,4,2,1]), shared handoff board, cooling stop,\n")
     out("                           git-based check-file protection, 2 distinct noEnv=true final checkers, human gate.\n")
     out("  boatfactory diff <run-id|receipt.json>                Preview verified patch before approval\n")
     out("  boatfactory promote --receipt <receipt.json> --human-ok   Verify receipt and approve promotion\n")
@@ -21,51 +21,6 @@ pub fn center() needs { std.sys.Stdio } {
     out("  boatfactory version                                   Print version\n")
 }
 
-pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
-    if args.contains("--receipt") { return promote_receipt(args) }
-    let human = args.contains("--human-ok")
-    let compute = args.contains("--compute-ok")
-    let proof = args.contains("--proof-present")
-    let tr = flag_value(args, "--test-result")
-    let kind = "missing"
-    let text = ""
-    let has_passed = false
-    let passed = false
-    let has_exit = false
-    let exit_zero = false
-    let has_output = false
-    let output_text = ""
-    if tr != "" {
-        try {
-            let c = std.json.Cursor.new(std.bytes.of_str(tr))
-            if c.kind()? is std.json.Kind.Object {
-                kind = "object"
-                if c.get_field("tests_passed")? is .Some(v) {
-                    if v.kind()? is std.json.Kind.Bool { has_passed = true; passed = v.as_bool()? }
-                }
-                if c.get_field("exit_code")? is .Some(v) {
-                    if v.kind()? is std.json.Kind.Number { has_exit = true; exit_zero = v.as_i64()? == 0 }
-                }
-                if c.get_field("output")? is .Some(v) {
-                    if v.kind()? is std.json.Kind.Str { has_output = true; output_text = v.as_str()? }
-                }
-            } else if c.kind()? is std.json.Kind.Null {
-                kind = "missing"
-            } else if c.kind()? is std.json.Kind.Str {
-                kind = "string"; text = c.as_str()?
-            } else {
-                kind = "other"
-            }
-        } catch {
-            std.json.Bad { .. } => { kind = "string" },
-        }
-    }
-    let status = classify(kind, text, has_passed, passed, has_exit, exit_zero, has_output, output_text)
-    let g = decide(compute, proof, human, status)
-    out("{\"allowed\":${g.allowed},\"test_result\":${json_quote(g.test_result)},\"reasons\":${json_quote(reasons_text(g))}}\n")
-    if g.allowed { 0 } else { 1 }
-}
-
 pub fn cmd_tree_check(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let ws = flag_value(args, "--workspace").trim().clone()
     let patch = flag_value(args, "--patch").trim().clone()
@@ -74,6 +29,14 @@ pub fn cmd_tree_check(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let (ok, reason) = check_patch_result_tree(ws, body)
     out("${if ok { "ok" } else { "reject" }} ${reason}\n")
     if ok { 0 } else { 1 }
+}
+
+pub fn public_commands() -> Vec<str> {
+    ["help", "run", "diff", "promote", "apply", "ps", "logs", "stop", "gc", "doctor", "engine", "crystalfab", "version"]
+}
+
+pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    promote_receipt(args)
 }
 
 pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
@@ -95,10 +58,26 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host } {
         "version" | "--version" | "-V" => { out("boatfactory ${VERSION}\n"); 0 },
         "__detach-launch" => cmd_detach_launch(rest),
         "__tree-check" => cmd_tree_check(rest),
+        "__run-attempt" => cmd_run_attempt(rest),
         _ => { err("unknown command ${cmd}\n\n"); center(); 2 },
     }
 }
 
 pub fn main() -> u8 needs { std.sys.Host } {
     dispatch(std.os.args())
+}
+
+test "public_commands table covers every documented command and unknown commands exit 2" {
+    provide { std.sys.Host } {
+        let cmds = public_commands()
+        assert cmds.contains("run") && cmds.contains("promote") && cmds.contains("apply") && cmds.contains("diff")
+        assert cmds.contains("ps") && cmds.contains("logs") && cmds.contains("stop") && cmds.contains("gc")
+        assert cmds.contains("doctor") && cmds.contains("engine") && cmds.contains("version") && cmds.contains("help")
+        assert dispatch(["version"]) == 0
+        assert dispatch(["help"]) == 0
+        assert dispatch(["check"]) == 2
+        assert dispatch(["yolo"]) == 2
+        assert dispatch(["factory"]) == 2
+        assert dispatch(["autocaptain"]) == 2
+    }
 }

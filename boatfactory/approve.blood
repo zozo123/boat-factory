@@ -351,3 +351,10 @@ test "promote rejects tampered patch SHA, missing patch file, and unknown ledger
         remove_tree_quiet(dir)
     }
 }
+
+test "cmd_promote refuses flag-only calls without --receipt" {
+    provide { std.sys.Host } {
+        assert cmd_promote(["--compute-ok", "--proof-present", "--human-ok"]) == 2
+        assert cmd_promote([]) == 2
+    }
+}

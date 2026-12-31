@@ -1,8 +1,6 @@
 namespace boatfactory
 
 pub struct CheckItem { name: str, passed: bool, detail: str }
-pub struct CheckReport { passed: bool, checks: Vec<CheckItem> }
-
 pub fn json_str(text: str, key: str) -> str {
     try {
         let c = std.json.Cursor.new(std.bytes.of_str(text))
@@ -15,8 +13,6 @@ pub fn json_str(text: str, key: str) -> str {
 pub fn engine_commit() -> str {
     json_str(ENGINE_LOCK, "commit")
 }
-
-pub struct SourceRow { n: u64, stage: str, full_name: str, commit: str, license: str }
 
 pub fn parent_path_any(path: str) -> str {
     let p = std.path.parent(path) ?? ""
@@ -561,11 +557,6 @@ pub fn shell_pieces_checked(cmd: str) -> (Vec<str>, Vec<str>, str) {
     (pieces, ops, syntax_err)
 }
 
-pub fn shell_pieces(cmd: str) -> (Vec<str>, Vec<str>) {
-    let (pieces, ops, _) = shell_pieces_checked(cmd)
-    (pieces, ops)
-}
-
 pub fn split_pipeline(piece: str) -> Vec<str> {
     let stages: Vec<str> = []
     let cur = ""
@@ -828,16 +819,6 @@ pub fn classify_piece(raw: str, depth: i64) -> (bool, bool, str) {
         if !alw { all_always = false }
     }
     (all_noop, all_always, "")
-}
-
-pub fn always_succeeds_piece(raw: str) -> bool {
-    let (_, always, _) = classify_piece(raw, 0)
-    always
-}
-
-pub fn noop_piece(raw: str) -> bool {
-    let (noop, _, _) = classify_piece(raw, 0)
-    noop
 }
 
 pub fn validate_verify_cmd_depth(cmd: str, depth: i64) -> str {

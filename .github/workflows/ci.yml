@@ -19,6 +19,8 @@ jobs:
           util_ver=$(grep 'pub const VERSION' boatfactory/util.blood | awk -F'"' '{print $2}' | sed 's/^v//')
           echo "package.blood=$pkg_ver util.blood=$util_ver"
           test -n "$pkg_ver" && test "$pkg_ver" = "$util_ver"
+      - name: Command-table, engine-pin, tagline, and policy invariants
+        run: sh scripts/verify-invariants.sh "" .
 
   linux:
     name: Linux (${{ matrix.asset }})
@@ -46,8 +48,8 @@ jobs:
         run: |
           blood --version
           blood check
-          blood build
           blood test
+          blood build
           blood build --release --target ${{ matrix.target }} -o ../${{ matrix.asset }}
       - name: Enforce portable glibc (highest GLIBC symbol <= 2.34)
         run: |
@@ -65,11 +67,12 @@ jobs:
           ./${{ matrix.asset }} doctor --offline > /dev/null
           ./${{ matrix.asset }} run && exit 1 || true
           ./${{ matrix.asset }} run "smoke task" --workspace . --verify-cmd "git status --short" --dry > /dev/null
-          ./${{ matrix.asset }} promote --compute-ok --proof-present --test-result '{"tests_passed":true,"exit_code":0,"output":"385"}' && exit 1 || true
           cp ./${{ matrix.asset }} /tmp/boatfactory-standalone
           chmod +x /tmp/boatfactory-standalone
           (cd /tmp && ./boatfactory-standalone version | grep -x "$ver" && ./boatfactory-standalone engine > /dev/null && ./boatfactory-standalone doctor --offline > /dev/null)
           rm -f /tmp/boatfactory-standalone
+      - name: End-to-end binary invariants
+        run: sh scripts/verify-invariants.sh "./${{ matrix.asset }}" .
       - name: Detached start smoke (helper and run --detach, no Boat created)
         run: |
           set -euo pipefail
@@ -110,8 +113,8 @@ jobs:
         run: |
           blood --version
           blood check
-          blood build
           blood test
+          blood build
           blood build --release --target macos-arm64 -o ../boatfactory-darwin-arm64
           blood build --release --lto full --target macos-x64 -o ../boatfactory-darwin-amd64
       - name: Verify Mach-O architectures and smoke-test arm64
@@ -124,6 +127,8 @@ jobs:
           chmod +x /tmp/boatfactory-standalone
           (cd /tmp && ./boatfactory-standalone > /dev/null && ./boatfactory-standalone version | grep -x "$ver" && ./boatfactory-standalone engine > /dev/null && ./boatfactory-standalone doctor --offline > /dev/null)
           rm -f /tmp/boatfactory-standalone
+      - name: End-to-end binary invariants (Apple Silicon)
+        run: sh scripts/verify-invariants.sh "./boatfactory-darwin-arm64" .
       - name: Detached start smoke on Apple Silicon (helper and run --detach, no Boat created)
         run: |
           set -euo pipefail
@@ -169,6 +174,8 @@ jobs:
           uname -m
           chmod +x /tmp/bf-intel/boatfactory-darwin-amd64
           (cd /tmp && /tmp/bf-intel/boatfactory-darwin-amd64 > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 version | grep -x "$ver" && /tmp/bf-intel/boatfactory-darwin-amd64 engine > /dev/null && /tmp/bf-intel/boatfactory-darwin-amd64 doctor --offline > /dev/null)
+      - name: End-to-end binary invariants (Intel Mac)
+        run: sh scripts/verify-invariants.sh "/tmp/bf-intel/boatfactory-darwin-amd64" .
       - name: Detached start smoke on Intel Mac (helper and run --detach, no Boat created)
         run: |
           set -euo pipefail

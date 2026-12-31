@@ -88,16 +88,8 @@ pub fn ledger_log_path(run_id: str) -> str needs { std.sys.Env } {
     std.path.join(ledger_run_dir(run_id), "run.log")
 }
 
-pub fn ledger_patch_path(run_id: str) -> str needs { std.sys.Env } {
-    std.path.join(ledger_run_dir(run_id), "patch.diff")
-}
-
 pub fn ledger_receipt_json_path(run_id: str) -> str needs { std.sys.Env } {
     std.path.join(ledger_run_dir(run_id), "receipt.json")
-}
-
-pub fn ledger_receipt_md_path(run_id: str) -> str needs { std.sys.Env } {
-    std.path.join(ledger_run_dir(run_id), "receipt.md")
 }
 
 pub fn run_meta_to_json(m: RunMeta) -> str {
@@ -388,79 +380,6 @@ pub fn ledger_read_boat_ids(run_id: str) -> Vec<str> needs { std.sys.Env, std.sy
     out
 }
 
-pub fn kill_pid_now(pid: i64) needs { std.sys.Process, std.sys.Clock } {
-    if pid <= 0 || !is_pid_alive(pid) { return }
-    let _ = kill_pid(pid)
-    sleep_s(1)
-    if is_pid_alive(pid) { let _ = force_kill_pid(pid) }
-}
-
-pub fn stop_and_clean_run(run_id: str, pid: i64, reason: str) -> (bool, Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
-    if pid > 0 && is_pid_alive(pid) {
-        let _ = kill_pid(pid)
-        let waited: i64 = 0
-        while waited < 4 && is_pid_alive(pid) {
-            sleep_s(1)
-            waited += 1
-        }
-        if is_pid_alive(pid) {
-            let _ = force_kill_pid(pid)
-            sleep_s(1)
-        }
-    }
-    let (m0, has_m) = load_run_meta(run_id)
-    let m = if has_m { m0.clone() } else { empty_run_meta(run_id) }
-    for bid in ledger_read_boat_ids(run_id) {
-        if !m.boats_created.contains(bid) { m.boats_created.push(bid.clone()) }
-    }
-    let cleaned: Vec<str> = []
-    let failed: Vec<str> = []
-    if boat_key() != "" {
-        let (managed, lerr) = boat_list_managed()
-        if lerr == "" {
-            for b in managed {
-                if !boat_belongs_to_run(b.id, b.run_id, run_id, m.boats_created) { continue }
-                let st = boat_stop_and_delete(b.id)
-                if st == "deleted" && boat_confirm_deleted(b.id) {
-                    cleaned.push(b.id.clone())
-                    if !m.boats_created.contains(b.id) { m.boats_created.push(b.id.clone()) }
-                    if !m.boats_stopped.contains(b.id) { m.boats_stopped.push(b.id.clone()) }
-                } else {
-                    failed.push(b.id.clone())
-                }
-            }
-            for id in m.boats_created {
-                if boat_confirm_deleted(id) {
-                    if !m.boats_stopped.contains(id) { m.boats_stopped.push(id.clone()) }
-                } else {
-                    let st = boat_stop_and_delete(id)
-                    if st == "deleted" && boat_confirm_deleted(id) {
-                        if !cleaned.contains(id) { cleaned.push(id.clone()) }
-                        if !m.boats_stopped.contains(id) { m.boats_stopped.push(id.clone()) }
-                    } else if !failed.contains(id) {
-                        failed.push(id.clone())
-                    }
-                }
-            }
-        } else {
-            failed.push(lerr)
-        }
-    } else {
-        failed.push("BOAT_API_KEY is not set; cannot confirm Boats are deleted via API")
-    }
-    if has_m {
-        m.status = "stopped"
-        m.decision = "rejected"
-        if m.error == "" { m.error = reason.clone() }
-        m.teardown_confirmed = failed.len() == 0 && all_boats_cleaned(m.boats_created, m.boats_stopped)
-        m.updated_at = now_utc()
-        if m.finished_at == "" { m.finished_at = m.updated_at.clone() }
-        let _ = save_run_meta(m)
-        ledger_append_log(run_id, "deadline/cancel cleanup (${reason}, cleaned=${cleaned.len()}, failed=${failed.len()})")
-    }
-    (failed.len() == 0, cleaned)
-}
-
 pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
     let as_json = args.contains("--json")
     let run_id = ""
@@ -583,186 +502,6 @@ test "tail_lines returns last N lines" {
     assert tail_lines("a\nb", 5) == "a\nb"
 }
 
-pub fn ledger_review_json_path(run_id: str) -> str needs { std.sys.Env } {
-    std.path.join(ledger_run_dir(run_id), "review.json")
-}
-
-pub fn ledger_review_md_path(run_id: str) -> str needs { std.sys.Env } {
-    std.path.join(ledger_run_dir(run_id), "review.md")
-}
-
-pub fn ledger_iter_dir(run_id: str) -> str needs { std.sys.Env } {
-    std.path.join(ledger_run_dir(run_id), "iterations")
-}
-
-pub fn save_iteration_record(
-    run_id: str,
-    iter: i64,
-    harness: str,
-    patch_sha256: str,
-    patch_bytes: i64,
-    checker_id: str,
-    exit_code: i64,
-    compute_ok: bool,
-    sec_ok: bool,
-    infra_error: bool,
-    failure_kind: str,
-    error: str,
-    stdout_excerpt: str,
-    stderr_excerpt: str,
-) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
-    let dir = ledger_iter_dir(run_id)
-    ensure_dir(dir)
-    let p = std.path.join(dir, "iter-${iter}.json")
-    let s = "{\n"
-    s.push("  \"run_id\": ${json_quote(run_id)},\n")
-    s.push("  \"iteration\": ${iter},\n")
-    s.push("  \"harness\": ${json_quote(harness)},\n")
-    s.push("  \"recorded_at\": ${json_quote(now_utc())},\n")
-    s.push("  \"patch_sha256\": ${json_quote(patch_sha256)},\n")
-    s.push("  \"patch_bytes\": ${patch_bytes},\n")
-    s.push("  \"checker_sandbox_id\": ${json_quote(checker_id)},\n")
-    s.push("  \"checker_exit_code\": ${exit_code},\n")
-    s.push("  \"compute_ok\": ${compute_ok},\n")
-    s.push("  \"sec_ok\": ${sec_ok},\n")
-    s.push("  \"infra_error\": ${infra_error},\n")
-    s.push("  \"failure_kind\": ${json_quote(failure_kind)},\n")
-    s.push("  \"error\": ${json_quote(error)},\n")
-    s.push("  \"stdout_excerpt\": ${json_quote(short(stdout_excerpt, 2000))},\n")
-    s.push("  \"stderr_excerpt\": ${json_quote(short(stderr_excerpt, 2000))}\n")
-    s.push("}\n")
-    write_text_file(p, s)
-}
-
-pub fn compute_auto_idempotency_key(
-    ws_path: str,
-    base_sha: str,
-    prompt_text: str,
-    verify_cmd: str,
-    harnesses: str,
-) -> str needs { std.sys.Process } {
-    let payload = "[\"bf-v5\",${json_quote(ws_path.trim())},${json_quote(base_sha.trim())},${json_quote(harnesses.trim())},${json_quote(verify_cmd.trim())},${json_quote(prompt_text)}]"
-    let h = sha256_text(payload)
-    if h != "" { return "auto-${short(h, 24)}" }
-    "auto-${sanitize_id(short(base_sha, 12))}-${sanitize_id(harnesses)}"
-}
-
-pub fn find_run_by_idempotency_key(key: str) -> (RunMeta, bool) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let k = key.trim().clone()
-    if k == "" { return (empty_run_meta(""), false) }
-    let runs = list_runs()
-    for r in runs {
-        if r.idempotency_key != k { continue }
-        if r.status == "held" || r.status == "verified" || r.status == "applied" {
-            return (r.clone(), true)
-        }
-        if r.status == "starting" || r.status == "running" {
-            if r.pid <= 0 || is_pid_alive(r.pid) {
-                return (r.clone(), true)
-            }
-        }
-    }
-    (empty_run_meta(""), false)
-}
-
-pub struct WaveMeta {
-    wave_id: str,
-    status: str,
-    started_at: str,
-    finished_at: str,
-    max_parallel: i64,
-    stagger_s: i64,
-    total_tracks: i64,
-    verified_tracks: i64,
-    failed_tracks: i64,
-    run_ids: Vec<str>,
-    receipt_path: str,
-}
-
-pub fn empty_wave_meta(wave_id: str) -> WaveMeta {
-    WaveMeta {
-        wave_id: wave_id.clone(),
-        status: "running",
-        started_at: "",
-        finished_at: "",
-        max_parallel: 4,
-        stagger_s: 1,
-        total_tracks: 0,
-        verified_tracks: 0,
-        failed_tracks: 0,
-        run_ids: [],
-        receipt_path: "",
-    }
-}
-
-pub fn ledger_waves_dir() -> str needs { std.sys.Env } {
-    std.path.join(ledger_root(), "waves")
-}
-
-pub fn ledger_wave_dir(wave_id: str) -> str needs { std.sys.Env } {
-    std.path.join(ledger_waves_dir(), sanitize_id(wave_id))
-}
-
-pub fn wave_meta_to_json(w: WaveMeta) -> str {
-    let s = "{\n"
-    s.push("  \"wave_id\": ${json_quote(w.wave_id)},\n")
-    s.push("  \"status\": ${json_quote(w.status)},\n")
-    s.push("  \"started_at\": ${json_quote(w.started_at)},\n")
-    s.push("  \"finished_at\": ${json_quote(w.finished_at)},\n")
-    s.push("  \"max_parallel\": ${w.max_parallel},\n")
-    s.push("  \"stagger_s\": ${w.stagger_s},\n")
-    s.push("  \"total_tracks\": ${w.total_tracks},\n")
-    s.push("  \"verified_tracks\": ${w.verified_tracks},\n")
-    s.push("  \"failed_tracks\": ${w.failed_tracks},\n")
-    s.push("  \"run_ids\": [${str_list_json(w.run_ids)}],\n")
-    s.push("  \"receipt_path\": ${json_quote(w.receipt_path)}\n")
-    s.push("}\n")
-    s
-}
-
-pub fn parse_wave_meta(text: str) -> (WaveMeta, bool) {
-    let w = empty_wave_meta("")
-    try {
-        let c = std.json.Cursor.new(std.bytes.of_str(text))
-        if !(c.kind()? is std.json.Kind.Object) { return (w, false) }
-        w.wave_id = c.str_or("wave_id", "")?
-        w.status = c.str_or("status", "")?
-        w.started_at = c.str_or("started_at", "")?
-        w.finished_at = c.str_or("finished_at", "")?
-        w.max_parallel = c.i64_or("max_parallel", 4)?
-        w.stagger_s = c.i64_or("stagger_s", 1)?
-        w.total_tracks = c.i64_or("total_tracks", 0)?
-        w.verified_tracks = c.i64_or("verified_tracks", 0)?
-        w.failed_tracks = c.i64_or("failed_tracks", 0)?
-        w.run_ids = parse_str_array(c, "run_ids")?
-        w.receipt_path = c.str_or("receipt_path", "")?
-        let ok_id = w.wave_id != ""
-        return (w, ok_id)
-    } catch { std.json.Bad { .. } => (w, false) }
-}
-
-pub fn save_wave_meta(w: WaveMeta) -> bool needs { std.sys.Env, std.sys.Fs } {
-    let dir = ledger_wave_dir(w.wave_id)
-    ensure_dir(dir)
-    write_text_file(std.path.join(dir, "wave.json"), wave_meta_to_json(w))
-}
-
-pub fn list_waves() -> Vec<WaveMeta> needs { std.sys.Env, std.sys.Fs } {
-    let out_v: Vec<WaveMeta> = []
-    let dir = ledger_waves_dir()
-    if !exists(dir) { return out_v }
-    try {
-        let entries = std.sys.Fs.list(dir)?
-        for e in entries {
-            let mp = std.path.join(std.path.join(dir, e.name), "wave.json")
-            if !exists(mp) { continue }
-            let (w, ok) = parse_wave_meta(read_or(mp, ""))
-            if ok { out_v.push(w) }
-        }
-    } catch { std.sys.IoError { .. } => () }
-    out_v
-}
-
 test "boat_belongs_to_run includes recorded race children and rejects unrelated runs" {
     assert boat_belongs_to_run("sb-1", "run-a", "run-a", [])
     assert boat_belongs_to_run("sb-2", "run-a-codex", "run-a", ["sb-2"])
@@ -871,6 +610,12 @@ pub fn apply_patch_verified(
     let (tree_ok, tree_err) = check_patch_result_tree(ws.path, patch_text)
     if !tree_ok {
         return (false, "rejected", "result tree check failed: ${tree_err}", run_id, ws.path)
+    }
+    let vc = json_str(text, "verify_cmd").trim().clone()
+    let vcmds: Vec<str> = if vc != "" { [vc] } else { [] }
+    let (prot_ok, _, prot_err) = check_patch_protected_files(ws.path, patch_text, vcmds, [])
+    if !prot_ok {
+        return (false, "rejected", "protected file check failed: ${prot_err}", run_id, ws.path)
     }
     let chk = run("git", ["-C", ws.path.clone(), "apply", "--check", patch_path.clone()], "")
     if !chk.ok {
