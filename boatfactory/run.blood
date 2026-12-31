@@ -5,7 +5,7 @@ pub const HANDOFF_MAX_CHARS: u64 = 600
 pub const BOARD_MAX_CHARS: u64 = 1800
 pub const FINAL_GATE_BOATS: i64 = 2
 pub const INFRA_MAX_RETRIES: i64 = 3
-pub const DEFAULT_STALL_SECONDS: i64 = 240
+pub const DEFAULT_STALL_SECONDS: i64 = 480
 pub const DEFAULT_WRITER_WALL_S: i64 = 900
 
 pub struct CheckerOutcome {
@@ -391,7 +391,7 @@ pub fn build_run_prompt(
 }
 
 
-pub const SPECULATIVE_AFTER_S: i64 = 780
+pub const SPECULATIVE_AFTER_S: i64 = 840
 
 fn attempt_file(run_id: str, kind: str, attempt_id: str) -> str needs { std.sys.Env } {
     if run_id.trim() == "" || attempt_id.trim() == "" { return "" }
@@ -1931,11 +1931,11 @@ test "v12: typed writer failure classifier, retryability, structured result, and
 }
 
 test "needs_backup fires only while writing after slow or genuine-quiet thresholds" {
-    assert !needs_backup(900, 500, 240, "checking")
-    assert !needs_backup(900, 500, 240, "")
-    assert !needs_backup(500, 120, 240, "writing")
-    assert needs_backup(780, 10, 240, "writing")
-    assert needs_backup(300, 240, 240, "writing")
+    assert !needs_backup(900, 500, 480, "checking")
+    assert !needs_backup(900, 500, 480, "")
+    assert !needs_backup(500, 300, 480, "writing")
+    assert needs_backup(840, 10, 480, "writing")
+    assert needs_backup(500, 480, 480, "writing")
 }
 
 test "check_cache_key is deterministic and sensitive to every input" {
