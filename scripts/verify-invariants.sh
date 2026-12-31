@@ -43,7 +43,7 @@ check_doc_cmds() {
 check_doc_cmds "$ROOT/README.md" "^## What was removed"
 check_doc_cmds "$ROOT/skills/boatfactory/SKILL.md" "^Removed in"
 check_doc_cmds "$ROOT/AGENTS.md" ""
-check_doc_cmds "$ROOT/ROADMAP.md" "^Removed:"
+check_doc_cmds "$ROOT/docs/ROADMAP.md" "^Removed:"
 
 # Check release.yml smoke commands against the command table
 rel_cmds=$(grep -oE '(/tmp/bf-rel|boatfactory-darwin-amd64|\$exe) [a-z][a-z0-9_-]*' "$ROOT/.github/workflows/release.yml" | awk '{print $2}' | sort -u || true)
@@ -100,6 +100,18 @@ fi
 # - CrystalFab not vendored
 if git -C "$ROOT" ls-files | grep -qiE '(^|/)crystalfab/'; then
   echo "FAIL: CrystalFab source appears vendored in repo" >&2
+  exit 1
+fi
+# The CLI in boatfactory/ remains 100% Blood. The two root installers are excluded
+# only because they download and verify the CLI before it is installed; they are not product code.
+# scripts/bump-packages.sh is a maintainer script that updates the Homebrew and Scoop packages.
+bad_scripts=$(git -C "$ROOT" ls-files --cached --others --exclude-standard | grep -E '\.(sh|ps1)$' | grep -vxF -e install.sh -e install.ps1 -e scripts/verify-invariants.sh -e scripts/bump-packages.sh || true)
+if [ -n "$bad_scripts" ]; then
+  echo "FAIL: unexpected script(s): $bad_scripts" >&2
+  exit 1
+fi
+if grep -q 'install\.ps1' "$ROOT/README.md" && [ ! -f "$ROOT/install.ps1" ]; then
+  echo "FAIL: README.md mentions install.ps1 but the file does not exist" >&2
   exit 1
 fi
 if grep -q 'install\.sh' "$ROOT/README.md" && [ ! -f "$ROOT/install.sh" ]; then

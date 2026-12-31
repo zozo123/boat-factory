@@ -371,3 +371,85 @@ jobs:
           if (Test-Path $log) { Get-Content $log }
           if (-not $ok) { throw "detached run did not start on Windows ARM64" }
           Write-Host "detached start ok on Windows ARM64 $env:PROCESSOR_ARCHITECTURE"
+  install:
+    name: Installer (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install latest release with install.sh
+        if: runner.os != 'Windows'
+        run: |
+          export HOME="$RUNNER_TEMP/installer-home"
+          mkdir -p "$HOME"
+          cat install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          cat install.sh | sh
+          cd "$HOME"
+          test "$(command -v boatfactory)" = "$HOME/.local/bin/boatfactory"
+          boatfactory version | grep -E '^boatfactory v[0-9]'
+          boatfactory version
+      - name: Install latest release with install.ps1
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'installer-home'
+          Get-Content install.ps1 -Raw | Invoke-Expression
+          Get-Content install.ps1 -Raw | Invoke-Expression
+          $dir = Join-Path $env:LOCALAPPDATA 'boatfactory'
+          $entries = @([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ -eq $dir })
+          if ($entries.Count -ne 1) { throw "Expected one user PATH entry for $dir, got $($entries.Count)" }
+          if ((Get-Command boatfactory).Source -ne (Join-Path $dir 'boatfactory.exe')) { throw 'Installed boatfactory not found on PATH' }
+          $v = "$(boatfactory version)".Trim()
+          if ($LASTEXITCODE -ne 0 -or $v -notmatch '^boatfactory v[0-9]') { throw "boatfactory version failed: $v" }
+          Write-Host $v
+  packages:
+    name: Package manager (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Install Homebrew on Linux
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v brew >/dev/null; then
+            sudo mkdir -p /home/linuxbrew/.linuxbrew
+            sudo chown "$(id -u)" /home/linuxbrew/.linuxbrew
+            git clone -q --depth=1 https://github.com/Homebrew/brew /home/linuxbrew/.linuxbrew/Homebrew
+            mkdir -p /home/linuxbrew/.linuxbrew/bin
+            ln -s ../Homebrew/bin/brew /home/linuxbrew/.linuxbrew/bin/brew
+          fi
+      - name: Install with Homebrew
+        if: runner.os != 'Windows'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: |
+          if [ -x /home/linuxbrew/.linuxbrew/bin/brew ]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
+          brew install zozo123/tap/boatfactory
+          brew test zozo123/tap/boatfactory
+          cd "$RUNNER_TEMP"
+          v=$(boatfactory version)
+          echo "$v"
+          case "$v" in "boatfactory v"*) ;; *) exit 1 ;; esac
+      - name: Install with Scoop
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser -Force
+          irm https://get.scoop.sh | iex
+          $env:Path = "$env:USERPROFILE\scoop\shims;$env:Path"
+          scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket
+          scoop install boatfactory
+          cd $env:RUNNER_TEMP
+          Get-Command boatfactory | Format-List
+          $v = "$(boatfactory version)".Trim()
+          if ($LASTEXITCODE -ne 0 -or $v -notmatch '^boatfactory v[0-9]') { throw "boatfactory version failed: $v" }
+          Write-Host $v
