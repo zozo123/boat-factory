@@ -415,16 +415,6 @@ jobs:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - name: Install Homebrew on Linux
-        if: runner.os == 'Linux'
-        run: |
-          if ! command -v brew >/dev/null; then
-            sudo mkdir -p /home/linuxbrew/.linuxbrew
-            sudo chown "$(id -u)" /home/linuxbrew/.linuxbrew
-            git clone -q --depth=1 https://github.com/Homebrew/brew /home/linuxbrew/.linuxbrew/Homebrew
-            mkdir -p /home/linuxbrew/.linuxbrew/bin
-            ln -s ../Homebrew/bin/brew /home/linuxbrew/.linuxbrew/bin/brew
-          fi
       - name: Install with Homebrew
         if: runner.os != 'Windows'
         env:
