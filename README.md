@@ -43,9 +43,24 @@ boatfactory run "Fix normalize_price in pricing.py" --workspace . --effort norma
 
 - **Auto-detects `--verify-cmd`** when the repo has one unambiguous test runner (and prints what it chose; otherwise asks you to pass `--verify-cmd "<cmd>"`).
 - **`--effort low|normal|max`** sets Boat caps only; it never weakens the final gate.
-- **Step 1 (small):** runs 1 writer Boat + 1 check Boat. Stops immediately on pass or on an infrastructure/environment error (such as `exit=127` command not found or a dead worker).
-- **Step 2 (escalation on task failure only):** for `normal` and `max`, if Step 1 fails a real task check, escalates to **Liquid** (broad parallel exploration) → **Fleets** (focused parallel refinement of top lineages) → **Crystal** (final surgical polish), carrying Step 1's failed patch and failure reason into the attempt history. Recovery after a genuine first-agent failure has not been shown live yet.
-- **Step 3 (unchanged final gate):** checks changed files via `git` in a scratch tree, runs **two distinct `noEnv=true` checker Boats** on the base snapshot, sweeps and confirms every Boat deleted via the API, and holds the patch until you run `boatfactory promote --receipt <receipt.json> --human-ok`.
+- **First pass (small):** runs 1 writer Boat + 1 check Boat. If it passes, it goes straight to the final gate (4 Boats total, no extra agent). If it hits an infrastructure/environment error (such as `exit=127` command not found or a dead worker), it stops without escalating.
+- **Back to the plan on task failure:** for `normal` and `max`, when a check fails, each retry starts from the **clean base commit** unless the failed patch made measurable progress (more checks passed or a score). Before editing code, the retry writes a short **handoff note** (up to 600 characters in `.boatfactory/handoff.md`, automatically stripped from the patch and treated as untrusted text) naming the goal, what the failed attempt missed, one rule that fixes it, and the exact broken case. Those notes pass to parallel retries (**Liquid** and **Fleets**) and to the combine step (**Crystal**), which gets the leading patch plus the best other note and is skipped when the leader already passed the full check. Handoff notes never reach the final checkers and never count as evidence. Agents still cannot edit tests; any broken case is listed in the evidence summary as a suggested test for a person to add.
+- **Unchanged final gate:** prints one short plain-English line per handoff (`plan -> write -> check failed -> back to plan: <rule>`), checks changed files via `git` in a scratch tree, runs **two distinct `noEnv=true` checker Boats** on the base snapshot, sweeps and confirms every Boat deleted via the API, and shows the original goal beside the changed files and notes in the evidence summary so a person can decide whether the goal still holds before running `boatfactory promote --receipt <receipt.json> --human-ok`.
+
+The failure-back-to-plan and maker/breaker handoff flow was inspired by [this post](https://x.com/stackedlol/status/2138379320444039187), which sketches a multi-role software loop using the ten *sefirot* (attributes) of the Kabbalah tree — a classical Jewish mystical framework borrowed here purely as a naming map for existing parts, not as an extra agent scheduler or a claim of better results:
+
+| Role (inspiration) | What exists in `boatfactory run` | Done by |
+| --- | --- | --- |
+| **Keter** (goal) | Original task prompt shown again in the evidence summary | Person |
+| **Chokhmah** (ideas) | Parallel Liquid approaches (`yolo_approach_for`) | Writer Boats |
+| **Binah** (plan) | Handoff note (`Goal / Missed / Rule / Broken case`) on retry | Writer Boat (stripped before gate) |
+| **Chesed** (build) | Writer Boat editing production code | Writer Boat |
+| **Gevurah** (break) | Check Boat (`--verify-cmd` and optional `--break-cmd`) | `noEnv=true` check Boat |
+| **Tiferet** (combine) | Crystal step (leading patch + best other note; skipped if leader already passes full check) | Writer Boat (when needed) |
+| **Netzach** (long jobs) | Background detached runs (`--detach`, `ps`, `logs`, `stop`) — no separate long-job agent | CLI / code |
+| **Hod** (review changes) | Protected-file check, added/changed file list, and evidence summary | Code + Person |
+| **Yesod** (staging) | Held patch + receipt in `~/.boatfactory` before `apply` — no separate staging environment | CLI / code |
+| **Malkhut** (ship) | `boatfactory promote --human-ok` / `apply` | Person |
 - **Background runs:** add `--detach`, then use `boatfactory ps`, `boatfactory logs <run-id>`, `boatfactory stop <run-id>`, and `boatfactory gc`.
 
 ### Check-file protection and what remains unprotected
