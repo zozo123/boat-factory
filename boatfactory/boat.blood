@@ -455,20 +455,138 @@ pub fn boat_latest_reply(id: str) -> str needs { std.sys.Process, std.sys.Env } 
     best
 }
 
-pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_conv: bool) -> (str, str, str, bool) needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
-    // Returns (reply, resolved_model, error, is_infra)
+pub struct HarnessAdapter {
+    provider: str,
+    default_model: str,
+    supports_resume: bool,
+    limit_hint: str,
+    error: str,
+}
+
+pub fn harness_adapter(name: str) -> HarnessAdapter {
+    let p = ascii_lower(name.trim())
+    if p == "" || p == "auto" || p == "default" {
+        return HarnessAdapter { provider: "", default_model: "", supports_resume: true, limit_hint: "rate limit", error: "" }
+    }
+    if p == "codex" {
+        return HarnessAdapter { provider: CODEX_PROVIDER.clone(), default_model: CODEX_MODEL.clone(), supports_resume: true, limit_hint: "usagelimitexceeded", error: "" }
+    }
+    if p == "claude" || p == "opus" || p == "claude-code" || p == "opus-5.6" || p == "opus-5-6" {
+        return HarnessAdapter { provider: OPUS_PROVIDER.clone(), default_model: OPUS_MODEL.clone(), supports_resume: true, limit_hint: "rate_limit_event", error: "" }
+    }
+    if p == "antigravity" || p == "agy" || p == "gemini" {
+        return HarnessAdapter { provider: ANTIGRAVITY_PROVIDER.clone(), default_model: "", supports_resume: true, limit_hint: "resource_exhausted", error: "" }
+    }
+    if p == "opencode" {
+        return HarnessAdapter { provider: OPENCODE_PROVIDER.clone(), default_model: "", supports_resume: true, limit_hint: "rate limit", error: "" }
+    }
+    if p == "kimi" || p == "kimi-code" {
+        return HarnessAdapter { provider: KIMI_PROVIDER.clone(), default_model: "", supports_resume: true, limit_hint: "rate limit", error: "" }
+    }
+    if p == "pi" {
+        return HarnessAdapter { provider: PI_PROVIDER.clone(), default_model: "", supports_resume: true, limit_hint: "rate limit", error: "" }
+    }
+    if p == "prime" || p == "prime-agent" {
+        return HarnessAdapter { provider: PRIME_PROVIDER.clone(), default_model: "", supports_resume: true, limit_hint: "rate limit", error: "" }
+    }
+    if p == "mistral" || p == "mistral-vibe" {
+        return HarnessAdapter { provider: MISTRAL_PROVIDER.clone(), default_model: "", supports_resume: true, limit_hint: "rate limit", error: "" }
+    }
+    HarnessAdapter { provider: "", default_model: "", supports_resume: false, limit_hint: "", error: "unknown harness '${name.trim()}' (supported: ${SUPPORTED_HARNESSES})" }
+}
+
+pub fn classify_writer_failure(harness: str, status: i64, output: str) -> str {
+    if status == 0 && output.trim() == "" { return "ok" }
+    let lo = ascii_lower(output)
+    let ad = harness_adapter(harness)
+    if lo.contains("stalled") || lo.contains("no output for") { return "stall" }
+    if status == 408 || lo.contains("timed out") || lo.contains("timeout") { return "timeout" }
+    if status == 429 || lo.contains("429") || lo.contains("rate limit") || lo.contains("rate_limit")
+        || lo.contains("usagelimitexceeded") || lo.contains("resource_exhausted")
+        || lo.contains("quota") || lo.contains("too many requests")
+        || (ad.limit_hint != "" && lo.contains(ad.limit_hint)) {
+        return "limit"
+    }
+    "crash"
+}
+
+pub fn is_retryable_writer_failure(kind: str, err_msg: str) -> bool {
+    let lo = ascii_lower(err_msg)
+    if lo.contains("provider_not_configured") || lo.contains("not configured")
+        || lo.contains("missing credentials") || lo.contains("no api key")
+        || lo.contains("unsupported provider") || lo.contains("unknown provider")
+        || lo.contains("not signed in") || lo.contains("(401)") || lo.contains("(403)") {
+        return false
+    }
+    kind == "limit" || kind == "stall" || kind == "crash" || kind == "timeout"
+}
+
+pub struct PromptTurn {
+    reply: str,
+    model: str,
+    failure_kind: str,
+    error: str,
+    tokens_in: i64,
+    tokens_out: i64,
+    wall_s: i64,
+}
+
+fn parse_usage_tokens(c: std.json.Cursor) -> (i64, i64) fails { std.json.Bad } {
+    let tin: i64 = c.i64_or("inputTokens", c.i64_or("input_tokens", c.i64_or("promptTokens", c.i64_or("prompt_tokens", 0)?)?)?)?
+    let tout: i64 = c.i64_or("outputTokens", c.i64_or("output_tokens", c.i64_or("completionTokens", c.i64_or("completion_tokens", 0)?)?)?)?
+    if tin == 0 && tout == 0 {
+        if c.get_field("usage")? is .Some(u) {
+            if u.kind()? is std.json.Kind.Object {
+                tin = u.i64_or("inputTokens", u.i64_or("input_tokens", u.i64_or("promptTokens", u.i64_or("prompt_tokens", 0)?)?)?)?
+                tout = u.i64_or("outputTokens", u.i64_or("output_tokens", u.i64_or("completionTokens", u.i64_or("completion_tokens", 0)?)?)?)?
+            }
+        }
+    }
+    (tin, tout)
+}
+
+fn boat_event_progress(id: str) -> (i64, i64, i64) needs { std.sys.Process, std.sys.Env } {
+    let count: i64 = 0
+    let tin: i64 = 0
+    let tout: i64 = 0
+    let r = boat_call("GET", "/sandboxes/${id}/events?limit=100", "")
+    if r.error != "" { return (-1, 0, 0) }
+    try {
+        let top = std.json.Cursor.new(std.bytes.of_str(r.body))
+        if top.get_field("events")? is .Some(evs0) {
+            let evs = evs0
+            while evs.next_elem()? is .Some(e) {
+                count += 1
+                if e.get_field("data")? is .Some(d) {
+                    if d.kind()? is std.json.Kind.Object {
+                        let (ei, eo) = parse_usage_tokens(d)?
+                        if ei > tin { tin = ei }
+                        if eo > tout { tout = eo }
+                    }
+                }
+            }
+        }
+    } catch { std.json.Bad { .. } => () }
+    (count, tin, tout)
+}
+
+pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_conv: bool, stall_s: i64, max_wall_s: i64) -> PromptTurn needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let t0 = now_unix_s()
     let ready = boat_wait_ready(id)
-    if ready != "" { return ("", "", ready, true) }
+    if ready != "" {
+        let fk = classify_writer_failure(provider, 0, ready)
+        return PromptTurn { reply: "", model: model.clone(), failure_kind: fk, error: ready, tokens_in: 0, tokens_out: 0, wall_s: now_unix_s() - t0 }
+    }
     let body = "{\"prompt\": ${json_quote(prompt)}, \"new\": ${new_conv}"
-    if provider.trim() != "" {
-        body.push(", \"provider\": ${json_quote(provider.trim())}")
-    }
-    if model.trim() != "" {
-        body.push(", \"model\": ${json_quote(model.trim())}")
-    }
+    if provider.trim() != "" { body.push(", \"provider\": ${json_quote(provider.trim())}") }
+    if model.trim() != "" { body.push(", \"model\": ${json_quote(model.trim())}") }
     body.push("}")
     let q = boat_call("POST", "/sandboxes/${id}/prompt", body)
-    if q.error != "" { return ("", "", add_provider_setup_hint(q.error), is_infra_error(q.status, q.error)) }
+    if q.error != "" {
+        let em = add_provider_setup_hint(q.error)
+        let fk = classify_writer_failure(provider, q.status, em)
+        return PromptTurn { reply: "", model: model.clone(), failure_kind: fk, error: em, tokens_in: 0, tokens_out: 0, wall_s: now_unix_s() - t0 }
+    }
     let pid = json_str(q.body, "promptId")
     if pid == "" {
         try {
@@ -476,19 +594,30 @@ pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_con
             if c.get_field("promptRun")? is .Some(pr) { pid = pr.str_or("id", "")? }
         } catch { std.json.Bad { .. } => () }
     }
-    if pid == "" { return ("", "", "prompt returned no id", true) }
+    if pid == "" {
+        return PromptTurn { reply: "", model: model.clone(), failure_kind: "crash", error: "prompt returned no id", tokens_in: 0, tokens_out: 0, wall_s: now_unix_s() - t0 }
+    }
     let status = ""
     let run_err = ""
     let resolved_model = model.clone()
     let completed = false
-    for _ in 0..240 {
+    let tin: i64 = 0
+    let tout: i64 = 0
+    let last_act = now_unix_s()
+    let last_upd = ""
+    let last_ev: i64 = -1
+    let wall_lim = if max_wall_s > 0 { max_wall_s } else { 720 }
+    let poll: i64 = 0
+    while now_unix_s() - t0 < wall_lim {
         let p = boat_call("GET", "/sandboxes/${id}/prompts/${pid}", "")
         if p.error != "" {
             if p.status != 401 && p.status != 403 && is_infra_error(p.status, p.error) {
                 sleep_s(3)
                 continue
             }
-            return ("", resolved_model, add_provider_setup_hint(p.error), true)
+            let em = add_provider_setup_hint(p.error)
+            let fk = classify_writer_failure(provider, p.status, em)
+            return PromptTurn { reply: "", model: resolved_model, failure_kind: fk, error: em, tokens_in: tin, tokens_out: tout, wall_s: now_unix_s() - t0 }
         }
         let done = false
         try {
@@ -501,23 +630,45 @@ pub fn boat_prompt_turn(id: str, prompt: str, provider: str, model: str, new_con
             if e1 != "" { run_err = e1.clone() }
             let m = run.str_or("model", "")?
             if m != "" { resolved_model = m.clone() }
+            let upd = run.str_or("updatedAt", run.str_or("updated_at", "")?)?
+            if upd != "" && upd != last_upd { last_upd = upd.clone(); last_act = now_unix_s() }
+            let (ri, ro) = parse_usage_tokens(run)?
+            if ri > tin { tin = ri }
+            if ro > tout { tout = ro }
         } catch { std.json.Bad { .. } => () }
         if done || status == "finished" || status == "completed" || status == "failed" || status == "error" || status == "cancelled" {
             completed = true
             break
         }
+        poll += 1
+        if poll % 5 == 0 {
+            let (evn, ei, eo) = boat_event_progress(id)
+            if ei > tin { tin = ei }
+            if eo > tout { tout = eo }
+            if evn > last_ev { last_ev = evn; last_act = now_unix_s() }
+        }
+        if stall_s > 0 && now_unix_s() - last_act >= stall_s {
+            let _ = boat_call("POST", "/sandboxes/${id}/prompts/${pid}/cancel", "")
+            return PromptTurn { reply: "", model: resolved_model, failure_kind: "stall", error: "writer stalled (no output for ${stall_s}s)", tokens_in: tin, tokens_out: tout, wall_s: now_unix_s() - t0 }
+        }
         sleep_s(3)
     }
+    let (_, ei2, eo2) = boat_event_progress(id)
+    if ei2 > tin { tin = ei2 }
+    if eo2 > tout { tout = eo2 }
     if !completed {
-        return ("", resolved_model, "prompt timed out waiting for completion (last status: ${status})", true)
+        let _ = boat_call("POST", "/sandboxes/${id}/prompts/${pid}/cancel", "")
+        return PromptTurn { reply: "", model: resolved_model, failure_kind: "timeout", error: "prompt timed out after ${wall_lim}s (last status: ${status})", tokens_in: tin, tokens_out: tout, wall_s: now_unix_s() - t0 }
     }
     if status == "failed" || status == "error" || status == "cancelled" {
         if run_err == "" { run_err = boat_prompt_event_error(id) }
         let detail = if run_err != "" { "prompt ended with status ${status}: ${run_err}" } else { "prompt ended with status ${status}" }
-        return ("", resolved_model, add_provider_setup_hint(detail), true)
+        let em = add_provider_setup_hint(detail)
+        let fk = classify_writer_failure(provider, 0, em)
+        return PromptTurn { reply: "", model: resolved_model, failure_kind: fk, error: em, tokens_in: tin, tokens_out: tout, wall_s: now_unix_s() - t0 }
     }
     let reply = boat_latest_reply(id)
-    (reply, resolved_model, "", false)
+    PromptTurn { reply: reply, model: resolved_model, failure_kind: "ok", error: "", tokens_in: tin, tokens_out: tout, wall_s: now_unix_s() - t0 }
 }
 
 pub struct Check { sandbox_id: str, no_env: bool, exit_code: i64, stdout: str, expected: str, no_credentials: bool, matches: bool, compute_ok: bool, executed: bool, error: str, cleanup: str }
@@ -539,19 +690,8 @@ pub fn add_provider_setup_hint(err_msg: str) -> str {
 }
 
 pub fn resolve_harness(name: str) -> (str, str, str) {
-    let p = ascii_lower(name.trim())
-    if p == "" || p == "auto" || p == "default" { return ("", "", "") }
-    if p == "codex" { return (CODEX_PROVIDER.clone(), CODEX_MODEL.clone(), "") }
-    if p == "claude" || p == "opus" || p == "claude-code" || p == "opus-5.6" || p == "opus-5-6" {
-        return (OPUS_PROVIDER.clone(), OPUS_MODEL.clone(), "")
-    }
-    if p == "kimi" || p == "kimi-code" { return (KIMI_PROVIDER.clone(), "", "") }
-    if p == "pi" { return (PI_PROVIDER.clone(), "", "") }
-    if p == "opencode" { return (OPENCODE_PROVIDER.clone(), "", "") }
-    if p == "prime" || p == "prime-agent" { return (PRIME_PROVIDER.clone(), "", "") }
-    if p == "mistral" || p == "mistral-vibe" { return (MISTRAL_PROVIDER.clone(), "", "") }
-    if p == "antigravity" || p == "agy" || p == "gemini" { return (ANTIGRAVITY_PROVIDER.clone(), "", "") }
-    ("", "", "unknown harness '${name.trim()}' (supported: ${SUPPORTED_HARNESSES})")
+    let ad = harness_adapter(name)
+    (ad.provider, ad.default_model, ad.error)
 }
 
 pub fn resolve_harness_with_model(name: str, model_override: str) -> (str, str, str) {

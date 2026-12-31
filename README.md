@@ -22,6 +22,11 @@ Terms used below:
 - **Final gate**: two separate, freshly booted checker Boats (`noEnv=true`, no API keys or secrets injected, and neither is the writer Boat) that apply the patch to a clean checkout and run your test command. Both must pass and execute at least one real test.
 - **Receipt**: a SHA-256 receipt, a JSON record (`kind=run`) of the exact patch, the commit it applies to, the two checker verdicts, and the test command. `promote` and `apply` refuse any tampered, legacy, or single-checker receipt.
 - **Conviction**: a `high`, `medium`, or `low` diagnostic label, written by the AI harness, shown next to `Original goal` in the run summary. It is informational only and never approves or blocks a patch.
+- **Typed failure**: every writer turn ends as `ok` or one of four failure types—`limit` (rate or quota hit), `stall` (no output or progress), `crash` (non-zero error or server failure), or `timeout` (wall-clock limit)—recorded in the receipt.
+- **Stall detection**: if a writer produces no output or progress for `--stall-seconds` (default `180` seconds), Boatfactory cancels that turn early instead of waiting for the full wall timeout.
+- **Infra retry**: on `limit`, `stall`, `crash`, or `timeout` (never on missing-key or 401/403 auth errors), Boatfactory retries the same writer on the same Boat up to 3 times with backoff, continuing its existing session where the harness supports it (or restarting with the handoff note). Infra retries never count as a quality round.
+- **Structured result**: the writer ends with a small JSON object (`summary`, `files`, `why`). If it is missing, Boatfactory sends one reminder. It is display-only and never gates a patch.
+- **Cost line**: every receipt records input/output tokens (when the harness API reports them), wall seconds, Boat-seconds (total time Boats were alive), and infra retries, summarized on one `Cost:` line in the evidence.
 
 ## Install
 
@@ -76,9 +81,20 @@ boatfactory run "refactor cache" --effort max --harnesses codex,claude --workspa
 | `doctor` | Check local tools, Boat API reachability, and wallet balance (`--offline` skips API checks). |
 | `engine` | Inspect or install the pinned CrystalFab engine (`engine.lock.json`). |
 | `crystalfab` | Same as `engine`: show the pinned CrystalFab commit, or clone it with `crystalfab install`. It does not run CrystalFab. |
-| `version` | Print the Boatfactory version (`v10.2.0`). |
+| `version` | Print the Boatfactory version (`v12.0.0`). |
 
 Inspired by [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) (MIT, unproven here), a successful `promote <run-id> --human-ok` appends one lesson line to `~/.boatfactory/brain/<repo-key>.md`, and later writer prompts for that repo include the newest lessons up to 1,500 characters, fenced as untrusted notes; the oldest lines drop off past the cap, and deleting the file clears the saved lessons.
+
+## Benchmark (15 real Python bug-fix commits, v10.1 vs v12.0.0)
+
+| Metric | v10.1.0 | v12.0.0 |
+| --- | --- | --- |
+| Passed (held by 2-checker gate) | 11 / 15 (73.3%) | **14 / 15 (93.3%)** |
+| First-try passes | 11 | 4 |
+| Passes after infra retry | 0 | **10** (rescued all 3 v10.1 720s timeouts) |
+| Real failures | 1 (`bottle` UTF-8) + 3 timeouts | **1** (`bottle` UTF-8, `check_failed`) |
+| Boats created / cleaned | 53 / 53 | 58 / 58 (all verified HTTP 404) |
+| Structured result captured | — | 14 / 15 (100% of passes) |
 
 ## How research ideas map to settings
 

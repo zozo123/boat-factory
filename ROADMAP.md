@@ -2,6 +2,12 @@
 
 Each item is one line and ships only when its evidence gate is met.
 
+## Proven in v12.0.0
+- **Typed writer failures + per-harness adapter table** (`ok`, `limit`, `stall`, `crash`, `timeout`) recorded in receipts — **Proven** by unit tests and 15-task benchmark.
+- **Stall detection (`--stall-seconds`, default 180s) + same-Boat infra retry (up to 3x with session continuation)** — **Proven**: rescued all 3 v10.1 720s timeout tasks on the same 15-task benchmark (11/15 → 14/15 passed, 58/58 Boats verified HTTP 404, wallet unchanged at $69.32).
+- **Display-only structured result JSON (`summary`, `files`, `why`) with one reminder** — **Proven**: captured on 14/14 passing runs without gating.
+- **Per-attempt cost accounting (wall seconds, Boat-seconds, infra retries)** — **Proven** in receipts and evidence summaries. *Still unproven:* token counts reported 0 because Boat's prompt API did not include token usage fields on these runs; non-Codex harness session resume and multi-round quality retries remain unproven under live load.
+
 ## 2027 Q1
 - Measure `low` vs `normal` vs `max` pass rate and dollars per held patch across 20 real open-source tasks — **Gate**: reproducible CSV with >=20 runs and zero leaked Boats.
 - Add pre-warmed Boat base snapshots per language toolchain to cut cold-start time — **Gate**: median Boat setup time drops >=40% across 10 runs without weakening `noEnv=true` isolation.
