@@ -246,14 +246,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "help failed" }
             $got = (& $exe version).Trim()
             if ($got -ne $want) { throw "version mismatch: got '$got', want '$want'" }
-            & $exe check
-            if ($LASTEXITCODE -ne 0) { throw "check failed" }
-            & $exe autocaptain
-            if ($LASTEXITCODE -ne 0) { throw "autocaptain failed" }
+            & $exe engine | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "engine failed" }
             & $exe doctor --offline | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "doctor failed" }
-            & $exe factory
-            if ($LASTEXITCODE -ne 0) { throw "factory failed" }
           } finally {
             Pop-Location
             Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
@@ -328,14 +324,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "help failed" }
             $got = (& $exe version).Trim()
             if ($got -ne $want) { throw "version mismatch: got '$got', want '$want'" }
-            & $exe check
-            if ($LASTEXITCODE -ne 0) { throw "check failed" }
-            & $exe autocaptain
-            if ($LASTEXITCODE -ne 0) { throw "autocaptain failed" }
+            & $exe engine | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "engine failed" }
             & $exe doctor --offline | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "doctor failed" }
-            & $exe factory
-            if ($LASTEXITCODE -ne 0) { throw "factory failed" }
           } finally {
             Pop-Location
           }
