@@ -816,6 +816,8 @@ test "malicious handoff note cannot alter protected-file or receipt gate" {
     assert blocked
     let rej_rec = "{\"kind\":\"run\",\"dry\":false,\"decision\":\"rejected\",\"compute_ok\":true,\"second_check_ok\":false,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":false,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":1,\"boats_created\":[\"b1\",\"b2\"],\"boats_stopped\":[\"b1\",\"b2\"]}"
     assert !receipt_facts(rej_rec).evidence_ok
+    let ok_rec = "{\"kind\":\"run\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"# Evidence\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"writer_boat\":\"w1\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}"
+    assert receipt_facts(ok_rec).evidence_ok
 }
 
 test "evidence summary suggests promote only when held, and run rejects unknown flags" {

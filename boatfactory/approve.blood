@@ -65,7 +65,7 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
         let has_cb = c.get_field("compute_boat")? is .Some(_)
         let has_co = c.get_field("compute_ok")? is .Some(_)
         let has_ao = c.get_field("all_ok")? is .Some(_)
-        let is_run_cmd = c.str_or("command", "")?.trim() == "boatfactory run" && c.str_or("kind", "")?.trim() != "yolo"
+        let is_run_cmd = c.str_or("command", "")?.trim() == "boatfactory run" && c.str_or("kind", "")?.trim() != "run" && c.str_or("kind", "")?.trim() != "yolo"
         if (has_cb || is_run_cmd) && has_co {
             reason = "receipt mixes run (compute_boat) and compute_ok keys"
         } else if has_ao && (has_cb || has_co) {
@@ -158,9 +158,9 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                     || c.get_field("patch_sha256")? is .Some(_)
                     || c.get_field("checker_boat")? is .Some(_)
                     || c.get_field("second_check_ok")? is .Some(_)
-                if reason == "" && kind != "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "blind_pair" && kind != "merge_queue" && kind != "yolo" && kind != "fleet" && kind != "store" {
+                if reason == "" && kind != "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "blind_pair" && kind != "merge_queue" && kind != "run" && kind != "yolo" && kind != "fleet" && kind != "store" {
                     reason = "receipt has unknown kind '${kind}'"
-                } else if reason == "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "blind_pair" && kind != "merge_queue" && kind != "yolo" && has_loop_fields {
+                } else if reason == "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "blind_pair" && kind != "merge_queue" && kind != "run" && kind != "yolo" && has_loop_fields {
                     reason = "receipt has loop/relay/fractal fields with non-loop kind '${kind}'"
                 }
                 if reason == "" && kind == "workspace_loop" {
@@ -199,7 +199,7 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                         }
                     }
                 }
-                if reason == "" && kind == "yolo" {
+                if reason == "" && (kind == "run" || kind == "yolo") {
                     let dry_ok = false
                     if c.get_field("dry")? is .Some(dv) {
                         if dv.kind()? is std.json.Kind.Bool && !dv.as_bool()? { dry_ok = true }
@@ -455,7 +455,7 @@ pub fn promote_verify_disk(text: str) -> str needs { std.sys.Fs, std.sys.Env } {
     }
     let kind = json_str(text, "kind").trim().clone()
     let rid = json_str(text, "run_id").trim().clone()
-    if (kind == "yolo" || kind == "workspace_loop") && rid == "" {
+    if ((kind == "run" || kind == "yolo") || kind == "workspace_loop") && rid == "" {
         return "receipt missing run_id for local ledger verification"
     }
     if rid != "" {
