@@ -68,7 +68,7 @@ grep -Fq "$TAGLINE" "$ROOT/boatfactory/util.blood" || { echo "FAIL: tagline miss
 grep -Fq "$TAGLINE" "$ROOT/README.md" || { echo "FAIL: tagline missing from README.md" >&2; exit 1; }
 
 # No mention of islo
-if git -C "$ROOT" grep -qi 'islo'; then
+if git -C "$ROOT" grep -qi 'islo' -- ':!scripts/verify-invariants.sh'; then
   echo "FAIL: forbidden term found in repository" >&2
   exit 1
 fi
