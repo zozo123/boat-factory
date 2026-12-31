@@ -4,6 +4,8 @@
 
 **Boat factory is your low-maintenance, affordable BFF**
 
+[![Release](https://img.shields.io/github/v/release/zozo123/boat-factory)](https://github.com/zozo123/boat-factory/releases/latest) [![Homebrew](https://img.shields.io/badge/Homebrew-zozo123%2Ftap-FBB040?logo=homebrew&logoColor=white)](https://github.com/zozo123/homebrew-tap) [![npm](https://img.shields.io/npm/v/boatfactory)](https://www.npmjs.com/package/boatfactory)
+
 Boatfactory is a single command-line tool written entirely in Blood (a systems language that compiles to a standalone native binary) for [Boat](https://boat.dev) (hosted Linux sandboxes with instant snapshots and API-managed lifecycle). It runs on Windows, Mac, and Linux. Give it a repository, a task, and a test command. It runs an AI coding harness inside disposable Boat sandboxes, checks the resulting patch with two separate checker sandboxes that have no secrets, and holds the verified patch until a human approves it.
 
 ## How a run works
@@ -30,32 +32,19 @@ Terms used below:
 
 ## Install
 
-Homebrew (macOS and Linux):
+| Channel | Install command |
+| --- | --- |
+| Homebrew (macOS, Linux) | `brew install zozo123/tap/boatfactory` |
+| WinGet (Windows; pending Microsoft review) | `winget install --id Zozo123.Boatfactory --exact` |
+| npm (not yet published; see below) | `npx boatfactory doctor` |
+| Scoop (Windows) | `scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket; scoop install boatfactory` |
+| Nix (macOS, Linux) | `nix run github:zozo123/boat-factory -- version` |
+| One-line installer (macOS, Linux) | `curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh` |
+| One-line installer (Windows PowerShell) | `irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex` |
 
-```sh
-brew install zozo123/tap/boatfactory
-```
+The npm package is prepared in `packaging/npm` and will be published once the project has npm publishing access. Until then, use another channel. The WinGet submission becomes available after Microsoft merges it.
 
-Scoop (Windows):
-
-```powershell
-scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket
-scoop install boatfactory
-```
-
-Or use a one-line installer. macOS and Linux:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh
-```
-
-Windows (PowerShell):
-
-```powershell
-irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex
-```
-
-The installer picks the right file for your system, checks it against `checksums.txt` (a list of file fingerprints that detect damaged or changed downloads), and installs it to `~/.local/bin` on macOS and Linux or `%LOCALAPPDATA%\boatfactory` on Windows, where it also adds that folder to your user `PATH`. It needs no administrator rights. On macOS and Linux, it tells you how to add `~/.local/bin` to your `PATH` if needed.
+The one-line installer picks the right file for your system, checks it against `checksums.txt` (a list of file fingerprints that detect damaged or changed downloads), and installs it to `~/.local/bin` on macOS and Linux or `%LOCALAPPDATA%\boatfactory` on Windows, where it also adds that folder to your user `PATH`. It needs no administrator rights. On macOS and Linux, it tells you how to add `~/.local/bin` to your `PATH` if needed.
 
 Or install manually: download one binary from the [latest release](https://github.com/zozo123/boat-factory/releases/latest), check it against `checksums.txt`, rename it to `boatfactory` (`boatfactory.exe` on Windows), and put it on your `PATH`.
 

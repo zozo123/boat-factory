@@ -1,5 +1,5 @@
 #!/bin/sh
-# Generate Homebrew and Scoop packages from a published release, and optionally publish them.
+# Generate Homebrew, Scoop, Nix and WinGet package data from a published release, and optionally publish Homebrew and Scoop.
 # Usage: sh scripts/bump-packages.sh [vX.Y.Z] [output-dir]
 # Without output-dir, updates zozo123/homebrew-tap and zozo123/scoop-bucket with gh.
 set -eu
@@ -100,6 +100,60 @@ cat > "$out/boatfactory.json" <<EOF
     }
   }
 }
+EOF
+
+cat > "$out/nix-release.json" <<EOF
+{
+  "version": "$version",
+  "assets": {
+    "aarch64-darwin": { "file": "boatfactory-darwin-arm64", "sha256": "$mac_arm" },
+    "x86_64-darwin": { "file": "boatfactory-darwin-amd64", "sha256": "$mac_x64" },
+    "aarch64-linux": { "file": "boatfactory-linux-arm64", "sha256": "$linux_arm" },
+    "x86_64-linux": { "file": "boatfactory-linux-amd64", "sha256": "$linux_x64" }
+  }
+}
+EOF
+
+mkdir -p "$out/winget"
+cat > "$out/winget/Zozo123.Boatfactory.yaml" <<EOF
+PackageIdentifier: Zozo123.Boatfactory
+PackageVersion: $version
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0
+EOF
+cat > "$out/winget/Zozo123.Boatfactory.installer.yaml" <<EOF
+PackageIdentifier: Zozo123.Boatfactory
+PackageVersion: $version
+InstallerType: portable
+Commands:
+- boatfactory
+Installers:
+- Architecture: x64
+  InstallerUrl: $base/boatfactory-windows-amd64.exe
+  InstallerSha256: $win_x64
+- Architecture: arm64
+  InstallerUrl: $base/boatfactory-windows-arm64.exe
+  InstallerSha256: $win_arm
+ManifestType: installer
+ManifestVersion: 1.6.0
+EOF
+cat > "$out/winget/Zozo123.Boatfactory.locale.en-US.yaml" <<EOF
+PackageIdentifier: Zozo123.Boatfactory
+PackageVersion: $version
+PackageLocale: en-US
+Publisher: zozo123
+PublisherUrl: https://github.com/zozo123
+PackageName: Boatfactory
+PackageUrl: https://github.com/zozo123/boat-factory
+License: Proprietary
+ShortDescription: Fix coding tasks in disposable Boat sandboxes.
+Moniker: boatfactory
+Tags:
+- cli
+- coding
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
 EOF
 
 [ -z "${2:-}" ] || exit 0

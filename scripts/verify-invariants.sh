@@ -82,7 +82,9 @@ if [ -n "$bad_prod" ]; then
   echo "FAIL: non-Blood file(s) in boatfactory/: $bad_prod" >&2
   exit 1
 fi
-bad_lang=$(git -C "$ROOT" ls-files --cached --others --exclude-standard | grep -E '\.(py|js|ts|tsx|jsx|html|css)$' || true)
+# packaging/npm/boatfactory.js is only a distribution wrapper: it downloads, verifies and runs
+# the released Blood CLI for npm users. The CLI itself remains 100% Blood.
+bad_lang=$(git -C "$ROOT" ls-files --cached --others --exclude-standard | grep -E '\.(py|js|ts|tsx|jsx|html|css)$' | grep -vxF packaging/npm/boatfactory.js || true)
 if [ -n "$bad_lang" ]; then
   echo "FAIL: forbidden non-Blood product/UI file(s) in repo: $bad_lang" >&2
   exit 1
@@ -105,7 +107,7 @@ fi
 # The CLI in boatfactory/ remains 100% Blood. The two root installers are excluded
 # only because they download and verify the CLI before it is installed; they are not product code.
 # scripts/bump-packages.sh is a maintainer script that updates the Homebrew and Scoop packages.
-bad_scripts=$(git -C "$ROOT" ls-files --cached --others --exclude-standard | grep -E '\.(sh|ps1)$' | grep -vxF -e install.sh -e install.ps1 -e scripts/verify-invariants.sh -e scripts/bump-packages.sh || true)
+bad_scripts=$(git -C "$ROOT" ls-files --cached --others --exclude-standard | grep -E '\.(sh|ps1)$' | grep -vxF -e install.sh -e install.ps1 -e scripts/verify-invariants.sh -e scripts/bump-packages.sh -e scripts/submit-winget.sh || true)
 if [ -n "$bad_scripts" ]; then
   echo "FAIL: unexpected script(s): $bad_scripts" >&2
   exit 1

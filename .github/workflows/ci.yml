@@ -443,3 +443,83 @@ jobs:
           $v = "$(boatfactory version)".Trim()
           if ($LASTEXITCODE -ne 0 -or $v -notmatch '^boatfactory v[0-9]') { throw "boatfactory version failed: $v" }
           Write-Host $v
+  npm:
+    name: npm (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install and run npm package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api repos/zozo123/boat-factory/releases/latest --jq .tag_name)
+          t="$RUNNER_TEMP/npm-test"
+          mkdir -p "$t/pkg" "$t/app"
+          cp packaging/npm/package.json packaging/npm/boatfactory.js "$t/pkg/"
+          node -e 'const fs=require("fs");const p=process.argv[1];const j=JSON.parse(fs.readFileSync(p));j.version=process.argv[2];fs.writeFileSync(p,JSON.stringify(j,null,2));' "$t/pkg/package.json" "${tag#v}"
+          (cd "$t/pkg" && npm pack --pack-destination "$t")
+          cd "$t/app"
+          npm init -y >/dev/null
+          npm install --foreground-scripts "$t"/boatfactory-*.tgz
+          test -f node_modules/boatfactory/bin/boatfactory -o -f node_modules/boatfactory/bin/boatfactory.exe
+          npx --offline boatfactory version | tr -d '\r' | tee result.txt
+          grep -Fx "boatfactory $tag" result.txt
+          cd "$RUNNER_TEMP"
+          if npm view boatfactory version >/dev/null 2>&1; then
+            npx --yes boatfactory version
+          else
+            echo "npm registry package is not published yet; tested the packed local package."
+          fi
+
+  nix:
+    name: Nix (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Run Nix flake
+        run: |
+          nix run --no-write-lock-file . -- version | tee "$RUNNER_TEMP/nix-version"
+          grep -Eq '^boatfactory v[0-9]' "$RUNNER_TEMP/nix-version"
+
+  winget:
+    name: WinGet (windows-latest)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate WinGet manifests
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/zozo123/boat-factory/releases/latest --jq .tag_name)
+          sh scripts/bump-packages.sh "$tag" "$RUNNER_TEMP/packages"
+      - name: Install with WinGet
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'packages/winget'
+          winget validate --manifest $dir --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { throw "winget validate failed: $LASTEXITCODE" }
+          $live = curl.exe -s -o NUL -w "%{http_code}" https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/z/Zozo123
+          if ($live -eq "200") {
+            winget source update --name winget
+            winget install --id Zozo123.Boatfactory --exact --source winget --accept-package-agreements --accept-source-agreements --disable-interactivity
+            if ($LASTEXITCODE -ne 0) { throw "winget install failed: $LASTEXITCODE" }
+            $env:Path = "$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:Path"
+            $v = "$(boatfactory version)".Trim()
+            if ($LASTEXITCODE -ne 0 -or $v -notmatch '^boatfactory v[0-9]') { throw "boatfactory version failed: $v" }
+            Write-Host $v
+          } else {
+            Write-Host "WinGet package is awaiting Microsoft review; manifests validated."
+          }
