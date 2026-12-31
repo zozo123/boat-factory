@@ -4,8 +4,7 @@ Read this file before changing the repository.
 
 ## Engine
 
-- CrystalFab is the default factory engine. The pin is in `engine.lock.json`.
-- Do not invent a second lifecycle. CrystalFab owns intent, spec, plan, build, review, and deliver.
+- CrystalFab is the default factory engine. The pin is in `engine.lock.json`. Do not vendor it.
 - A human approves real gates and decides whether to merge.
 
 ## Setup
@@ -16,8 +15,8 @@ Read this file before changing the repository.
 
 ## Tests
 
-- `cd boatfactory && blood test`
-- `./boatfactory/boatfactory factory`
+- `cd boatfactory && blood check && blood test && blood build`
+- `./boatfactory/boatfactory doctor --offline`
 
 ## Pull requests
 

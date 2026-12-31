@@ -76,7 +76,6 @@ jobs:
           bin="$PWD/${{ matrix.asset }}"
           work=$(mktemp -d)
           export BOATFACTORY_HOME="$work/home"
-          export BOATFACTORY_NO_SELF_UPDATE=1
           unset BOAT_API_KEY || true
           "$bin" __detach-launch append "$work/helper.log" -- "$bin" version
           for i in $(seq 1 40); do grep -q "boatfactory v" "$work/helper.log" 2>/dev/null && break; sleep 0.25; done
@@ -131,7 +130,6 @@ jobs:
           bin="$PWD/boatfactory-darwin-arm64"
           work=$(mktemp -d)
           export BOATFACTORY_HOME="$work/home"
-          export BOATFACTORY_NO_SELF_UPDATE=1
           unset BOAT_API_KEY || true
           "$bin" __detach-launch append "$work/helper.log" -- "$bin" version
           for i in $(seq 1 40); do grep -q "boatfactory v" "$work/helper.log" 2>/dev/null && break; sleep 0.25; done
@@ -177,7 +175,6 @@ jobs:
           bin="/tmp/bf-intel/boatfactory-darwin-amd64"
           work=$(mktemp -d)
           export BOATFACTORY_HOME="$work/home"
-          export BOATFACTORY_NO_SELF_UPDATE=1
           unset BOAT_API_KEY || true
           "$bin" __detach-launch append "$work/helper.log" -- "$bin" version
           for i in $(seq 1 40); do grep -q "boatfactory v" "$work/helper.log" 2>/dev/null && break; sleep 0.25; done
@@ -260,7 +257,6 @@ jobs:
           $work = Join-Path $env:RUNNER_TEMP ("bf-detach-" + [guid]::NewGuid().ToString("N"))
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           $env:BOATFACTORY_HOME = Join-Path $work "home"
-          $env:BOATFACTORY_NO_SELF_UPDATE = "1"
           Remove-Item Env:BOAT_API_KEY -ErrorAction SilentlyContinue
           $hlog = Join-Path $work "helper.log"
           & $bin __detach-launch append $hlog -- $bin version
@@ -290,7 +286,7 @@ jobs:
             Start-Sleep -Milliseconds 250
           }
           if (Test-Path $log) { Get-Content $log }
-          if (-not $ok) { throw "detached loop did not run on Windows x64" }
+          if (-not $ok) { throw "detached run did not start on Windows x64" }
           Write-Host "detached start ok on Windows x64 $env:PROCESSOR_ARCHITECTURE"
       - uses: actions/upload-artifact@v4
         with:
@@ -337,7 +333,6 @@ jobs:
           $work = Join-Path $env:RUNNER_TEMP ("bf-detach-" + [guid]::NewGuid().ToString("N"))
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           $env:BOATFACTORY_HOME = Join-Path $work "home"
-          $env:BOATFACTORY_NO_SELF_UPDATE = "1"
           Remove-Item Env:BOAT_API_KEY -ErrorAction SilentlyContinue
           $hlog = Join-Path $work "helper.log"
           & $bin __detach-launch append $hlog -- $bin version
@@ -367,5 +362,5 @@ jobs:
             Start-Sleep -Milliseconds 250
           }
           if (Test-Path $log) { Get-Content $log }
-          if (-not $ok) { throw "detached loop did not run on Windows ARM64" }
+          if (-not $ok) { throw "detached run did not start on Windows ARM64" }
           Write-Host "detached start ok on Windows ARM64 $env:PROCESSOR_ARCHITECTURE"

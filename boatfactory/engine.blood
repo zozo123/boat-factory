@@ -88,7 +88,6 @@ pub fn cmd_crystalfab(args: Vec<str>) -> u8 needs { std.sys.Host } {
         out("  checkout:     not installed yet\n")
     }
     out("\nRun 'boatfactory crystalfab install' to clone this exact commit.\n")
-    out("'boatfactory factory' installs it, builds its native swf binary, and runs swf phase.\n")
     0
 }
 

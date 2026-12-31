@@ -121,6 +121,25 @@ pub fn detect_verify_cmd(ws_path: str) -> (str, str) needs { std.sys.Fs } {
     ("", "multiple test runners found (${std.text.join(found, ", ")}); pass --verify-cmd \"<cmd>\" explicitly")
 }
 
+// True when checker output shows the check ran no tests at all (it can still exit 0).
+pub fn output_ran_zero_tests(stdout: str, stderr: str) -> bool {
+    let both = "${stdout}\n${stderr}".lower()
+    both.contains("ran 0 tests") || both.contains("no tests ran") || both.contains("collected 0 items")
+}
+
+// A checker passes only when it exited 0 on a separate Boat and actually ran tests.
+pub fn checker_passed(ck: CheckerOutcome) -> bool {
+    ck.compute_ok && !output_ran_zero_tests(ck.stdout, ck.stderr)
+}
+
+// Extra Boats for the single retry: 2 (fresh writer + checker) only after a genuine task
+// failure on attempt 1. Passed attempts, infrastructure errors, and zero-test checks get none.
+pub fn retry_extra_boats(a: AttemptResult, before_deadline: bool) -> i64 {
+    if a.passed || a.infra_error || !before_deadline { return 0 }
+    if is_infra_failure(a.failure_reason) || output_ran_zero_tests(a.failure_reason, "") { return 0 }
+    2
+}
+
 pub fn is_infra_failure(reason: str) -> bool {
     let r = reason.lower()
     r.contains("create failed") || r.contains("wait ready") || r.contains("upload failed") || r.contains("extract failed") || r.contains("prompt failed") || r.contains("http 5") || r.contains("http 429") || r.contains("timeout") || r.contains("connection") || r.contains("exit=127") || r.contains("command not found") || r.contains("no tests ran") || r.contains("ran 0 tests") || r.contains("collected 0 items") || r.contains("exit=5") || r.contains("setup error:")
@@ -346,8 +365,11 @@ pub fn run_one_attempt(
         res.boats_created.push(ck.sandbox_id.clone())
         if ck.cleanup == "deleted" { res.boats_stopped.push(ck.sandbox_id.clone()) }
     }
-    if ck.compute_ok {
+    if checker_passed(ck) {
         res.passed = true
+    } else if ck.compute_ok {
+        res.failure_reason = "setup error: check ran 0 tests (exit=${ck.exit_code}); pass --verify-cmd explicitly"
+        res.infra_error = true
     } else {
         let tail = short("${ck.stdout.trim()} ${ck.stderr.trim()}".trim(), 300)
         res.failure_reason = if ck.error != "" { ck.error.clone() } else { "check exit=${ck.exit_code}: ${tail}" }
@@ -642,9 +664,9 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
     let retried = false
     if a1.passed {
         run_log(as_json, "[run] write -> check passed -> final gate\n")
-    } else if a1.infra_error {
-        run_log(as_json, "[run] attempt-1 hit an infrastructure error — stopping without retrying\n")
-    } else if now_unix_s() < deadline {
+    } else if retry_extra_boats(a1, true) == 0 {
+        run_log(as_json, "[run] attempt-1 hit an infrastructure error or ran 0 tests; stopping without retrying\n")
+    } else if retry_extra_boats(a1, now_unix_s() < deadline) == 2 {
         // At most 1 simple retry from clean base carrying the handoff note
         retried = true
         let r1 = handoff_field(hn1, "rule:")
@@ -706,17 +728,20 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host } {
             if fc1.sandbox_id != "" { boats_created.push(fc1.sandbox_id.clone()); if fc1.cleanup == "deleted" { boats_stopped.push(fc1.sandbox_id.clone()) } }
             fc1_id = fc1.sandbox_id.clone()
             fc1_code = fc1.exit_code
-            checks_run.push("final-checker-1 (noEnv=true) on ${fc1_id}: exit=${fc1_code} (${if fc1.compute_ok { "PASS" } else { "FAIL" }})")
+            checks_run.push("final-checker-1 (noEnv=true) on ${fc1_id}: exit=${fc1_code} (${if checker_passed(fc1) { "PASS" } else { "FAIL" }})")
             let fc2 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-2"))
             if fc2.sandbox_id != "" { boats_created.push(fc2.sandbox_id.clone()); if fc2.cleanup == "deleted" { boats_stopped.push(fc2.sandbox_id.clone()) } }
             fc2_id = fc2.sandbox_id.clone()
             fc2_code = fc2.exit_code
-            checks_run.push("final-checker-2 (noEnv=true) on ${fc2_id}: exit=${fc2_code} (${if fc2.compute_ok { "PASS" } else { "FAIL" }})")
-            compute_ok = fc1.compute_ok
-            second_ok = fc2.compute_ok
+            checks_run.push("final-checker-2 (noEnv=true) on ${fc2_id}: exit=${fc2_code} (${if checker_passed(fc2) { "PASS" } else { "FAIL" }})")
+            compute_ok = checker_passed(fc1)
+            second_ok = checker_passed(fc2)
             no_creds = fc1.no_credentials && fc2.no_credentials
             distinct_checkers = fc1_id != "" && fc2_id != "" && fc1_id != fc2_id && fc1_id != win_writer && fc2_id != win_writer
-            if !compute_ok || !second_ok { run_err = "final verification failed (c1=${fc1_code}, c2=${fc2_code})" }
+            if !compute_ok || !second_ok {
+                let zero = output_ran_zero_tests(fc1.stdout, fc1.stderr) || output_ran_zero_tests(fc2.stdout, fc2.stderr)
+                run_err = if zero { "final verification failed: a final checker ran 0 tests (c1=${fc1_code}, c2=${fc2_code})".clone() } else { "final verification failed (c1=${fc1_code}, c2=${fc2_code})" }
+            }
         }
     } else {
         run_err = if a1.failure_reason != "" { a1.failure_reason.clone() } else { "no attempt passed verification" }
@@ -828,4 +853,45 @@ test "evidence summary suggests promote only when held, and run rejects unknown 
     assert validate_run_flags(["Fix bug", "--workspace", ".", "--verify-cmd", "pytest"]) == ""
     assert validate_run_flags(["Fix bug", "--effort", "max"]) != ""
     assert validate_run_flags(["Fix bug", "--unknown"]) != ""
+}
+
+fn test_attempt(passed: bool, infra: bool, reason: str) -> AttemptResult {
+    AttemptResult {
+        id: "attempt-1", passed: passed, infra_error: infra, patch: "", patch_sha: "",
+        failure_reason: reason.clone(), handoff_note: "", writer_boat: "w1", checker_boat: "c1",
+        boats_created: ["w1", "c1"], boats_stopped: ["w1", "c1"],
+    }
+}
+
+fn test_checker(exit_code: i64, stdout: str, stderr: str) -> CheckerOutcome {
+    CheckerOutcome {
+        sandbox_id: "c1", patch_applied: true, exit_code: exit_code, stdout: stdout.clone(), stderr: stderr.clone(),
+        no_credentials: true, compute_ok: exit_code == 0, infra_error: false, error: "", cleanup: "deleted",
+    }
+}
+
+test "zero-test checker output fails even when the checker exits 0" {
+    assert output_ran_zero_tests("", "Ran 0 tests in 0.000s\n\nNO TESTS RAN")
+    assert output_ran_zero_tests("collected 0 items", "")
+    assert output_ran_zero_tests("no tests ran", "")
+    assert !output_ran_zero_tests("Ran 3 tests in 0.01s\nOK", "")
+    assert !checker_passed(test_checker(0, "", "Ran 0 tests in 0.000s\nNO TESTS RAN"))
+    assert !checker_passed(test_checker(0, "collected 0 items", ""))
+    assert !checker_passed(test_checker(1, "Ran 3 tests\nFAILED", ""))
+    assert checker_passed(test_checker(0, "Ran 3 tests in 0.01s\nOK", ""))
+}
+
+test "a genuine task failure gets exactly one retry costing 2 more Boats; infra errors and zero-test results get none" {
+    let task_fail = test_attempt(false, false, "check exit=1: FAILED tests/test_app.py::test_discount - assert 40.0 == 75.0")
+    assert retry_extra_boats(task_fail, true) == 2
+    // The retry decision is only made for attempt 1, so a run retries at most once (4 + 2 = 6 Boats max).
+    let empty_patch = test_attempt(false, false, "writer produced empty patch")
+    assert retry_extra_boats(empty_patch, true) == 2
+    assert retry_extra_boats(test_attempt(true, false, ""), true) == 0
+    assert retry_extra_boats(test_attempt(false, true, "writer create failed: HTTP 503"), true) == 0
+    assert retry_extra_boats(test_attempt(false, false, "check exit=127: python3: command not found"), true) == 0
+    assert retry_extra_boats(test_attempt(false, true, "setup error: check ran 0 tests (exit=0); pass --verify-cmd explicitly"), true) == 0
+    assert retry_extra_boats(test_attempt(false, false, "check exit=0: Ran 0 tests in 0.000s NO TESTS RAN"), true) == 0
+    assert retry_extra_boats(test_attempt(false, false, "check exit=0: collected 0 items"), true) == 0
+    assert retry_extra_boats(task_fail, false) == 0
 }

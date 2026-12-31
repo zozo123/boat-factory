@@ -271,7 +271,7 @@ pub fn cmd_ps(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Pro
         out(s)
         return 0
     }
-    out("Boatfactory ${VERSION} — Local Fleet Ledger (${ledger_root()})\n\n")
+    out("Boatfactory ${VERSION} — Local Run Ledger (${ledger_root()})\n\n")
     if shown.len() == 0 {
         out("  no runs recorded yet.\n")
         return 0
@@ -814,7 +814,7 @@ pub fn apply_patch_verified(
     let text = read_or(receipt_path, "")
     let f = receipt_facts(text)
     if !receipt_passes(f) {
-        let why = if !f.readable { "receipt is not valid JSON" } else if !f.has_compute { "receipt has no compute check" } else if !f.compute_ok { "compute check failed" } else { f.evidence_reason.clone() }
+        let why = if !f.readable { "receipt is not valid JSON" } else if !f.has_compute { if f.evidence_reason != "" { f.evidence_reason.clone() } else { "receipt has no compute check".clone() } } else if !f.compute_ok { "compute check failed" } else { f.evidence_reason.clone() }
         return (false, "rejected", why, "", "")
     }
     let run_id = json_str(text, "run_id")
@@ -849,7 +849,7 @@ pub fn apply_patch_verified(
         return (false, "rejected", "workspace check failed: ${ws.error}", run_id, target_ws)
     }
     if ws.base_sha != base_sha {
-        return (false, "rejected", "workspace HEAD (${short(ws.base_sha, 12)}) does not match receipt base_sha (${short(base_sha, 12)}); re-run loop after restacking", run_id, ws.path)
+        return (false, "rejected", "workspace HEAD (${short(ws.base_sha, 12)}) does not match receipt base_sha (${short(base_sha, 12)}); re-run after restacking", run_id, ws.path)
     }
     if !human_ok {
         return (false, "held", "explicit human approval required: re-run with --human-ok (never pushes to git)", run_id, ws.path)
@@ -949,7 +949,7 @@ test "apply_patch_verified holds without human_ok, rejects tampered hash and mov
         let rec_p = std.path.join(dir, ".bf-test.receipt.json")
         assert write_text_file(patch_p, patch)
         let phash = sha256_file(patch_p)
-        let rec = "{\"kind\":\"workspace_loop\",\"run_id\":\"t1\",\"workspace\":${json_quote(ws.path)},\"base_sha\":${json_quote(ws.base_sha)},\"patch_path\":${json_quote(patch_p)},\"patch_sha256\":${json_quote(phash)},\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"infra_error\":false,\"writer_boat\":\"w\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"boats_created\":[\"w\",\"c1\",\"c2\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\"]}"
+        let rec = "{\"kind\":\"run\",\"dry\":false,\"decision\":\"held\",\"no_credentials\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"# ok\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"run_id\":\"t1\",\"workspace\":${json_quote(ws.path)},\"base_sha\":${json_quote(ws.base_sha)},\"patch_path\":${json_quote(patch_p)},\"patch_sha256\":${json_quote(phash)},\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"infra_error\":false,\"writer_boat\":\"w\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"boats_created\":[\"w\",\"c1\",\"c2\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\"]}"
         assert write_text_file(rec_p, rec)
 
         // 1. Without --human-ok -> held, file unchanged
@@ -958,7 +958,7 @@ test "apply_patch_verified holds without human_ok, rejects tampered hash and mov
         assert read_or(std.path.join(dir, "a.txt"), "").trim() == "hello"
 
         // 2. Tampered hash -> rejected even with --human-ok
-        let bad_rec = "{\"kind\":\"workspace_loop\",\"run_id\":\"t1\",\"workspace\":${json_quote(ws.path)},\"base_sha\":${json_quote(ws.base_sha)},\"patch_path\":${json_quote(patch_p)},\"patch_sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"infra_error\":false,\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}"
+        let bad_rec = "{\"kind\":\"run\",\"dry\":false,\"decision\":\"held\",\"no_credentials\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"# ok\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"run_id\":\"t1\",\"workspace\":${json_quote(ws.path)},\"base_sha\":${json_quote(ws.base_sha)},\"patch_path\":${json_quote(patch_p)},\"patch_sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"infra_error\":false,\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}"
         let bad_p = std.path.join(dir, ".bf-bad.receipt.json")
         assert write_text_file(bad_p, bad_rec)
         let (ok2, dec2, _, _, _) = apply_patch_verified(bad_p, "", true)

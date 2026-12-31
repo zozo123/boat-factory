@@ -2,7 +2,7 @@ namespace boatfactory
 
 pub struct ReceiptFacts { readable: bool, has_compute: bool, compute_ok: bool, source: str, evidence_ok: bool, evidence_reason: str }
 
-// Reads a boat count that is either a number (fleet, grid) or a list of Boat ids (run).
+// Reads a boat count that is either a number or a list of Boat ids.
 // Returns (readable, count).
 pub fn json_count(v: std.json.Cursor) -> (bool, i64) fails { std.json.Bad } {
     if v.kind()? is std.json.Kind.Number { return (true, v.as_i64()?) }
@@ -62,83 +62,10 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
         if !(c.kind()? is std.json.Kind.Object) { return f }
         f.readable = true
         let reason = ""
-        let has_cb = c.get_field("compute_boat")? is .Some(_)
-        let has_co = c.get_field("compute_ok")? is .Some(_)
-        let has_ao = c.get_field("all_ok")? is .Some(_)
-        let is_run_cmd = c.str_or("command", "")?.trim() == "boatfactory run" && c.str_or("kind", "")?.trim() != "run" && c.str_or("kind", "")?.trim() != "yolo"
-        if (has_cb || is_run_cmd) && has_co {
-            reason = "receipt mixes run (compute_boat) and compute_ok keys"
-        } else if has_ao && (has_cb || has_co) {
-            reason = "receipt mixes grid (all_ok) with other receipt keys"
-        } else if has_cb || is_run_cmd {
-            // Run receipt.
-            if c.get_field("compute_boat")? is .Some(cb) {
-                if cb.kind()? is std.json.Kind.Object {
-                    let ok = true
-                    let complete = true
-                    for name in ["matches", "executed", "no_credentials", "distinct_from_writer"] {
-                        if cb.get_field(name)? is .Some(v) {
-                            if v.kind()? is std.json.Kind.Bool { if !v.as_bool()? { ok = false } } else { complete = false }
-                        } else { complete = false }
-                    }
-                    if c.get_field("security_scan")? is .Some(s) {
-                        if s.kind()? is std.json.Kind.Object {
-                            if s.get_field("clean")? is .Some(v) {
-                                if v.kind()? is std.json.Kind.Bool { if !v.as_bool()? { ok = false } } else { complete = false }
-                            } else { complete = false }
-                        } else { complete = false }
-                    } else { complete = false }
-                    if complete {
-                        f.has_compute = true
-                        f.compute_ok = ok
-                        f.source = "compute_boat"
-                        if cb.get_field("exit_code")? is .Some(ev1) {
-                            if !(ev1.kind()? is std.json.Kind.Number) || ev1.as_i64()? != 0 {
-                                reason = "run receipt compute_boat recorded non-zero exit_code"
-                            }
-                        } else {
-                            reason = "run receipt compute_boat missing exit_code"
-                        }
-                        if reason == "" {
-                            if c.get_field("second_compute_boat")? is .Some(cb2) {
-                                if cb2.kind()? is std.json.Kind.Object {
-                                    for name in ["matches", "executed", "no_credentials", "distinct_from_writer", "distinct_from_first_checker"] {
-                                        if reason == "" {
-                                            reason = bool_field_reason(cb2, name, "run receipt second_compute_boat missing ${name}")?
-                                        }
-                                    }
-                                    if reason == "" {
-                                        if cb2.get_field("exit_code")? is .Some(ev2) {
-                                            if !(ev2.kind()? is std.json.Kind.Number) || ev2.as_i64()? != 0 {
-                                                reason = "run receipt second_compute_boat recorded non-zero exit_code"
-                                            }
-                                        } else {
-                                            reason = "run receipt second_compute_boat missing exit_code"
-                                        }
-                                    }
-                                } else {
-                                    reason = "run receipt second_compute_boat is not an object"
-                                }
-                            } else {
-                                reason = "run receipt has no second compute check (second_compute_boat)"
-                            }
-                        }
-                        if reason == "" {
-                            if c.get_field("distinct_checkers")? is .Some(_) {
-                                reason = bool_field_reason(c, "distinct_checkers", "")?
-                            }
-                        }
-                        if reason == "" {
-                            if c.get_field("output")? is .Some(out_obj) {
-                                if out_obj.kind()? is std.json.Kind.Object {
-                                    reason = bool_field_reason(out_obj, "saved", "")?
-                                }
-                            }
-                        }
-                        if reason == "" { reason = counts_reason(c)? }
-                    }
-                }
-            }
+        let kind = c.str_or("kind", "")?.trim().clone()
+        if kind != "run" {
+            // Only receipts written by boatfactory run (kind=run) can be promoted or applied.
+            reason = if kind == "" { "receipt has no kind; only kind=run receipts from boatfactory run can be promoted or applied".clone() } else { "receipt kind '${kind}' is not accepted; only kind=run receipts from boatfactory run can be promoted or applied" }
         } else if c.get_field("compute_ok")? is .Some(v) {
             if v.kind()? is std.json.Kind.Bool {
                 f.has_compute = true
@@ -152,280 +79,69 @@ pub fn receipt_facts(text: str) -> ReceiptFacts {
                 if reason == "" && c.str_or("error", "")?.trim() != "" {
                     reason = "receipt recorded non-empty error field"
                 }
-                let kind_raw = c.str_or("kind", "")?
-                let kind = kind_raw.trim().clone()
-                let has_loop_fields = c.get_field("base_sha")? is .Some(_)
-                    || c.get_field("patch_sha256")? is .Some(_)
-                    || c.get_field("checker_boat")? is .Some(_)
-                    || c.get_field("second_check_ok")? is .Some(_)
-                if reason == "" && kind != "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "blind_pair" && kind != "merge_queue" && kind != "run" && kind != "yolo" && kind != "fleet" && kind != "store" {
-                    reason = "receipt has unknown kind '${kind}'"
-                } else if reason == "" && kind != "workspace_loop" && kind != "relay" && kind != "fractal" && kind != "blind_pair" && kind != "merge_queue" && kind != "run" && kind != "yolo" && has_loop_fields {
-                    reason = "receipt has loop/relay/fractal fields with non-loop kind '${kind}'"
+                let dry_ok = false
+                if c.get_field("dry")? is .Some(dv) {
+                    if dv.kind()? is std.json.Kind.Bool && !dv.as_bool()? { dry_ok = true }
                 }
-                if reason == "" && kind == "workspace_loop" {
-                    if c.str_or("base_sha", "")?.trim() == "" { reason = "workspace_loop receipt missing base_sha" }
-                    else if c.str_or("patch_sha256", "")?.trim() == "" { reason = "workspace_loop receipt missing patch_sha256" }
-                    else {
-                        reason = bool_field_reason(c, "no_credentials", "")?
-                        if reason == "" {
-                            if c.get_field("checker_exit_code")? is .Some(ev) {
-                                if !(ev.kind()? is std.json.Kind.Number) || ev.as_i64()? != 0 {
-                                    reason = "workspace_loop receipt recorded non-zero checker_exit_code"
-                                }
-                            }
-                        }
-                        if reason == "" { reason = bool_field_reason(c, "second_check_ok", "workspace_loop receipt has no second check (second_check_ok)")? }
-                        if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "workspace_loop receipt does not confirm distinct checker Boats")? }
-                        if reason == "" {
-                            let cs = parse_str_array(c, "boats_created")?
-                            let ss = parse_str_array(c, "boats_stopped")?
-                            let cb1 = c.str_or("checker_boat", "")?.trim().clone()
-                            let cb2 = c.str_or("second_checker_boat", "")?.trim().clone()
-                            let wb = c.str_or("writer_boat", "")?.trim().clone()
-                            if cs.len() == 0 || ss.len() == 0 {
-                                reason = "workspace_loop receipt must record boats_created and boats_stopped as arrays of Boat IDs"
-                            } else if wb == "" {
-                                reason = "workspace_loop receipt missing writer_boat"
-                            } else if !cs.contains(wb) {
-                                reason = "workspace_loop receipt writer_boat must appear in boats_created"
-                            } else if cb1 == "" || cb2 == "" || cb1 == cb2 {
-                                reason = "workspace_loop receipt requires two distinct checker_boat ids"
-                            } else if !cs.contains(cb1) || !cs.contains(cb2) {
-                                reason = "workspace_loop receipt checker_boat ids must appear in boats_created"
-                            } else if cb1 == wb || cb2 == wb {
-                                reason = "workspace_loop receipt checker_boat must differ from writer_boat"
-                            }
-                        }
-                    }
-                }
-                if reason == "" && (kind == "run" || kind == "yolo") {
-                    let dry_ok = false
-                    if c.get_field("dry")? is .Some(dv) {
-                        if dv.kind()? is std.json.Kind.Bool && !dv.as_bool()? { dry_ok = true }
-                    }
+                if reason == "" {
                     if !dry_ok {
-                        reason = "yolo receipt must explicitly record dry=false"
+                        reason = "run receipt must explicitly record dry=false"
                     } else if c.str_or("decision", "")?.trim() != "held" {
-                        reason = "yolo receipt decision must be 'held'"
+                        reason = "run receipt decision must be 'held'"
                     } else if c.str_or("evidence_summary", "")?.trim() == "" {
-                        reason = "yolo receipt missing evidence_summary"
+                        reason = "run receipt missing evidence_summary"
                     } else if c.str_or("base_sha", "")?.trim() == "" {
-                        reason = "yolo receipt missing base_sha"
+                        reason = "run receipt missing base_sha"
                     } else if c.str_or("patch_sha256", "")?.trim() == "" {
-                        reason = "yolo receipt missing patch_sha256"
+                        reason = "run receipt missing patch_sha256"
                     } else {
-                        reason = bool_field_reason(c, "gate_leak_clean", "yolo receipt missing gate_leak_clean")?
-                        if reason == "" { reason = bool_field_reason(c, "second_check_ok", "yolo receipt missing second_check_ok")? }
-                        if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "yolo receipt missing distinct_checkers")? }
-                        if reason == "" { reason = bool_field_reason(c, "no_credentials", "yolo receipt missing no_credentials")? }
+                        reason = bool_field_reason(c, "gate_leak_clean", "run receipt missing gate_leak_clean")?
+                        if reason == "" { reason = bool_field_reason(c, "second_check_ok", "run receipt missing second_check_ok")? }
+                        if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "run receipt missing distinct_checkers")? }
+                        if reason == "" { reason = bool_field_reason(c, "no_credentials", "run receipt missing no_credentials")? }
                         let cb1 = c.str_or("checker_boat", "")?.trim().clone()
                         let cb2 = c.str_or("second_checker_boat", "")?.trim().clone()
                         if reason == "" && (cb1 == "" || cb2 == "" || cb1 == cb2) {
-                            reason = "yolo receipt requires two distinct non-empty checker_boat ids"
+                            reason = "run receipt requires two distinct non-empty checker_boat ids"
                         }
                         if reason == "" {
                             let cs = parse_str_array(c, "boats_created")?
                             let ss = parse_str_array(c, "boats_stopped")?
                             let wb = c.str_or("writer_boat", "")?.trim().clone()
                             if cs.len() == 0 || ss.len() == 0 {
-                                reason = "yolo receipt must record boats_created and boats_stopped as arrays of Boat IDs"
+                                reason = "run receipt must record boats_created and boats_stopped as arrays of Boat IDs"
                             } else if wb == "" {
-                                reason = "yolo receipt missing writer_boat"
+                                reason = "run receipt missing writer_boat"
                             } else if !cs.contains(wb) {
-                                reason = "yolo receipt writer_boat must appear in boats_created"
+                                reason = "run receipt writer_boat must appear in boats_created"
                             } else if !cs.contains(cb1) || !cs.contains(cb2) {
-                                reason = "yolo receipt checker_boat ids must appear in boats_created"
+                                reason = "run receipt checker_boat ids must appear in boats_created"
                             } else if cb1 == wb || cb2 == wb {
-                                reason = "yolo receipt checker_boat must differ from writer_boat"
+                                reason = "run receipt checker_boat must differ from writer_boat"
                             }
-                        }
-                        if reason == "" {
-                            if c.get_field("breaker_ok")? is .Some(bv) {
-                                if !(bv.kind()? is std.json.Kind.Bool) || !bv.as_bool()? {
-                                    reason = "yolo receipt recorded breaker_ok=false"
-                                }
-                            }
-                        }
-                        if reason == "" && c.bool_or("breaker_ran", false)? {
-                            reason = bool_field_reason(c, "breaker_ok", "yolo receipt breaker_ran=true requires breaker_ok=true")?
                         }
                         if reason == "" {
                             if c.get_field("checker_exit_code")? is .Some(ev1) {
                                 if !(ev1.kind()? is std.json.Kind.Number) || ev1.as_i64()? != 0 {
-                                    reason = "yolo receipt recorded non-zero checker_exit_code"
+                                    reason = "run receipt recorded non-zero checker_exit_code"
                                 }
-                            } else { reason = "yolo receipt missing checker_exit_code" }
+                            } else { reason = "run receipt missing checker_exit_code" }
                         }
                         if reason == "" {
                             if c.get_field("second_checker_exit_code")? is .Some(ev2) {
                                 if !(ev2.kind()? is std.json.Kind.Number) || ev2.as_i64()? != 0 {
-                                    reason = "yolo receipt recorded non-zero second_checker_exit_code"
+                                    reason = "run receipt recorded non-zero second_checker_exit_code"
                                 }
-                            } else { reason = "yolo receipt missing second_checker_exit_code" }
+                            } else { reason = "run receipt missing second_checker_exit_code" }
                         }
                     }
                 }
-                if reason == "" && kind == "relay" {
-                    if c.bool_or("dry", false)? {
-                        reason = "dry relay receipt cannot be promoted"
-                    } else if c.str_or("base_sha", "")?.trim() == "" {
-                        reason = "relay receipt missing base_sha"
-                    } else if c.str_or("patch_sha256", "")?.trim() == "" {
-                        reason = "relay receipt missing patch_sha256"
-                    } else {
-                        reason = bool_field_reason(c, "second_check_ok", "")?
-                        if reason == "" { reason = bool_field_reason(c, "no_credentials", "")? }
-                        if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "")? }
-                    }
-                }
-                if reason == "" && kind == "fractal" {
-                    let dry_ok = false
-                    if c.get_field("dry")? is .Some(dv) {
-                        if dv.kind()? is std.json.Kind.Bool && !dv.as_bool()? { dry_ok = true }
-                    }
-                    if !dry_ok {
-                        reason = "dry or missing-dry fractal receipt cannot be promoted"
-                    } else if !c.bool_or("is_root", false)? {
-                        reason = "only the root fractal receipt (is_root=true) can be promoted; child receipts are parent-gated"
-                    } else if c.str_or("base_sha", "")?.trim() == "" {
-                        reason = "fractal receipt missing base_sha"
-                    } else if c.str_or("patch_sha256", "")?.trim() == "" {
-                        reason = "fractal receipt missing patch_sha256"
-                    } else {
-                        reason = bool_field_reason(c, "second_check_ok", "fractal receipt has no second check")?
-                        if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "fractal receipt does not confirm distinct checkers")? }
-                        if reason == "" { reason = bool_field_reason(c, "no_credentials", "fractal receipt does not confirm no_credentials")? }
-                        if reason == "" { reason = bool_field_reason(c, "adversarial_checked", "fractal receipt missing adversarial check")? }
-                        if reason == "" && c.str_or("adversarial_verdict", "")?.trim() != "approve" {
-                            reason = "fractal receipt adversarial checker did not approve"
-                        }
-                        if reason == "" { reason = bool_field_reason(c, "depth_within_cap", "fractal receipt exceeded depth cap")? }
-                        if reason == "" { reason = bool_field_reason(c, "budget_within_cap", "fractal receipt exceeded budget cap")? }
-                        if reason == "" { reason = bool_field_reason(c, "all_accepted_children_verified", "fractal receipt has unverified accepted children")? }
-                        if reason == "" {
-                            if c.get_field("checker_exit_code")? is .Some(ev1) {
-                                if !(ev1.kind()? is std.json.Kind.Number) || ev1.as_i64()? != 0 {
-                                    reason = "fractal receipt recorded non-zero checker_exit_code"
-                                }
-                            } else {
-                                reason = "fractal receipt missing checker_exit_code"
-                            }
-                        }
-                        if reason == "" {
-                            if c.get_field("second_checker_exit_code")? is .Some(ev2) {
-                                if !(ev2.kind()? is std.json.Kind.Number) || ev2.as_i64()? != 0 {
-                                    reason = "fractal receipt recorded non-zero second_checker_exit_code"
-                                }
-                            } else {
-                                reason = "fractal receipt missing second_checker_exit_code"
-                            }
-                        }
-                    }
-                }
-                if reason == "" && kind == "blind_pair" {
-                    let dry_ok = false
-                    if c.get_field("dry")? is .Some(dv) {
-                        if dv.kind()? is std.json.Kind.Bool && !dv.as_bool()? { dry_ok = true }
-                    }
-                    if !dry_ok {
-                        reason = "blind_pair receipt must explicitly record dry=false"
-                    } else if c.str_or("base_sha", "")?.trim() == "" {
-                        reason = "blind_pair receipt missing base_sha"
-                    } else if c.str_or("patch_sha256", "")?.trim() == "" {
-                        reason = "blind_pair receipt missing patch_sha256"
-                    } else {
-                        reason = bool_field_reason(c, "second_check_ok", "blind_pair receipt missing second_check_ok")?
-                        if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "blind_pair receipt missing distinct_checkers")? }
-                        if reason == "" { reason = bool_field_reason(c, "no_credentials", "blind_pair receipt missing no_credentials")? }
-                        if reason == "" { reason = bool_field_reason(c, "distinct_writer_families", "blind_pair receipt missing distinct_writer_families")? }
-                        if reason == "" { reason = bool_field_reason(c, "distinct_reviewer_families", "blind_pair receipt missing distinct_reviewer_families")? }
-                        if reason == "" { reason = bool_field_reason(c, "cross_family_review", "blind_pair receipt missing cross_family_review")? }
-                        if reason == "" { reason = bool_field_reason(c, "blind_review_agreed", "blind_pair receipt did not reach blind reviewer consensus")? }
-                        if reason == "" && c.str_or("reviewer1_verdict", "")?.trim() != "approve" {
-                            reason = "blind_pair reviewer 1 did not approve"
-                        }
-                        if reason == "" && c.str_or("reviewer2_verdict", "")?.trim() != "approve" {
-                            reason = "blind_pair reviewer 2 did not approve"
-                        }
-                        let rb1 = c.str_or("reviewer1_boat", "")?.trim().clone()
-                        let rb2 = c.str_or("reviewer2_boat", "")?.trim().clone()
-                        if reason == "" && (rb1 == "" || rb2 == "" || rb1 == rb2) {
-                            reason = "blind_pair receipt requires two distinct reviewer Boats"
-                        }
-                        if reason == "" {
-                            if c.get_field("checker_exit_code")? is .Some(ev1) {
-                                if !(ev1.kind()? is std.json.Kind.Number) || ev1.as_i64()? != 0 {
-                                    reason = "blind_pair receipt recorded non-zero checker_exit_code"
-                                }
-                            } else { reason = "blind_pair receipt missing checker_exit_code" }
-                        }
-                        if reason == "" {
-                            if c.get_field("second_checker_exit_code")? is .Some(ev2) {
-                                if !(ev2.kind()? is std.json.Kind.Number) || ev2.as_i64()? != 0 {
-                                    reason = "blind_pair receipt recorded non-zero second_checker_exit_code"
-                                }
-                            } else { reason = "blind_pair receipt missing second_checker_exit_code" }
-                        }
-                    }
-                }
-                if reason == "" && kind == "merge_queue" {
-                    let dry_ok = false
-                    if c.get_field("dry")? is .Some(dv) {
-                        if dv.kind()? is std.json.Kind.Bool && !dv.as_bool()? { dry_ok = true }
-                    }
-                    if !dry_ok {
-                        reason = "merge_queue receipt must explicitly record dry=false"
-                    } else if c.str_or("base_sha", "")?.trim() == "" {
-                        reason = "merge_queue receipt missing base_sha"
-                    } else if c.str_or("patch_sha256", "")?.trim() == "" {
-                        reason = "merge_queue receipt missing patch_sha256"
-                    } else {
-                        reason = bool_field_reason(c, "second_check_ok", "merge_queue receipt missing second_check_ok")?
-                        if reason == "" { reason = bool_field_reason(c, "distinct_checkers", "merge_queue receipt missing distinct_checkers")? }
-                        if reason == "" { reason = bool_field_reason(c, "no_credentials", "merge_queue receipt missing no_credentials")? }
-                        if reason == "" { reason = bool_field_reason(c, "batch_size_within_cap", "merge_queue receipt missing batch_size_within_cap")? }
-                        if reason == "" {
-                            if c.get_field("batch_size")? is .Some(bv) {
-                                if !(bv.kind()? is std.json.Kind.Number) || bv.as_i64()? < 1 || bv.as_i64()? > 3 {
-                                    reason = "merge_queue receipt batch_size out of range 1..3"
-                                }
-                            } else { reason = "merge_queue receipt missing batch_size" }
-                        }
-                        if reason == "" {
-                            if c.get_field("accepted_count")? is .Some(av) {
-                                if !(av.kind()? is std.json.Kind.Number) || av.as_i64()? <= 0 {
-                                    reason = "merge_queue receipt accepted zero changes"
-                                }
-                            } else { reason = "merge_queue receipt missing accepted_count" }
-                        }
-                        if reason == "" {
-                            if c.get_field("checker_exit_code")? is .Some(ev1) {
-                                if !(ev1.kind()? is std.json.Kind.Number) || ev1.as_i64()? != 0 {
-                                    reason = "merge_queue receipt recorded non-zero checker_exit_code"
-                                }
-                            } else { reason = "merge_queue receipt missing checker_exit_code" }
-                        }
-                        if reason == "" {
-                            if c.get_field("second_checker_exit_code")? is .Some(ev2) {
-                                if !(ev2.kind()? is std.json.Kind.Number) || ev2.as_i64()? != 0 {
-                                    reason = "merge_queue receipt recorded non-zero second_checker_exit_code"
-                                }
-                            } else { reason = "merge_queue receipt missing second_checker_exit_code" }
-                        }
-                    }
-                }
-
                 if reason == "" { reason = counts_reason(c)? }
+            } else {
+                reason = "compute_ok is not true or false"
             }
-        } else if c.get_field("all_ok")? is .Some(v) {
-            // Grid receipt.
-            if v.kind()? is std.json.Kind.Bool {
-                f.has_compute = true
-                f.compute_ok = v.as_bool()?
-                f.source = "all_ok"
-                reason = counts_reason(c)?
-            }
+        } else {
+            reason = "run receipt has no compute check result (compute_ok)"
         }
         f.evidence_reason = reason.clone()
         f.evidence_ok = reason == ""
@@ -455,7 +171,7 @@ pub fn promote_verify_disk(text: str) -> str needs { std.sys.Fs, std.sys.Env } {
     }
     let kind = json_str(text, "kind").trim().clone()
     let rid = json_str(text, "run_id").trim().clone()
-    if ((kind == "run" || kind == "yolo") || kind == "workspace_loop") && rid == "" {
+    if kind == "run" && rid == "" {
         return "receipt missing run_id for local ledger verification"
     }
     if rid != "" {
@@ -488,7 +204,8 @@ pub fn promote_receipt(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, 
         return 1
     }
     if !f.has_compute {
-        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":\"receipt has no complete compute check result\",\"boats_started\":0}\n")
+        let why = if f.evidence_reason != "" { f.evidence_reason.clone() } else { "receipt has no complete compute check result".clone() }
+        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":${json_quote(why)},\"boats_started\":0}\n")
         return 1
     }
     let disk_err = if f.evidence_ok { promote_verify_disk(text) } else { "" }
@@ -511,123 +228,110 @@ pub fn promote_receipt(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, 
     if g.allowed { 0 } else { 1 }
 }
 
-test "receipt approval reads compute_ok and ignores allowed" {
-    let a = receipt_facts("{\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":3,\"boats_stopped\":3,\"allowed\":false}")
-    assert a.readable && a.has_compute && a.compute_ok && receipt_passes(a)
-    let b = receipt_facts("{\"compute_ok\":false,\"sec_ok\":true,\"boats_created\":3,\"boats_stopped\":3,\"allowed\":true}")
-    assert b.has_compute && !b.compute_ok && !receipt_passes(b)
-    let c = receipt_facts("{\"allowed\":true}")
-    assert c.readable && !c.has_compute && !receipt_passes(c)
-    let d = receipt_facts("not json")
-    assert !d.readable && !receipt_passes(d)
-    let e = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"exit_code\":0},\"second_compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"distinct_from_first_checker\":true,\"exit_code\":0},\"distinct_checkers\":true,\"security_scan\":{\"clean\":true},\"boats_created\":[\"w\",\"c1\",\"c2\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\"],\"gate\":{\"allowed\":false}}")
-    assert e.has_compute && e.compute_ok && e.source == "compute_boat" && receipt_passes(e)
-    let no_counts = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"exit_code\":0},\"second_compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"distinct_from_first_checker\":true,\"exit_code\":0},\"distinct_checkers\":true,\"security_scan\":{\"clean\":true}}")
-    assert !receipt_passes(no_counts)
-    let single = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"exit_code\":0},\"security_scan\":{\"clean\":true},\"boats_created\":[\"w\",\"c1\"],\"boats_stopped\":[\"w\",\"c1\"]}")
-    assert !receipt_passes(single) && single.evidence_reason.contains("second_compute_boat")
-    let mixed = receipt_facts("{\"compute_ok\":true,\"sec_ok\":true,\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"exit_code\":0},\"security_scan\":{\"clean\":false},\"boats_created\":[\"w\",\"c1\"],\"boats_stopped\":[\"w\",\"c1\"]}")
-    assert !receipt_passes(mixed)
-    let stripped_kind = receipt_facts("{\"compute_ok\":true,\"sec_ok\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"w\",\"c1\"],\"boats_stopped\":[\"w\",\"c1\"]}")
-    assert !receipt_passes(stripped_kind)
-    let bad_kind = receipt_facts("{\"kind\":\"workspace_loop_fake\",\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":[\"w\",\"c1\"],\"boats_stopped\":[\"w\",\"c1\"]}")
-    assert !receipt_passes(bad_kind)
-    let g = receipt_facts("{\"all_ok\":true,\"boats_created\":6,\"boats_stopped\":6,\"allowed\":false}")
-    assert g.has_compute && g.compute_ok && receipt_passes(g)
+
+pub const GOOD_RUN_RECEIPT: str = "{\"kind\":\"run\",\"run_id\":\"t-run\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"# Evidence\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"writer_boat\":\"w1\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"],\"error\":\"\"}"
+
+test "only kind=run receipts pass; valid run receipt passes and is held until a person says OK" {
+    let ok = receipt_facts(GOOD_RUN_RECEIPT)
+    assert ok.readable && ok.has_compute && ok.compute_ok && receipt_passes(ok)
+    let held = decide_check(receipt_passes(ok), true, false, 0, "receipt")
+    assert !held.allowed && decision_word(held, receipt_passes(ok)) == "held"
+    let approved = decide_check(receipt_passes(ok), true, true, 0, "receipt")
+    assert approved.allowed
+    let unreadable = receipt_facts("not json")
+    assert !unreadable.readable && !receipt_passes(unreadable)
+    let not_object = receipt_facts("[1,2]")
+    assert !not_object.readable && !receipt_passes(not_object)
 }
 
-test "receipt approval rejects sec_ok false even with human OK" {
-    let a = receipt_facts("{\"compute_ok\":true,\"sec_ok\":false,\"boats_created\":3,\"boats_stopped\":3,\"allowed\":true}")
-    assert a.compute_ok && !a.evidence_ok && !receipt_passes(a)
-    let g = decide_check(receipt_passes(a), true, true, 1, "receipt")
-    assert !g.allowed
-    assert decision_word(g, receipt_passes(a)) == "rejected"
-    let unscanned = receipt_facts("{\"compute_ok\":true,\"sec_scanned\":false,\"sec_ok\":true,\"boats_created\":3,\"boats_stopped\":3}")
-    assert !receipt_passes(unscanned)
-    let missing = receipt_facts("{\"compute_ok\":true,\"boats_created\":3,\"boats_stopped\":3}")
-    assert !receipt_passes(missing)
-}
-
-test "receipt approval rejects unequal boat counts even with human OK" {
-    let a = receipt_facts("{\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":3,\"boats_stopped\":2,\"allowed\":true}")
-    assert a.compute_ok && !a.evidence_ok && !receipt_passes(a)
-    let g = decide_check(receipt_passes(a), true, true, 1, "receipt")
-    assert !g.allowed
-    assert decision_word(g, receipt_passes(a)) == "rejected"
-    let grid = receipt_facts("{\"all_ok\":true,\"boats_created\":6,\"boats_stopped\":5}")
-    assert !receipt_passes(grid)
-    let grid_missing = receipt_facts("{\"all_ok\":true}")
-    assert !receipt_passes(grid_missing)
-    let zero = receipt_facts("{\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":0,\"boats_stopped\":0}")
-    assert !receipt_passes(zero)
-    let run = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true},\"security_scan\":{\"clean\":true},\"boats_created\":[\"a\",\"b\"],\"boats_stopped\":[\"a\"]}")
-    assert !receipt_passes(run)
-}
-
-test "receipt approval rejects a failed run security scan" {
-    let a = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true},\"security_scan\":{\"clean\":false}}")
-    assert a.has_compute && !a.compute_ok && !receipt_passes(a)
-    let b = receipt_facts("{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true}}")
-    assert !b.has_compute && !receipt_passes(b)
-}
-
-test "a passing receipt is held until a person says OK" {
-    let a = receipt_facts("{\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":3,\"boats_stopped\":3}")
-    assert receipt_passes(a)
-    let held = decide_check(receipt_passes(a), true, false, 0, "receipt")
-    assert !held.allowed
-    assert decision_word(held, receipt_passes(a)) == "held"
-    let ok = decide_check(receipt_passes(a), true, true, 0, "receipt")
-    assert ok.allowed
-}
-
-test "receipt approval rejects workspace_loop infra_error or missing SHA bindings" {
-    let ok_ws = receipt_facts("{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"infra_error\":false,\"base_sha\":\"abc123\",\"patch_sha256\":\"def456\",\"writer_boat\":\"w\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"boats_created\":[\"w\",\"c1\",\"c2\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\"]}")
-    assert receipt_passes(ok_ws)
-    let infra = receipt_facts("{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"infra_error\":true,\"base_sha\":\"abc123\",\"patch_sha256\":\"def456\",\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}")
-    assert !receipt_passes(infra)
-    let no_sha = receipt_facts("{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"infra_error\":false,\"base_sha\":\"\",\"patch_sha256\":\"def456\",\"boats_created\":[\"w\",\"c\"],\"boats_stopped\":[\"w\",\"c\"]}")
-    assert !receipt_passes(no_sha)
-}
-
-
-test "receipt_facts rejects workspace_loop with failed checker exit or credentials and unsaved run receipts" {
-    let bad_exit = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":true,\"checker_exit_code\":1,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
-    assert !receipt_passes(receipt_facts(bad_exit))
-    let bad_creds = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":false,\"checker_exit_code\":0,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"boats_created\":[\"b1\"],\"boats_stopped\":[\"b1\"]}"
-    assert !receipt_passes(receipt_facts(bad_creds))
-    let good_loop = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":true,\"checker_exit_code\":0,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"writer_boat\":\"w1\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}"
-    assert receipt_passes(receipt_facts(good_loop))
-    let unsaved_run = "{\"compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"exit_code\":0},\"second_compute_boat\":{\"matches\":true,\"executed\":true,\"no_credentials\":true,\"distinct_from_writer\":true,\"distinct_from_first_checker\":true,\"exit_code\":0},\"distinct_checkers\":true,\"security_scan\":{\"clean\":true},\"output\":{\"saved\":false},\"boats_created\":[\"b1\",\"b2\",\"b3\"],\"boats_stopped\":[\"b1\",\"b2\",\"b3\"]}"
-    assert !receipt_passes(receipt_facts(unsaved_run))
-}
-
-test "workspace_loop approval requires a passed second check on distinct checker Boats" {
-    let base = "\"sec_ok\":true,\"sec_scanned\":true,\"no_credentials\":true,\"checker_exit_code\":0,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"writer_boat\":\"w\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"boats_created\":[\"w\",\"c1\",\"c2\"],\"boats_stopped\":[\"w\",\"c1\",\"c2\"]"
-    for second in [false, true] {
-        for dist in [false, true] {
-            let rec = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":${second},\"distinct_checkers\":${dist},${base}}"
-            assert receipt_passes(receipt_facts(rec)) == (second && dist)
-        }
-    }
-    let missing = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,${base}}"
-    let f = receipt_facts(missing)
-    assert !receipt_passes(f) && f.evidence_reason.contains("no second check")
-    let failed = "{\"kind\":\"workspace_loop\",\"compute_ok\":true,\"second_check_ok\":false,\"distinct_checkers\":true,${base}}"
-    assert !decide_check(receipt_passes(receipt_facts(failed)), true, true, 1, "receipt").allowed
-}
-
-test "promote rejects tampered patch SHA, invented checkers, mismatched boats_stopped, non-empty error, and unknown ledger run" {
+test "promote and apply refuse receipts with no kind, kind fleet, kind store, and grid receipts" {
     provide { std.sys.Host } {
-        let bad_err = receipt_facts("{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"],\"error\":\"something failed\"}")
-        assert !bad_err.evidence_ok && bad_err.evidence_reason.contains("error")
+        let dir = std.path.join(scratch_temp_dir(), "bf-kind-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
+        ensure_dir(dir)
+        let cases: Vec<str> = [
+            "{\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":[\"w1\",\"c1\"],\"boats_stopped\":[\"w1\",\"c1\"]}",
+            "{\"compute_ok\":true,\"sec_ok\":true,\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"dry\":false,\"decision\":\"held\",\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}",
+            "{\"kind\":\"fleet\",\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":3,\"boats_stopped\":3}",
+            "{\"kind\":\"store\",\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":2,\"boats_stopped\":2}",
+            "{\"all_ok\":true,\"boats_created\":6,\"boats_stopped\":6}",
+            "{\"kind\":\"grid\",\"all_ok\":true,\"boats_created\":6,\"boats_stopped\":6}",
+        ]
+        let i: u64 = 0
+        for c in cases {
+            let f = receipt_facts(c)
+            assert !receipt_passes(f) && f.evidence_reason.contains("only kind=run")
+            let p = std.path.join(dir, "r${i}.json")
+            assert write_text_file(p, c)
+            assert promote_receipt(["--receipt", p.clone(), "--human-ok"]) == 1
+            let (ok, dec, why, _, _) = apply_patch_verified(p, "", true)
+            assert !ok && dec == "rejected" && why.contains("only kind=run")
+            i += 1
+        }
+        for legacy in ["yolo", "workspace_loop", "relay", "fractal", "blind_pair", "merge_queue"] {
+            let c = GOOD_RUN_RECEIPT.replace("\"kind\":\"run\"", "\"kind\":\"${legacy}\"")
+            let f = receipt_facts(c)
+            assert !receipt_passes(f) && f.evidence_reason.contains("not accepted")
+        }
+        remove_tree_quiet(dir)
+    }
+}
 
-        let inv_chk = receipt_facts("{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"writer_boat\":\"w1\",\"checker_boat\":\"fake1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}")
-        assert !inv_chk.evidence_ok && inv_chk.evidence_reason.contains("boats_created")
+test "promote accepts a valid kind=run receipt with human OK and holds it without" {
+    provide { std.sys.Host } {
+        let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+        let dir = std.path.join(scratch_temp_dir(), "bf-promote-ok-${stamp}")
+        ensure_dir(dir)
+        let pf = std.path.join(dir, "patch.diff")
+        let content = "diff --git a/a.py b/a.py\n"
+        assert write_text_file(pf, content)
+        let rid = "promote-ok-${stamp}"
+        let meta = empty_run_meta(rid)
+        meta.patch_sha256 = sha256_text(content)
+        assert save_run_meta(meta)
+        let rec = GOOD_RUN_RECEIPT.replace("\"run_id\":\"t-run\"", "\"run_id\":${json_quote(rid)}").replace("\"patch_sha256\":\"def\"", "\"patch_sha256\":${json_quote(sha256_text(content))},\"patch_path\":${json_quote(pf)}")
+        assert receipt_passes(receipt_facts(rec))
+        let rp = std.path.join(dir, "receipt.json")
+        assert write_text_file(rp, rec)
+        assert promote_receipt(["--receipt", rp.clone()]) == 1
+        assert promote_receipt(["--receipt", rp, "--human-ok"]) == 0
+        remove_tree_quiet(ledger_run_dir(rid))
+        remove_tree_quiet(dir)
+    }
+}
 
-        let bad_stop = receipt_facts("{\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"writer_boat\":\"w1\",\"boats_stopped\":[\"w1\",\"c1\",\"other\"]}")
-        assert !bad_stop.evidence_ok && bad_stop.evidence_reason.contains("boats_stopped")
+test "kind=run receipts fail strict checks when a gate field is missing, false, or inconsistent" {
+    let good = GOOD_RUN_RECEIPT
+    assert receipt_passes(receipt_facts(good))
+    let bad: Vec<str> = [
+        good.replace("\"compute_ok\":true", "\"compute_ok\":false"),
+        good.replace("\"sec_ok\":true", "\"sec_ok\":false"),
+        good.replace("\"second_check_ok\":true", "\"second_check_ok\":false"),
+        good.replace("\"distinct_checkers\":true", "\"distinct_checkers\":false"),
+        good.replace("\"no_credentials\":true", "\"no_credentials\":false"),
+        good.replace("\"gate_leak_clean\":true", "\"gate_leak_clean\":false"),
+        good.replace("\"dry\":false", "\"dry\":true"),
+        good.replace("\"decision\":\"held\"", "\"decision\":\"rejected\""),
+        good.replace("\"base_sha\":\"abc\"", "\"base_sha\":\"\""),
+        good.replace("\"patch_sha256\":\"def\"", "\"patch_sha256\":\"\""),
+        good.replace("\"evidence_summary\":\"# Evidence\"", "\"evidence_summary\":\"\""),
+        good.replace("\"checker_exit_code\":0", "\"checker_exit_code\":1"),
+        good.replace("\"second_checker_exit_code\":0", "\"second_checker_exit_code\":1"),
+        good.replace("\"second_checker_boat\":\"c2\"", "\"second_checker_boat\":\"c1\""),
+        good.replace("\"checker_boat\":\"c1\"", "\"checker_boat\":\"w1\""),
+        good.replace("\"writer_boat\":\"w1\",", ""),
+        good.replace("\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]", "\"boats_stopped\":[\"w1\",\"c1\",\"other\"]"),
+        good.replace("\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]", "\"boats_stopped\":3"),
+        good.replace("\"error\":\"\"", "\"error\":\"something failed\""),
+        good.replace("\"error\":\"\"", "\"infra_error\":true"),
+        "{\"kind\":\"run\",\"compute_ok\":true,\"sec_ok\":true,\"boats_created\":[\"w1\",\"c1\"],\"boats_stopped\":[\"w1\",\"c1\"]}",
+    ]
+    for b in bad { assert !receipt_passes(receipt_facts(b)) }
+    let missing_second = receipt_facts(good.replace("\"second_check_ok\":true,", ""))
+    assert !receipt_passes(missing_second) && missing_second.evidence_reason.contains("second_check_ok")
+}
 
+test "promote rejects tampered patch SHA, missing patch file, and unknown ledger run" {
+    provide { std.sys.Host } {
         let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
         let dir = std.path.join(scratch_temp_dir(), "bf-promote-disk-${stamp}")
         ensure_dir(dir)
@@ -637,31 +341,13 @@ test "promote rejects tampered patch SHA, invented checkers, mismatched boats_st
         let good_sha = sha256_text(content)
         let tampered_r = "{\"run_id\":\"\",\"patch_path\":${json_quote(pf)},\"patch_sha256\":\"0000000000000000\"}"
         assert promote_verify_disk(tampered_r).contains("mismatch")
-        let missing_r = "{\"run_id\":\"\",\"patch_path\":${json_quote(std.path.join(dir, "missing.diff"))},\"patch_sha256\":${json_quote(good_sha)}}"
+        let mp = std.path.join(dir, "missing.diff")
+        let missing_r = "{\"run_id\":\"\",\"patch_path\":${json_quote(mp)},\"patch_sha256\":${json_quote(good_sha)}}"
         assert promote_verify_disk(missing_r).contains("does not exist")
-        let unknown_run = "{\"run_id\":\"yolo-nonexistent-99999\",\"patch_path\":${json_quote(pf)},\"patch_sha256\":${json_quote(good_sha)}}"
+        let unknown_run = "{\"kind\":\"run\",\"run_id\":\"run-nonexistent-99999\",\"patch_path\":${json_quote(pf)},\"patch_sha256\":${json_quote(good_sha)}}"
         assert promote_verify_disk(unknown_run).contains("not found in local run ledger")
+        let no_rid = "{\"kind\":\"run\",\"patch_path\":${json_quote(pf)},\"patch_sha256\":${json_quote(good_sha)}}"
+        assert promote_verify_disk(no_rid).contains("missing run_id")
         remove_tree_quiet(dir)
     }
-}
-
-test "receipt_facts rejects breaker_ok=false without breaker_ran and checker equal to writer" {
-    let base = "\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"evidence_summary\":\"# ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_exit_code\":0,\"second_checker_exit_code\":0"
-    let bad_brk = "{${base},\"breaker_ok\":false,\"writer_boat\":\"w1\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}"
-    assert !receipt_facts(bad_brk).evidence_ok
-    let same_w = "{${base},\"writer_boat\":\"w1\",\"checker_boat\":\"w1\",\"second_checker_boat\":\"c2\",\"boats_created\":[\"w1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c2\"]}"
-    assert !receipt_facts(same_w).evidence_ok
-}
-
-test "receipt_facts accepts unified boatfactory run receipt with kind=yolo" {
-    let r = "{\"kind\":\"yolo\",\"command\":\"boatfactory run\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"breaker_ok\":true,\"evidence_summary\":\"# ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"writer_boat\":\"w1\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0,\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}"
-    assert receipt_passes(receipt_facts(r))
-}
-
-test "receipt_facts rejects integer boats_stopped and missing writer_boat" {
-    let base = "\"kind\":\"yolo\",\"dry\":false,\"decision\":\"held\",\"compute_ok\":true,\"second_check_ok\":true,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":true,\"breaker_ok\":true,\"evidence_summary\":\"# ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":0"
-    let int_stopped = "{${base},\"writer_boat\":\"w1\",\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":3}"
-    assert !receipt_facts(int_stopped).evidence_ok
-    let no_writer = "{${base},\"boats_created\":[\"w1\",\"c1\",\"c2\"],\"boats_stopped\":[\"w1\",\"c1\",\"c2\"]}"
-    assert !receipt_facts(no_writer).evidence_ok
 }
