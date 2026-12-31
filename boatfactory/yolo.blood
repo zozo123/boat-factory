@@ -911,7 +911,12 @@ pub fn yolo_evidence_summary(
         s.push("- **Failures / counterexamples recorded:**\n")
         for f in failures { s.push("  - ${f}\n") }
     }
-    s.push("- **Next command:** boatfactory diff ${run_id} && boatfactory promote --receipt ${receipt_path} --human-ok\n")
+    if decision == "held" {
+        s.push("- **Next command:** boatfactory diff ${run_id} && boatfactory promote --receipt ${receipt_path} --human-ok\n")
+    } else {
+        let diff_hint = if touched.len() > 0 { " or boatfactory diff ${run_id}" } else { "" }
+        s.push("- **Next command:** run rejected; inspect with boatfactory logs ${run_id}${diff_hint} and retry\n")
+    }
     s
 }
 
@@ -1517,6 +1522,11 @@ test "malicious handoff note cannot alter protected-file or receipt gate" {
     assert s_note.len() <= HANDOFF_MAX_CHARS
     let failed_rec = "{\"kind\":\"run\",\"dry\":false,\"decision\":\"rejected\",\"compute_ok\":true,\"second_check_ok\":false,\"distinct_checkers\":true,\"no_credentials\":true,\"sec_ok\":true,\"gate_leak_clean\":false,\"evidence_summary\":\"ok\",\"base_sha\":\"abc\",\"patch_sha256\":\"def\",\"checker_boat\":\"c1\",\"second_checker_boat\":\"c2\",\"checker_exit_code\":0,\"second_checker_exit_code\":1,\"boats_created\":[\"b1\",\"b2\"],\"boats_stopped\":[\"b1\",\"b2\"]}"
     assert !receipt_facts(failed_rec).evidence_ok
+    let plan = yolo_plan_budget(8, 2, 10, false)
+    let held_md = yolo_evidence_summary("r-ok", "held", plan.clone(), "step1-0", ["base", "step1-0"], ["a.py"], [], "abc", [], [], [], 4, 4, 30, "/tmp/r.json")
+    assert held_md.contains("boatfactory promote --receipt /tmp/r.json --human-ok")
+    let rej_md = yolo_evidence_summary("r-fail", "rejected", plan, "", ["base"], [], [], "", [], [], ["Step1: infra error"], 1, 1, 20, "/tmp/r.json")
+    assert !rej_md.contains("promote") && rej_md.contains("boatfactory logs r-fail") && rej_md.contains("retry")
 }
 
 test "yolo refuses --max-boats below minimum and builds base-protected final checker command" {
