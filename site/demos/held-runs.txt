@@ -1,0 +1,14 @@
+Replay of held runs published in README.md (v10.1 table).
+The repository does not include a full evidence-summary transcript.
+
+| `markdown@6f825aa7` | `run-1798697653-331879` | PASS | — | r1 (width=1) | 4 | held |
+| `pyparsing@ebe7bb9b` | `run-1798698379-943951` | PASS | — | r1 (width=1) | 4 | held |
+| `lark@9ce40fea` | `run-1798698673-418484` | PASS | — | r1 (width=1) | 4 | held |
+| `dulwich@3cf451b5` (5 files) | `run-1798700153-474040` | PASS | — | r1 (width=1) | 4 | held |
+| `dulwich@a3b21447` (5 files) | `run-1798700153-499581` | PASS | — | r1 (width=1) | 4 | held |
+| `dulwich@56d88c6b` (2 files) | `run-1798700153-528161` | PASS | — | r1 (width=1) | 4 | held |
+| `distlib@7d2829354b` | `run-1798700610-542226` | PASS | — | r1 (width=1) | 4 | held |
+| `dulwich@811512935c` (5 files, 353L) | `run-1798701044-361911` | PASS | — | r1 (width=1) | 4 | held |
+| `dulwich@7897df75ee` (4 files, 410L) | `run-1798701044-378507` | PASS | — | r1 (width=1) | 4 | held |
+| `distlib@c6270e3702` | `run-1798702225-362707` | PASS | — | r1 (width=1) | 4 | held |
+| `simplejson@b0fe1ef4cb` | `run-1798702225-379738` | PASS | — | r1 (width=1) | 4 | held |

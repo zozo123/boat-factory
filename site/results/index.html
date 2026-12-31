@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boat factory results | 14 of 15 real bug-fix tasks on v12.0.0</title>
+  <meta name="description" content="v12.0.0 held 14 of 15 real bug-fix tasks from 7 open-source Python repos, up from 11 of 15 on v10.1. Same-Boat retries rescued 3 timeouts. One real failure remains.">
+  <meta name="author" content="Yossi Eliaz">
+  <link rel="canonical" href="https://zozo123.github.io/boat-factory/results/">
+  <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Boat factory results: 14 of 15 tasks on v12.0.0">
+  <meta property="og:description" content="Real benchmark numbers from the repository. What passed, what failed, and what is still unproven.">
+  <meta property="og:url" content="https://zozo123.github.io/boat-factory/results/">
+  <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Boat factory results: 14 of 15 tasks on v12.0.0">
+  <meta name="twitter:description" content="Real benchmark numbers from the repository. What passed, what failed, and what is still unproven.">
+  <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <link rel="stylesheet" href="../css/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site">
+    <div class="wrap bar">
+      <a class="brand" href="../">Boat factory</a>
+      <nav class="primary" aria-label="Primary">
+        <a href="../">Home</a>
+        <a href="../demos/">Demos</a>
+        <a href="../how-it-works/">How it works</a>
+        <a href="./" aria-current="page">Results</a>
+        <a href="../cost/">Cost</a>
+        <a href="../compare/">Compare</a>
+        <a href="../paradigms/">Paradigms</a>
+        <a href="../why/">Why it is worth it</a>
+        <button class="theme-btn" type="button" data-theme-toggle hidden>Dark mode</button>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    <h1>Results</h1>
+    <p class="lede">These numbers come from the repository README and ROADMAP. They are one 15-task Python benchmark, not a claim about every language or every codebase.</p>
+
+    <h2>v12.0.0 compared with v10.1</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Metric</th><th>v10.1.0</th><th>v12.0.0</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Passed (held by the 2-checker gate)</td><td>11 / 15 (73.3%)</td><td>14 / 15 (93.3%)</td></tr>
+          <tr><td>First-try passes</td><td>11</td><td>4</td></tr>
+          <tr><td>Passes after infra retry</td><td>0</td><td>10 (rescued all 3 v10.1 720s timeouts)</td></tr>
+          <tr><td>Real failures</td><td>1 (<code>bottle</code> UTF-8) + 3 timeouts</td><td>1 (<code>bottle</code> UTF-8, <code>check_failed</code>)</td></tr>
+          <tr><td>Boats created / cleaned</td><td>53 / 53</td><td>58 / 58 (all verified HTTP 404)</td></tr>
+          <tr><td>Structured result captured</td><td>—</td><td>14 / 15 (100% of passes)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The 15 tasks are real upstream bug-fix commits from 7 open-source Python repos: <code>bottle</code>, <code>markdown</code>, <code>pyparsing</code>, <code>lark</code>, <code>dulwich</code>, <code>distlib</code>, and <code>simplejson</code>. Automatic same-Boat retries rescued the 3 tasks that used to time out. One real failure remains: <code>bottle</code> UTF-8.</p>
+    <p>The ROADMAP records that the v12.0.0 wallet stayed at $69.32. That is a wallet balance, not a published dollar cost per task. The benchmark write-up in the repo does not list Boat-seconds per task.</p>
+
+    <h2>v10.1 task table</h2>
+    <p>The README still publishes the per-task v10.1 table. On that run, 11 of 15 passed on the first try. One task, <code>bottle@3b9e865</code>, failed the check and was not rescued. Three tasks hit a 720 second writer timeout and were not retried.</p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Task</th><th>First try</th><th>Boats</th><th>Outcome</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>bottle@3b9e865</code></td><td>FAIL (check failed)</td><td>6</td><td>rejected</td></tr>
+          <tr><td><code>markdown@6f825aa7</code></td><td>PASS</td><td>4</td><td>held</td></tr>
+          <tr><td><code>pyparsing@ebe7bb9b</code></td><td>PASS</td><td>4</td><td>held</td></tr>
+          <tr><td><code>lark@9ce40fea</code></td><td>PASS</td><td>4</td><td>held</td></tr>
+          <tr><td><code>dulwich@3cf451b5</code></td><td>PASS</td><td>4</td><td>held</td></tr>
+          <tr><td><code>dulwich@a3b21447</code></td><td>PASS</td><td>4</td><td>held</td></tr>
+          <tr><td><code>dulwich@56d88c6b</code></td><td>PASS</td><td>4</td><td>held</td></tr>
+          <tr><td><code>distlib@7d2829354b</code></td><td>PASS</td><td>4</td><td>held</td></tr>
+          <tr><td><code>dulwich@811512935c</code></td><td>PASS</td><td>4</td><td>held</td></tr>
+          <tr><td><code>dulwich@7897df75ee</code></td><td>PASS</td><td>4</td><td>held</td></tr>
+          <tr><td><code>distlib@c6270e3702</code></td><td>PASS</td><td>4</td><td>held</td></tr>
+          <tr><td><code>simplejson@b0fe1ef4cb</code></td><td>PASS</td><td>4</td><td>held</td></tr>
+          <tr><td><code>pyparsing@e2660437</code></td><td>FAIL (720s writer timeout)</td><td>1</td><td>rejected</td></tr>
+          <tr><td><code>simplejson@342cf5d027</code></td><td>FAIL (720s writer timeout)</td><td>1</td><td>rejected</td></tr>
+          <tr><td><code>simplejson@825100a7fc</code></td><td>FAIL (720s writer timeout)</td><td>1</td><td>rejected</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>What is still unproven</h2>
+    <ul>
+      <li>Multi-round retry rescue. <code>--effort max</code> with schedule <code>[1,4,2,1]</code> is opt-in and marked unproven.</li>
+      <li>Large-scale pass rates across dozens of languages.</li>
+      <li>Long-horizon multi-PR orchestration.</li>
+      <li>Lesson memory from approved runs, marked unproven in the README.</li>
+      <li>Token counts. The ROADMAP says token counts reported 0 because Boat’s prompt API did not include token usage fields on these runs.</li>
+      <li>Non-Codex harness session resume, and multi-round quality retries under live load.</li>
+      <li>Dollars per held patch. That measurement is still a roadmap gate.</li>
+    </ul>
+    <p>Also proven, from the README: a native Blood binary on Windows, Mac, and Linux; the 2-checker <code>noEnv=true</code> final gate; the zero-test guard; the protected-file guard; tamper-evident receipts; and cleanup of every Boat a run creates.</p>
+  </main>
+  <footer class="site">
+    <div class="wrap">
+      <p>By Yossi Eliaz. Sources: <a href="https://github.com/zozo123/boat-factory/blob/main/README.md">README</a> and <a href="https://github.com/zozo123/boat-factory/blob/main/ROADMAP.md">ROADMAP</a>.</p>
+    </div>
+  </footer>
+  <script src="../js/site.js"></script>
+</body>
+</html>

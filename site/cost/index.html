@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boat factory cost estimator | Boat VM time from public prices</title>
+  <meta name="description" content="Estimate Boat factory VM cost from boat.dev public prices and the Boat-seconds you enter. The 15-task benchmark did not publish Boat-seconds, so the calculator is an estimate.">
+  <meta name="author" content="Yossi Eliaz">
+  <link rel="canonical" href="https://zozo123.github.io/boat-factory/cost/">
+  <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Boat factory cost estimator">
+  <meta property="og:description" content="Public boat.dev prices, Boat-seconds you enter, and a calculator labeled as an estimate.">
+  <meta property="og:url" content="https://zozo123.github.io/boat-factory/cost/">
+  <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Boat factory cost estimator">
+  <meta name="twitter:description" content="Public boat.dev prices, Boat-seconds you enter, and a calculator labeled as an estimate.">
+  <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <link rel="stylesheet" href="../css/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site">
+    <div class="wrap bar">
+      <a class="brand" href="../">Boat factory</a>
+      <nav class="primary" aria-label="Primary">
+        <a href="../">Home</a>
+        <a href="../demos/">Demos</a>
+        <a href="../how-it-works/">How it works</a>
+        <a href="../results/">Results</a>
+        <a href="./" aria-current="page">Cost</a>
+        <a href="../compare/">Compare</a>
+        <a href="../paradigms/">Paradigms</a>
+        <a href="../why/">Why it is worth it</a>
+        <button class="theme-btn" type="button" data-theme-toggle hidden>Dark mode</button>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    <h1>Cost</h1>
+    <p class="lede"><strong>Boat-seconds</strong> are the total time Boats stay alive during a run. Boat bills that time per second. Model API charges are separate and are not estimated here.</p>
+
+    <h2>Public Boat prices</h2>
+    <p>Source: <a href="https://docs.boat.dev/pricing">docs.boat.dev/pricing</a> and <a href="https://boat.dev/pricing">boat.dev/pricing</a>, read on 31 December 2026. You pay per second, only while a sandbox runs. A stopped sandbox costs no machine time.</p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Size</th><th>Per hour</th><th>CPU</th><th>RAM</th><th>Disk</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>small</code></td><td>$0.018</td><td>2 vCPU</td><td>4 GB</td><td>51 GB</td></tr>
+          <tr><td><code>default</code></td><td>$0.036</td><td>4 vCPU</td><td>8 GB</td><td>51 GB</td></tr>
+          <tr><td><code>large</code> ($100+ plan)</td><td>$0.072</td><td>8 vCPU</td><td>16 GB</td><td>111 GB</td></tr>
+          <tr><td><code>xlarge</code> ($250+ plan)</td><td>$0.200</td><td>16 vCPU</td><td>32 GB</td><td>251 GB</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Boat factory’s default Boat size is <code>small</code>. Plans start at $20/month and include VM time. The $20 plan includes 555 hours of <code>default</code>. Extra starts above the plan cost $0.03 to $0.07. Those plan details are on the same pricing pages.</p>
+
+    <h2>What the repo measured</h2>
+    <ul>
+      <li>A clean pass uses 4 Boats. Effort <code>low</code> and <code>normal</code> budget 4 Boats. Effort <code>max</code> budgets 18 Boats and is unproven.</li>
+      <li>Default Boat TTL is 600 seconds. That is a lifetime cap, not a measured runtime.</li>
+      <li>v12.0.0 created and cleaned 58 Boats on the 15-task benchmark.</li>
+      <li>The ROADMAP records the wallet unchanged at $69.32.</li>
+      <li>The repository does not publish Boat-seconds for those 15 tasks, so this page does not invent a dollar cost per benchmark task.</li>
+    </ul>
+    <p>Each v12 receipt can print a <code>Cost:</code> line with wall seconds, Boat-seconds, and infra retries. Use that line if you have a run of your own.</p>
+
+    <h2>Calculator</h2>
+    <p class="warn"><strong>Estimate only.</strong> Enter Boat-seconds from a receipt, or a number you choose. The result is VM time at the hourly rate. It is not a quote.</p>
+    <form class="calc" data-cost-form>
+      <label>Tasks per day
+        <input name="tasks" type="number" min="1" step="1" value="5">
+      </label>
+      <label>Effort level
+        <select name="effort">
+          <option value="low">low — schedule [1], 4 Boat budget</option>
+          <option value="normal" selected>normal — schedule [1], 4 Boat budget</option>
+          <option value="max">max — schedule [1,4,2,1], 18 Boat budget, unproven</option>
+        </select>
+      </label>
+      <label>Boat size
+        <select name="size">
+          <option value="small" selected>small — $0.018/hour (Boat factory default)</option>
+          <option value="default">default — $0.036/hour</option>
+          <option value="large">large — $0.072/hour</option>
+          <option value="xlarge">xlarge — $0.200/hour</option>
+        </select>
+      </label>
+      <label>Hourly rate in USD (filled from the public price; you can edit it)
+        <input name="price" type="number" min="0" step="0.001" value="0.018">
+      </label>
+      <label>Boat-seconds per task
+        <input name="seconds" type="number" min="1" step="1" placeholder="from a receipt Cost line">
+      </label>
+    </form>
+    <div class="calc-out" data-cost-out aria-live="polite">
+      <p>Enter tasks per day and Boat-seconds per task.</p>
+    </div>
+    <p class="small muted">Upper bound from defaults, not a measurement: 4 Boats × 600 second TTL = 2,400 Boat-seconds. At the <code>small</code> rate that ceiling is $0.012 of VM time. Real runs can finish sooner, and retries can add time.</p>
+  </main>
+  <footer class="site">
+    <div class="wrap">
+      <p>By Yossi Eliaz. Pricing source dated 31 December 2026: <a href="https://docs.boat.dev/pricing">docs.boat.dev/pricing</a>.</p>
+    </div>
+  </footer>
+  <script src="../js/site.js"></script>
+</body>
+</html>

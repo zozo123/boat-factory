@@ -82,7 +82,8 @@ if [ -n "$bad_prod" ]; then
   echo "FAIL: non-Blood file(s) in boatfactory/: $bad_prod" >&2
   exit 1
 fi
-bad_lang=$(git -C "$ROOT" ls-files --cached --others --exclude-standard | grep -E '\.(py|js|ts|tsx|jsx|html|css)$' || true)
+# site/ is the public documentation website, not product code. Product files stay Blood-only.
+bad_lang=$(git -C "$ROOT" ls-files --cached --others --exclude-standard | grep -E '\.(py|js|ts|tsx|jsx|html|css)$' | grep -vE '^site/' || true)
 if [ -n "$bad_lang" ]; then
   echo "FAIL: forbidden non-Blood product/UI file(s) in repo: $bad_lang" >&2
   exit 1

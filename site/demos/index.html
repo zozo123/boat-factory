@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boat factory demos | real v12 terminal recordings</title>
+  <meta name="description" content="Animated terminal demos recorded from the real Boat factory v12 Linux binary: install, help, doctor, a dry run, and a labeled replay of held runs from the README.">
+  <meta name="author" content="Yossi Eliaz">
+  <link rel="canonical" href="https://zozo123.github.io/boat-factory/demos/">
+  <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Boat factory demos">
+  <meta property="og:description" content="Real v12 terminal recordings: install, help, doctor, dry run, and a labeled README replay.">
+  <meta property="og:url" content="https://zozo123.github.io/boat-factory/demos/">
+  <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Boat factory demos">
+  <meta name="twitter:description" content="Real v12 terminal recordings: install, help, doctor, dry run, and a labeled README replay.">
+  <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <link rel="stylesheet" href="../css/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site">
+    <div class="wrap bar">
+      <a class="brand" href="../">Boat factory</a>
+      <nav class="primary" aria-label="Primary">
+        <a href="../">Home</a>
+        <a href="./" aria-current="page">Demos</a>
+        <a href="../how-it-works/">How it works</a>
+        <a href="../results/">Results</a>
+        <a href="../cost/">Cost</a>
+        <a href="../compare/">Compare</a>
+        <a href="../paradigms/">Paradigms</a>
+        <a href="../why/">Why it is worth it</a>
+        <button class="theme-btn" type="button" data-theme-toggle hidden>Dark mode</button>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    <h1>Demos</h1>
+    <p class="lede">Recorded with charmbracelet/vhs from the real v12.0.0 Linux binary on the latest GitHub release. Output is not rewritten. The held-run clip is a replay of README table rows, labeled as a replay.</p>
+    <div class="cta-row">
+      <a class="btn" href="../#install">Install</a>
+      <a class="btn secondary" href="https://github.com/zozo123/boat-factory">Star on GitHub</a>
+    </div>
+
+    <h2>60-second walkthrough</h2>
+    <ol>
+      <li>0–10s: download the Linux binary and run <code>boatfactory version</code>.</li>
+      <li>10–20s: read <code>boatfactory --help</code>.</li>
+      <li>20–35s: run <code>boatfactory doctor --offline</code>.</li>
+      <li>35–50s: run a <code>--dry</code> plan. No Boat is created.</li>
+      <li>50–60s: read the labeled replay of held runs from the README. A live evidence summary is not in the repository.</li>
+    </ol>
+
+    <div class="demo-grid">
+      <figure class="figure">
+        <h2>Install</h2>
+        <img src="../img/demos/install.gif" width="1100" height="520" alt="Download boatfactory-linux-amd64 from the latest GitHub release and print boatfactory v12.0.0.">
+        <figcaption>Install from the latest GitHub release. curl and irm one-liners are not published yet.</figcaption>
+      </figure>
+      <figure class="figure">
+        <h2>Help</h2>
+        <img src="../img/demos/help.gif" width="1200" height="620" alt="Real boatfactory --help output from v12.0.0.">
+        <figcaption>Real <code>boatfactory --help</code> output.</figcaption>
+      </figure>
+      <figure class="figure">
+        <h2>Doctor</h2>
+        <img src="../img/demos/doctor.gif" width="1200" height="520" alt="Real boatfactory doctor --offline output with five passing checks.">
+        <figcaption>Real <code>boatfactory doctor --offline</code> output. No Boat is created.</figcaption>
+      </figure>
+      <figure class="figure">
+        <h2>Dry run</h2>
+        <img src="../img/demos/dry.gif" width="1200" height="520" alt="Real boatfactory --dry plan for a sample task.">
+        <figcaption>Real <code>--dry</code> plan. No Boat is created.</figcaption>
+      </figure>
+      <figure class="figure">
+        <h2>Held-run replay</h2>
+        <img src="../img/demos/evidence.gif" width="1200" height="640" alt="Labeled replay of held-run rows copied from the README benchmark table.">
+        <figcaption>Replay of held runs published in the README. This is not a live evidence summary. The repository does not include that transcript. Source text: <a href="../demos/held-runs.txt">held-runs.txt</a>.</figcaption>
+      </figure>
+    </div>
+  </main>
+  <footer class="site">
+    <div class="wrap">
+      <p>By Yossi Eliaz. <a href="../">Home</a></p>
+    </div>
+  </footer>
+  <script src="../js/site.js"></script>
+</body>
+</html>

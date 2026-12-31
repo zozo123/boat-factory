@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Boat factory">
+  <rect width="64" height="64" rx="12" fill="#1f6b4a"/>
+  <path d="M10 40h44l-6 12H16z" fill="#f7f3ea"/>
+  <path d="M32 12v24" stroke="#f7f3ea" stroke-width="3"/>
+  <path d="M34 14l16 10H34z" fill="#d9cdb8"/>
+</svg>

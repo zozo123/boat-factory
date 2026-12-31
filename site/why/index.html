@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Why Boat factory is worth it | separate checks and a cheap sandbox</title>
+  <meta name="description" content="Why Boat factory is worth it: separate checking, evidence you can audit, low maintenance, and a cheap sandbox per attempt.">
+  <meta name="author" content="Yossi Eliaz">
+  <link rel="canonical" href="https://zozo123.github.io/boat-factory/why/">
+  <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Why Boat factory is worth it">
+  <meta property="og:description" content="Separate checking, evidence you can audit, low maintenance, and a cheap sandbox per attempt.">
+  <meta property="og:url" content="https://zozo123.github.io/boat-factory/why/">
+  <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Why Boat factory is worth it">
+  <meta name="twitter:description" content="Separate checking, evidence you can audit, low maintenance, and a cheap sandbox per attempt.">
+  <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <link rel="stylesheet" href="../css/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site">
+    <div class="wrap bar">
+      <a class="brand" href="../">Boat factory</a>
+      <nav class="primary" aria-label="Primary">
+        <a href="../">Home</a>
+        <a href="../demos/">Demos</a>
+        <a href="../how-it-works/">How it works</a>
+        <a href="../results/">Results</a>
+        <a href="../cost/">Cost</a>
+        <a href="../compare/">Compare</a>
+        <a href="../paradigms/">Paradigms</a>
+        <a href="./" aria-current="page">Why it is worth it</a>
+        <button class="theme-btn" type="button" data-theme-toggle hidden>Dark mode</button>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    <h1>Why it is worth it</h1>
+    <p class="lede">Boat factory is useful when you want a coding agent to propose a patch, and you do not want that same agent to decide that the patch is good.</p>
+
+    <h2>Separate checking</h2>
+    <p>The writer Boat produces a patch. Other Boats apply that patch to a clean checkout and run your test command. The writer does not grade its own work. Two final checkers must both pass.</p>
+
+    <h2>Evidence you can audit</h2>
+    <p>A receipt records the exact patch, the commit it applies to, the two checker verdicts, and the test command. You can read the held patch before you approve it. A tampered receipt is refused.</p>
+
+    <h2>Low maintenance</h2>
+    <p>The product is one native binary. You do not install Blood, Python, or a Boat CLI to run a release build. Each run labels its Boats and deletes them when the run finishes. If a process is interrupted, <code>boatfactory gc</code> deletes leftover Boats labeled for Boat factory.</p>
+
+    <h2>A cheap sandbox per attempt</h2>
+    <p>Each attempt gets its own Boat and then throws it away. The default size is <code>small</code>, listed at $0.018 per hour on boat.dev’s public pricing pages, billed per second. You pay for the time those sandboxes run, plus the model API. You do not keep a long-lived agent machine for each task.</p>
+
+    <p>See <a href="../results/">what the 15-task benchmark actually showed</a>, including the one remaining real failure, and <a href="../cost/">the cost estimate</a>.</p>
+  </main>
+  <footer class="site">
+    <div class="wrap">
+      <p>By Yossi Eliaz. <a href="../">Home</a></p>
+    </div>
+  </footer>
+  <script src="../js/site.js"></script>
+</body>
+</html>
