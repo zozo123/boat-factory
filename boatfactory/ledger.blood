@@ -374,11 +374,38 @@ pub fn ledger_children_path(run_id: str) -> str needs { std.sys.Env } {
     std.path.join(ledger_run_dir(run_id), "children.log")
 }
 
-// Records a detached child pid (parallel attempt or multi-task child run) so stop can kill it.
+// Start time of a process, used to tell a recorded child from a later process that reused its pid.
+// Returns "" when it cannot be read; stop never kills such a pid.
+pub fn process_start_time(pid: i64) -> str needs { std.sys.Fs, std.sys.Process } {
+    if pid <= 0 { return "" }
+    if std.os.target() is .Linux {
+        // /proc/<pid>/stat field 22 is starttime. The process name in parentheses may contain spaces.
+        let stat = normalize_lf(read_or("/proc/${pid}/stat", "")).trim().clone()
+        let close = stat.split(")")
+        if close.len() < 2 { return "" }
+        let fields = close[close.len() - 1].trim().split(" ")
+        if fields.len() <= 19 { return "" }
+        return fields[19].trim().clone()
+    }
+    if std.os.target() is .MacOs {
+        let r = run("env", ["LC_ALL=C", "TZ=UTC", "ps", "-o", "lstart=", "-p", "${pid}"], "")
+        if !r.ok { return "" }
+        return normalize_lf(r.stdout).trim().clone()
+    }
+    if std.os.target() is .Windows {
+        let r = run("powershell", ["-NoProfile", "-Command", "(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks"], "")
+        if !r.ok { return "" }
+        return normalize_lf(r.stdout).trim().clone()
+    }
+    ""
+}
+
+// Records a detached child pid and its start time ("<pid> <start time>") so stop can kill it safely.
 pub fn ledger_record_child_pid(run_id: str, pid: i64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } {
     if run_id.trim() == "" || pid <= 0 { return }
     ensure_dir(ledger_run_dir(run_id))
-    let _ = append_text_file(ledger_children_path(run_id), "${pid}\n")
+    let started = process_start_time(pid)
+    let _ = append_text_file(ledger_children_path(run_id), "${pid} ${started}\n")
 }
 
 pub fn ledger_child_runs_path(run_id: str) -> str needs { std.sys.Env } {
@@ -403,17 +430,22 @@ pub fn ledger_read_child_runs(run_id: str) -> Vec<str> needs { std.sys.Env, std.
 pub fn ledger_read_child_pids(run_id: str) -> Vec<i64> needs { std.sys.Env, std.sys.Fs } {
     let out_p: Vec<i64> = []
     for ln in normalize_lf(read_or(ledger_children_path(run_id), "")).split("\n") {
-        let pid = parse_i64_or(ln.trim(), 0)
+        let pid = parse_i64_or(ln.trim().split(" ")[0], 0)
         if pid > 0 && !out_p.contains(pid) { out_p.push(pid) }
     }
     out_p
 }
 
-// Kills every live recorded child pid of a run. Returns how many were signaled.
+// Kills recorded children only if their start time still matches. Returns how many were signaled.
 pub fn kill_run_children(run_id: str) -> i64 needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let n: i64 = 0
-    for pid in ledger_read_child_pids(run_id) {
-        if is_pid_alive(pid) && kill_pid(pid) { n += 1 }
+    for ln in normalize_lf(read_or(ledger_children_path(run_id), "")).split("\n") {
+        let parts = ln.trim().split(" ")
+        if parts.len() < 2 { continue }
+        let pid = parse_i64_or(parts[0], 0)
+        let recorded = std.text.join(parts.slice(1, parts.len()), " ").trim().clone()
+        if pid <= 0 || recorded == "" { continue }
+        if is_pid_alive(pid) && process_start_time(pid) == recorded && kill_pid(pid) { n += 1 }
     }
     n
 }
@@ -473,7 +505,6 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
     // include the child runs' recorded Boats in this sweep.
     for cr in ledger_read_child_runs(m.run_id) {
         let (cm, cok) = load_run_meta(cr)
-        if cok && cm.pid > 0 && cm.pid != m.pid && is_pid_alive(cm.pid) && kill_pid(cm.pid) { killed_children += 1 }
         killed_children += kill_run_children(cr)
         for bid in ledger_read_boat_ids(cr) {
             if !m.boats_created.contains(bid) { m.boats_created.push(bid.clone()) }
@@ -963,5 +994,28 @@ test "boats.log and children.log appends keep earlier lines (true append)" {
         let ps = ledger_read_child_pids(rid)
         assert ps.len() == 2 && ps.contains(11) && ps.contains(12)
         remove_tree_quiet(ledger_run_dir(rid))
+    }
+}
+
+test "stop does not kill a forged or reused child pid" {
+    provide { std.sys.Host, std.os.Libc } {
+        let log_p = std.path.join(scratch_temp_dir(), "bf-stop-forged-${std.sys.Process.pid()}.log")
+        let rid = "test-stop-forged-${std.sys.Process.pid()}"
+        let reused = spawn_sleeper(log_p)
+        let legacy = spawn_sleeper(log_p)
+        assert reused > 0 && legacy > 0
+        let m = empty_run_meta(rid)
+        m.status = "running"
+        assert save_run_meta(m)
+        assert write_text_file(ledger_children_path(rid), "${reused} forged-start-time\n${legacy}\n")
+        let _ = cmd_stop([rid.clone(), "--json"])
+        sleep_s(1)
+        let reused_alive = is_pid_alive(reused)
+        let legacy_alive = is_pid_alive(legacy)
+        let _ = kill_pid(reused)
+        let _ = kill_pid(legacy)
+        remove_tree_quiet(ledger_run_dir(rid))
+        assert reused_alive
+        assert legacy_alive
     }
 }

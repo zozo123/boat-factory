@@ -336,9 +336,14 @@ DOC_FAIL=0
 grep -hoE '^[[:space:]]*(boatfactory|\./boatfactory) [^#]*' "$ROOT/README.md" "$ROOT/skills/boatfactory/SKILL.md" "$ROOT/AGENTS.md" \
   | sed -E 's/^[[:space:]]*(\.\/)?//' | sed -E 's/[[:space:]]+(—|#).*$//' > "$WORK/doc-cmds.txt"
 "$BIN" help | grep -oE '^[[:space:]]+boatfactory [a-z].*' | sed -E 's/^[[:space:]]+//' | sed -E 's/[[:space:]]{2,}[A-Z].*$//' >> "$WORK/doc-cmds.txt"
+case "$BIN" in
+  /*) DOC_BIN="$BIN" ;;
+  *) DOC_BIN="$(pwd)/$BIN" ;;
+esac
+printf 'fix task A\nfix task B\n' > "$REPO/tasks.txt"
 DOC_N=0
 while IFS= read -r line; do
-  line=$(printf '%s' "$line" | sed -e "s|<run-id receipt.json>|$RID|g" -e "s|<run-id>|$RID|g" -e "s|<receipt.json>|$GOOD_REC|g" -e "s|<id>|$RID|g" -e 's|<[^>]*>|x|g' -e 's/\[[^]]*\]//g' -e 's/\.\.\.//g')
+  line=$(printf '%s' "$line" | sed -e "s|<run-id receipt.json>|$RID|g" -e "s|<run-id>|$RID|g" -e "s|<receipt.json>|$GOOD_REC|g" -e "s|<id>|$RID|g" -e "s|<dir>|$REPO|g" -e 's|<[^>]*>|x|g' -e 's/\[[^]]*\]//g' -e 's/\.\.\.//g')
   case "$line" in
     "boatfactory run "*) case "$line" in *--dry*) ;; *) line="$line --dry" ;; esac ;;
     "boatfactory engine install"*|"boatfactory crystalfab install"*) continue ;;
@@ -346,11 +351,11 @@ while IFS= read -r line; do
   esac
   DOC_N=$((DOC_N + 1))
   set +e
-  OUT=$(cd "$REPO" && BOATFACTORY_HOME="$BOATFACTORY_HOME" sh -c "$line" 2>&1)
+  OUT=$(cd "$REPO" && sh -c 'doc_bin=$1; eval "set -- $2"; exec "$doc_bin" "$@"' doc "$DOC_BIN" "${line#boatfactory }" 2>&1)
   RC=$?
   set -e
-  if [ "$RC" -eq 2 ]; then
-    echo "FAIL: documented command rejected by binary (exit 2): $line" >&2
+  if [ "$RC" -eq 2 ] || [ "$RC" -eq 127 ] || [ "$RC" -eq 126 ]; then
+    echo "FAIL: documented command rejected by binary or not found (exit $RC): $line" >&2
     printf '%s\n' "$OUT" | head -3 >&2
     DOC_FAIL=1
   fi
