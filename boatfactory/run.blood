@@ -158,11 +158,10 @@ pub fn eval_final_checkers(win_writer: str, fc1: CheckerOutcome, fc2: CheckerOut
     (c1_ok, c2_ok, no_creds, distinct, err_msg)
 }
 
-// Width schedule from --effort only: low=[1], normal=[1,2,1], max=[1,4,2,1].
+// Width schedule from --effort only: low=[1], normal=[1], max=[1,4,2,1] (multi-round loop unproven).
 pub fn effort_schedule(effort: str) -> (Vec<i64>, str) {
     let e = effort.trim().lower()
-    if e == "" || e == "normal" { return ([1, 2, 1], "") }
-    if e == "low" { return ([1], "") }
+    if e == "" || e == "normal" || e == "low" { return ([1], "") }
     if e == "max" { return ([1, 4, 2, 1], "") }
     ([], "unknown --effort '${effort}' (allowed: low, normal, max)")
 }
@@ -829,7 +828,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
         out("  --parallel <N>          Max concurrent tasks for multi-task run (default: 2, max: 4)\n")
         out("  --verify-cmd \"<cmd>\"   Verification command (auto-detected if unambiguous)\n")
         out("  --protect <glob>        Extra protected path glob (repeatable)\n")
-        out("  --effort <level>        Width schedule: low=[1], normal=[1,2,1], max=[1,4,2,1] (default: normal)\n")
+        out("  --effort <level>        Width schedule: low=[1], normal=[1], max=[1,4,2,1] (unproven; default: normal)\n")
         out("  --harness <name>        Writer harness (default: codex)\n")
         out("  --harnesses <a,b,...>   Rotate writer harnesses across parallel slots\n")
         out("  --model <model>         Model override for writer\n")
@@ -1409,7 +1408,7 @@ test "effort schedule table, first-pass cost (4 Boats), cooling stop, and shared
     let (s_low, e_low) = effort_schedule("low")
     assert e_low == "" && s_low.len() == 1 && s_low[0] == 1 && schedule_boat_budget(s_low) == 4
     let (s_norm, e_norm) = effort_schedule("normal")
-    assert e_norm == "" && s_norm.len() == 3 && s_norm[0] == 1 && s_norm[1] == 2 && s_norm[2] == 1 && schedule_boat_budget(s_norm) == 10
+    assert e_norm == "" && s_norm.len() == 1 && s_norm[0] == 1 && schedule_boat_budget(s_norm) == 4
     let (s_max, e_max) = effort_schedule("max")
     assert e_max == "" && s_max.len() == 4 && s_max[0] == 1 && s_max[1] == 4 && s_max[2] == 2 && s_max[3] == 1 && schedule_boat_budget(s_max) == 18
     let (_, e_bad) = effort_schedule("turbo")

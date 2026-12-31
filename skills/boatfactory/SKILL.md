@@ -1,9 +1,9 @@
 ---
 name: boatfactory
-description: Run coding tasks in disposable Boat sandboxes through Boatfactory v10.0.0 with a 2-checker secret-free final gate and human-approved patch application.
+description: Run coding tasks in disposable Boat sandboxes through Boatfactory v10.1.0 with a 2-checker secret-free final gate and human-approved patch application.
 ---
 
-# Boatfactory (v10.0.0)
+# Boatfactory (v10.1.0)
 
 **Boat factory is your low-maintenance, affordable BFF**
 

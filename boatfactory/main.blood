@@ -7,7 +7,7 @@ pub fn center() needs { std.sys.Stdio } {
     out("  Default engine: CrystalFab (zozo123/crystalfab @ ${short(engine_commit(), 12)}, Apache-2.0, pinned in engine.lock.json).\n\n")
     out("Commands:\n")
     out("  boatfactory run \"<task>\" --workspace <dir> [--verify-cmd \"<cmd>\"] [--protect <glob>] [--detach] [--dry]\n")
-    out("                           shrinking-width search loop (low=[1], normal=[1,2,1], max=[1,4,2,1]), shared handoff board, cooling stop,\n")
+    out("                           single-pass default (low=[1], normal=[1]) and unproven multi-round loop (max=[1,4,2,1]), shared handoff board, cooling stop,\n")
     out("                           git-based check-file protection, 2 distinct noEnv=true final checkers, human gate.\n")
     out("  boatfactory diff <run-id|receipt.json>                Preview verified patch before approval\n")
     out("  boatfactory promote <run-id|receipt.json> --human-ok  Verify receipt and approve promotion\n")

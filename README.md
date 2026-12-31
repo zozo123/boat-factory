@@ -44,7 +44,7 @@ boatfactory doctor
 ## Quick start
 
 ```sh
-# Single task (normal effort: 1 -> 2 -> 1 rounds, 4 Boats on a clean first pass)
+# Single task (normal effort: [1], 4 Boats on a clean pass; --effort max runs [1,4,2,1], unproven)
 boatfactory run "fix null handling in parser" --workspace . --verify-cmd "pytest -q"
 
 # Review the held patch, then approve and apply (never commits for you)
@@ -76,13 +76,13 @@ boatfactory run "refactor cache" --effort max --harnesses codex,claude --workspa
 | `doctor` | Check local tools, Boat API reachability, and wallet balance (`--offline` skips API checks). |
 | `engine` | Inspect or install the pinned CrystalFab engine (`engine.lock.json`). |
 | `crystalfab` | Same as `engine`: show the pinned CrystalFab commit, or clone it with `crystalfab install`. It does not run CrystalFab. |
-| `version` | Print the Boatfactory version (`v10.0.0`). |
+| `version` | Print the Boatfactory version (`v10.1.0`). |
 
 ## How research ideas map to settings
 
 | Idea (credit) | Where it lives in Boatfactory |
 | --- | --- |
-| Width schedule and multi-round search (AlphaCode, Tree-of-Thoughts) | `--effort low` (`[1]`), `normal` (`[1,2,1]`), `max` (`[1,4,2,1]`) in one unified loop. |
+| Width schedule and multi-round search (AlphaCode, Tree-of-Thoughts) | `--effort low` / `normal` (`[1]`); `--effort max` (`[1,4,2,1]`, unproven) in one unified loop. |
 | Cross-attempt handoff board (Reflexion, SWE-Search) | Capped, sanitized handoff notes shared across rounds inside the same run; treated as untrusted text. |
 | Diverse agent ensemble (Multi-Agent Debate) | `--harnesses codex,claude,...` rotates harnesses across parallel slots and across width-1 rounds; unavailable harnesses count as infra errors, not task failures. |
 | Separate secret-free verification (Hermetic CI, Google TAP) | Mandatory 2-checker `noEnv=true` final gate, zero-test guard, and git-level protected-file guard (blocks edits to tests and CI). |
@@ -100,4 +100,24 @@ boatfactory run "refactor cache" --effort max --harnesses codex,claude --workspa
 
 ## What is proven and what is not
 
-Proven: Boatfactory compiles to a single native Blood binary on Windows, Mac, and Linux, enforces its 2-checker `noEnv=true` final gate, zero-test guard, protected-file guard, tamper-evident receipts, and Blood-only/CLI-only/Boat-only invariants in CI, passes 73 unit tests without a prior build, and cleans up every Boat it creates (verified HTTP 404 after runs) on real multi-file Python repos (`mistune`, `bottle`). Not yet proven: large-scale pass-rate benchmarks across dozens of languages and repos, long-horizon multi-PR orchestration, and automated cost-per-merge curves across `low`/`normal`/`max` effort levels—those are tracked with explicit evidence gates in [ROADMAP.md](ROADMAP.md).
+Proven: Boatfactory compiles to a single native Blood binary on Windows, Mac, and Linux, enforces its 2-checker `noEnv=true` final gate, zero-test guard, protected-file guard, tamper-evident receipts, unknown-flag exit-2 rejection across all commands, and Blood-only/CLI-only/Boat-only invariants in CI, passes its unit test suite without a prior build, and cleans up every Boat it creates (verified HTTP 404 after runs). In our v10.1.0 benchmark across 15 real upstream bug-fix commits in 7 Python repos (`bottle`, `markdown`, `pyparsing`, `lark`, `dulwich`, `distlib`, `simplejson`; 62 Boats total including aborted setup runs, all verified 404), 11/15 passed on round 1 (`r1-1`), 4/15 failed round 1 (1 check failure + 3 writer timeouts), and **0/4 were rescued by retry rounds**—so `--effort normal` is now `[1]`.
+
+| Task | Run ID | First-try (r1-1) | Rescued? | Round width | Boats | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| `bottle@3b9e865` | `run-1798693886-923103` | FAIL (check failed) | No (cooling stop) | r2 (width=2) | 6 | rejected |
+| `markdown@6f825aa7` | `run-1798697653-331879` | PASS | — | r1 (width=1) | 4 | held |
+| `pyparsing@ebe7bb9b` | `run-1798698379-943951` | PASS | — | r1 (width=1) | 4 | held |
+| `lark@9ce40fea` | `run-1798698673-418484` | PASS | — | r1 (width=1) | 4 | held |
+| `dulwich@3cf451b5` (5 files) | `run-1798700153-474040` | PASS | — | r1 (width=1) | 4 | held |
+| `dulwich@a3b21447` (5 files) | `run-1798700153-499581` | PASS | — | r1 (width=1) | 4 | held |
+| `dulwich@56d88c6b` (2 files) | `run-1798700153-528161` | PASS | — | r1 (width=1) | 4 | held |
+| `distlib@7d2829354b` | `run-1798700610-542226` | PASS | — | r1 (width=1) | 4 | held |
+| `dulwich@811512935c` (5 files, 353L) | `run-1798701044-361911` | PASS | — | r1 (width=1) | 4 | held |
+| `dulwich@7897df75ee` (4 files, 410L) | `run-1798701044-378507` | PASS | — | r1 (width=1) | 4 | held |
+| `distlib@c6270e3702` | `run-1798702225-362707` | PASS | — | r1 (width=1) | 4 | held |
+| `simplejson@b0fe1ef4cb` | `run-1798702225-379738` | PASS | — | r1 (width=1) | 4 | held |
+| `pyparsing@e2660437` | `run-1798698673-434188` | FAIL (720s writer timeout) | No (no retry on infra/timeout) | r1 (width=1) | 1 | rejected |
+| `simplejson@342cf5d027` (375L) | `run-1798700610-559996` | FAIL (720s writer timeout) | No (no retry on infra/timeout) | r1 (width=1) | 1 | rejected |
+| `simplejson@825100a7fc` (7 files) | `run-1798701320-839364` | FAIL (720s writer timeout) | No (no retry on infra/timeout) | r1 (width=1) | 1 | rejected |
+
+Not yet proven: multi-round retry rescue (`--effort max` `[1,4,2,1]` is kept as opt-in and marked unproven), large-scale pass-rate benchmarks across dozens of languages, and long-horizon multi-PR orchestration—tracked with explicit evidence gates in [ROADMAP.md](ROADMAP.md) and [docs/CONVICTION.md](docs/CONVICTION.md).
