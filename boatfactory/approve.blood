@@ -186,7 +186,7 @@ pub fn promote_verify_disk(text: str) -> str needs { std.sys.Fs, std.sys.Env } {
     ""
 }
 
-pub fn promote_receipt(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+pub fn promote_receipt(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let ferr = validate_flags("promote", args, ["--human-ok"], ["--receipt"])
     if ferr != "" { err("promote: ${ferr}\n"); return 2 }
     let path = flag_value(args, "--receipt").trim().clone()
@@ -237,7 +237,8 @@ pub fn promote_receipt(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, 
         reasons = std.text.join(parts, ", ")
     }
     out("{\"receipt\":${json_quote(path)},\"compute_ok\":${f.compute_ok},\"compute_source\":${json_quote(f.source)},\"evidence_ok\":${f.evidence_ok},\"human_ok\":${human},\"allowed\":${g.allowed},\"decision\":${json_quote(decision)},\"reasons\":${json_quote(reasons)},\"boats_started\":0}\n")
-    if g.allowed { 0 } else { 1 }
+    if g.allowed { brain_record_approval(json_str(text, "run_id")); return 0 }
+    1
 }
 
 

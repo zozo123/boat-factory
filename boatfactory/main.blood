@@ -35,7 +35,7 @@ pub fn public_commands() -> Vec<str> {
     ["help", "run", "diff", "promote", "apply", "ps", "logs", "stop", "gc", "doctor", "engine", "crystalfab", "version"]
 }
 
-pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     promote_receipt(args)
 }
 
