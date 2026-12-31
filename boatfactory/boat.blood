@@ -862,7 +862,7 @@ pub fn cmd_limits(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, st
     0
 }
 
-pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
+pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     let dry_run = args.contains("--dry-run")
     let include_running = args.contains("--include-running")
     let run_filter = flag_value(args, "--run").trim().clone()
@@ -881,9 +881,10 @@ pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sy
         }
         return 1
     }
+    let recorded_ids = if run_filter != "" { ledger_read_boat_ids(run_filter) } else { [] }
     let matched: Vec<ManagedBoat> = []
     for b in managed {
-        if run_filter != "" && b.run_id != run_filter { continue }
+        if run_filter != "" && b.run_id != run_filter && !recorded_ids.contains(b.id) { continue }
         let is_active = b.state == "running" || b.state == "ready" || b.state == "idle" || b.state == "provisioned" || b.state == "cloning"
         if is_active && !include_running { continue }
         matched.push(b.clone())

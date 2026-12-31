@@ -138,7 +138,7 @@ pub fn run_checker_once(
     run_id: str,
     writer_id: str,
     idem_key: str,
-) -> CheckerOutcome needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+) -> CheckerOutcome needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } {
     let res = CheckerOutcome {
         sandbox_id: "",
         patch_applied: false,
@@ -165,6 +165,7 @@ pub fn run_checker_once(
     }
     let id = c.body.clone()
     res.sandbox_id = id.clone()
+    ledger_record_boat_id(run_id, id)
     if writer_id != "" && id == writer_id {
         res.error = "checker isolation violated: checker sandbox id matched writer sandbox id"
         res.infra_error = true
@@ -445,6 +446,7 @@ pub fn run_single_harness_loop(
         return finalize_loop_attempt(a, meta, out_dir, write_ledger_meta)
     }
     let writer_id = wc.body.clone()
+    ledger_record_boat_id(run_id, writer_id)
     a.writer_boat = writer_id.clone()
     a.boats_created.push(writer_id.clone())
     meta.boats_created.push(writer_id.clone())
@@ -824,6 +826,7 @@ pub fn run_cross_family_review(
     let rc = boat_create_opts(ropts)
     if rc.error != "" { return ("error", "", "", "", rc.error) }
     let rid = rc.body.clone()
+    ledger_record_boat_id(run_id, rid)
     let (prompt, truncated, reviewed_bytes) = build_review_prompt(patch_text, verify_cmd, checker_stdout, checker_stderr)
     let (reply, resolved_model, perr, _) = boat_prompt_turn(rid, prompt, prov, model, true)
     let clean = boat_stop_and_delete(rid)

@@ -214,6 +214,7 @@ pub fn ledger_append_log(run_id: str, line: str) needs { std.sys.Env, std.sys.Fs
 }
 
 pub fn is_terminal_status(st: str) -> bool {
+    if st == "dead" { return true }
     st == "held" || st == "applied" || st == "failed" || st == "stopped" || st == "rejected" || st == "exited"
 }
 
@@ -246,14 +247,24 @@ pub fn list_runs() -> Vec<RunMeta> needs { std.sys.Env, std.sys.Fs, std.sys.Proc
     items
 }
 
+pub fn effective_run_status(status: str, pid: i64, pid_alive: bool) -> str {
+    if (status == "running" || status == "starting") && pid > 0 && !pid_alive { return "dead" }
+    status.clone()
+}
+
 pub fn cmd_ps(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let as_json = args.contains("--json")
     let active_only = args.contains("--active")
     let all = list_runs()
     let shown: Vec<RunMeta> = []
-    for m in all {
+    for m0 in all {
+        let m = m0.clone()
+        m.status = effective_run_status(m.status, m.pid, if m.pid > 0 { is_pid_alive(m.pid) } else { false })
+        for bid in ledger_read_boat_ids(m.run_id) {
+            if !m.boats_created.contains(bid) { m.boats_created.push(bid.clone()) }
+        }
         if active_only && is_terminal_status(m.status) { continue }
-        shown.push(m.clone())
+        shown.push(m)
     }
     if as_json {
         let s = "{\"ledger\": ${json_quote(ledger_root())}, \"count\": ${shown.len()}, \"runs\": ["
@@ -897,4 +908,21 @@ test "all_boats_cleaned requires every created ID to be confirmed" {
     assert all_boats_cleaned(["sb-1", "sb-2"], ["sb-2", "sb-1"])
     assert !all_boats_cleaned(["sb-1"], ["sb-other"])
     assert all_boats_cleaned([], [])
+}
+
+test "ps marks dead loop process as dead, not running, and stop finds recorded boats" {
+    assert effective_run_status("running", 999999, false) == "dead"
+    assert effective_run_status("starting", 999999, false) == "dead"
+    assert effective_run_status("running", 999999, true) == "running"
+    assert effective_run_status("held", 999999, false) == "held"
+    assert is_terminal_status("dead")
+    provide { std.sys.Host } {
+        let rid = "test-killed-loop-991122"
+        ledger_record_boat_id(rid, "sbx-loop-w1")
+        ledger_record_boat_id(rid, "sbx-loop-c1")
+        let ids = ledger_read_boat_ids(rid)
+        assert ids.contains("sbx-loop-w1") && ids.contains("sbx-loop-c1")
+        assert boat_belongs_to_run("sbx-loop-w1", "", rid, ids)
+        remove_tree_quiet(ledger_run_dir(rid))
+    }
 }
