@@ -123,7 +123,8 @@ pub fn handoff_field(note: str, label: str) -> str {
     ""
 }
 
-// Retry from clean base unless the failed patch made measurable progress.
+// Retry from clean base unless the previous patch passed or has a score.
+// In practice a failed patch is reused only if it has a score, because checks_passed is 1 only on success.
 pub fn yolo_should_build_on_parent(a: YoloAttempt) -> bool {
     a.patch_bytes > 0 && (a.passed || a.checks_passed > 0 || a.score_ok)
 }
@@ -666,7 +667,7 @@ pub fn cmd_yolo_attempt(args: Vec<str>) -> u8 needs { std.sys.Host } {
                     } else {
                         let note = extract_handoff_from_patch(raw_p)
                         if note == "" {
-                            let nr = boat_command(writer_id, "cat /home/user/bf-repo/.boatfactory/handoff.md 2>/dev/null || true", 15)
+                            let nr = boat_command(writer_id, "d=/home/user/bf-repo/.boatfactory; if [ ! -L \"$$d\" ] && [ ! -L \"$$d/handoff.md\" ] && [ -f \"$$d/handoff.md\" ]; then cat \"$$d/handoff.md\"; fi 2>/dev/null || true", 15)
                             if nr.error == "" && nr.exit_code == 0 {
                                 note = sanitize_handoff_note(nr.stdout)
                             }

@@ -185,8 +185,62 @@ fn is_agent_scratch_path(path: str) -> bool {
     false
 }
 
+// Read one path from a quoted Git diff header; returns the path, the rest, and validity.
+fn read_diff_path(s: str, first: bool) -> (str, str, bool) {
+    let bytes = std.bytes.of_str(s)
+    if s.starts_with("\"") {
+        let decoded = std.bytes.Bytes.new()
+        let i: u64 = 1
+        while i < bytes.len() {
+            let c = bytes[i]
+            i += 1
+            if c == 34 { return (decoded.into_str_lossy(), s[i..s.len()].clone(), true) }
+            if c != 92 {
+                decoded.push_byte(c)
+                continue
+            }
+            if i >= bytes.len() { return ("", "", false) }
+            let e = bytes[i]
+            i += 1
+            if e >= 48 && e <= 55 {
+                if i + 1 >= bytes.len() { return ("", "", false) }
+                let e1 = bytes[i]
+                let e2 = bytes[i + 1]
+                if e1 < 48 || e1 > 55 || e2 < 48 || e2 > 55 { return ("", "", false) }
+                let v: u64 = (e - 48).to_u64() * 64 + (e1 - 48).to_u64() * 8 + (e2 - 48).to_u64()
+                if v > 255 { return ("", "", false) }
+                decoded.push_byte(v.to_u8())
+                i += 2
+            } else if e == 116 { decoded.push_byte(9) }
+            else if e == 110 { decoded.push_byte(10) }
+            else if e == 114 { decoded.push_byte(13) }
+            else if e == 97 { decoded.push_byte(7) }
+            else if e == 98 { decoded.push_byte(8) }
+            else if e == 118 { decoded.push_byte(11) }
+            else if e == 102 { decoded.push_byte(12) }
+            else if e == 34 || e == 92 { decoded.push_byte(e) }
+            else { return ("", "", false) }
+        }
+        return ("", "", false)
+    }
+    if first {
+        if find_opt(s, " \"b/") is .Some(sep) { return (s[0..sep].clone(), s[sep..s.len()].clone(), true) }
+        return ("", "", false)
+    }
+    (s.clone(), "", true)
+}
+
 pub fn parse_diff_git_paths(header: str) -> (str, str) {
-    // Expects: "diff --git a/<p1> b/<p2>"
+    // Expects: "diff --git a/<p1> b/<p2>", with either path optionally quoted by Git.
+    if header.starts_with("diff --git ") && header.contains("\"") {
+        let (a, after, ok_a) = read_diff_path(header[11..header.len()].clone(), true)
+        if !ok_a || !after.starts_with(" ") { return ("", "") }
+        let (b, tail, ok_b) = read_diff_path(after[1..after.len()].clone(), false)
+        if ok_b && tail == "" && a.starts_with("a/") && b.starts_with("b/") {
+            return (a[2..a.len()].clone(), b[2..b.len()].clone())
+        }
+        return ("", "")
+    }
     if !header.starts_with("diff --git a/") { return ("", "") }
     let rest = header[13..header.len()].clone()
     if find_opt(rest, " b/") is .Some(sep) {
@@ -254,6 +308,21 @@ test "strip_scratch_from_patch removes scratch hunks and preserves real code hun
     assert clean.contains("+new")
     assert !clean.contains(".Codex/scratch.md")
     assert !clean.contains(".claude/tmp.txt")
+}
+
+test "strip_scratch_from_patch handles quoted Git diff headers" {
+    let quoted = "diff --git \"a/.boatfactory/x\\ty\" \"b/.boatfactory/x\\ty\"\nnew file mode 100644\n--- /dev/null\n+++ \"b/.boatfactory/x\\ty\"\n@@ -0,0 +1 @@\n+secret\n"
+    let mixed = "diff --git a/.boatfactory/old \"b/src/\\303\\251.txt\"\nsimilarity index 100%\n"
+    let keep = "diff --git a/src/app.py b/src/app.py\n--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1 @@\n-x\n+y\n"
+    let (clean, stripped) = strip_scratch_from_patch("${quoted}${mixed}${keep}")
+    assert clean == keep
+    assert stripped.len() == 2
+    assert stripped.contains(".boatfactory/x\ty")
+    assert stripped.contains("src/é.txt")
+    let (p1, p2) = parse_diff_git_paths("diff --git \"a/src/x\\ty\" b/src/plain")
+    assert p1 == "src/x\ty" && p2 == "src/plain"
+    let (ok, _) = validate_patch_paths(quoted)
+    assert !ok
 }
 
 test "inspect_workspace and pack_workspace_b64 include uncommitted changes" {
@@ -445,7 +514,7 @@ pub fn validate_patch_paths(patch: str) -> (bool, str) {
             old_rem = 0
             new_rem = 0
             let (p1, p2) = parse_diff_git_paths(line)
-            if p1 == "" && p2 == "" {
+            if (p1 == "" && p2 == "") || line.contains("\"") {
                 return (false, "unparseable diff header: ${line}")
             }
             if is_unsafe_patch_path(p1) || is_unsafe_patch_path(p2) {
