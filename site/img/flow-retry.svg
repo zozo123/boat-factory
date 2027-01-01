@@ -1,21 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 230" role="img" aria-labelledby="rt-title rt-desc">
   <title id="rt-title">Same-Boat infrastructure retry</title>
   <desc id="rt-desc">If the writer hits a limit, stall, crash, or timeout, Boat factory retries the same writer on the same Boat up to three times. Auth errors are not retried. These retries are not quality rounds.</desc>
-  <rect width="860" height="230" fill="#fffdf8"/>
-  <g font-family="Inter, system-ui, sans-serif" fill="#1a2118" font-size="14">
-    <rect x="30" y="40" width="200" height="70" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+  <rect width="860" height="230" fill="#f3fbf8"/>
+  <g font-family="Atkinson Hyperlegible, Segoe UI, sans-serif" fill="#10242c" font-size="14">
+    <rect x="30" y="40" width="200" height="70" rx="10" fill="#c9efd9" stroke="#0b3a4a"/>
     <text x="130" y="70" text-anchor="middle">Writer turn</text>
     <text x="130" y="90" text-anchor="middle" font-size="12">same Boat</text>
-    <path d="M230 75h40" stroke="#1f6b4a" stroke-width="2"/>
-    <rect x="270" y="40" width="220" height="70" rx="10" fill="#efe6d6" stroke="#1f6b4a"/>
+    <path d="M230 75h40" stroke="#0b3a4a" stroke-width="2"/>
+    <rect x="270" y="40" width="220" height="70" rx="10" fill="#d5ebe4" stroke="#0b3a4a"/>
     <text x="380" y="68" text-anchor="middle">limit, stall, crash,</text>
     <text x="380" y="88" text-anchor="middle">or timeout?</text>
-    <path d="M490 75h40" stroke="#1f6b4a" stroke-width="2"/>
-    <rect x="530" y="40" width="290" height="70" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <path d="M490 75h40" stroke="#0b3a4a" stroke-width="2"/>
+    <rect x="530" y="40" width="290" height="70" rx="10" fill="#c9efd9" stroke="#0b3a4a"/>
     <text x="675" y="68" text-anchor="middle">Retry up to 3 times</text>
     <text x="675" y="88" text-anchor="middle" font-size="12">continue session if the harness can</text>
-    <path d="M380 110v40h295v-40" fill="none" stroke="#8a3b12" stroke-width="2"/>
-    <text x="527" y="172" text-anchor="middle" fill="#8a3b12">not a quality round; missing key or 401/403 is not retried</text>
+    <path d="M380 110v40h295v-40" fill="none" stroke="#c4511a" stroke-width="2"/>
+    <text x="527" y="172" text-anchor="middle" fill="#c4511a">not a quality round; missing key or 401/403 is not retried</text>
     <text x="430" y="208" text-anchor="middle" font-size="13" fill="#4d5a4c">Stall: no output for 180 seconds by default, then the turn is cancelled.</text>
   </g>
 </svg>

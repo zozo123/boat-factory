@@ -3,27 +3,32 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Boat factory results | 14 of 15 real bug-fix tasks on v12.0.0</title>
-  <meta name="description" content="v12.0.0 held 14 of 15 real bug-fix tasks from 7 open-source Python repos, up from 11 of 15 on v10.1. Same-Boat retries rescued 3 timeouts. One real failure remains.">
+  <title>Boat factory results | 14 of 15 real bug-fix tasks on v12.3.0</title>
+  <meta name="description" content="v12.3.0 held 14 of 15 real bug-fix tasks, 14 on the first try, with 58 Boats and 1,042 seconds elapsed. Compared with v12.0 and v12.2. One real failure remains.">
   <meta name="author" content="Yossi Eliaz">
   <link rel="canonical" href="https://zozo123.github.io/boat-factory/results/">
   <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Boat factory results: 14 of 15 tasks on v12.0.0">
+  <meta property="og:title" content="Boat factory results: 14 of 15 tasks on v12.3.0">
   <meta property="og:description" content="Real benchmark numbers from the repository. What passed, what failed, and what is still unproven.">
   <meta property="og:url" content="https://zozo123.github.io/boat-factory/results/">
   <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Boat factory results: 14 of 15 tasks on v12.0.0">
+  <meta name="twitter:title" content="Boat factory results: 14 of 15 tasks on v12.3.0">
   <meta name="twitter:description" content="Real benchmark numbers from the repository. What passed, what failed, and what is still unproven.">
   <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <link rel="preload" href="../fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-400-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../css/site.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site">
     <div class="wrap bar">
-      <a class="brand" href="../">Boat factory</a>
+      <a class="brand" href="../">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#f0b429"/><path d="M10 40h44l-6 12H16z" fill="#0b3a4a"/><path d="M32 12v24" stroke="#0b3a4a" stroke-width="3"/><path d="M34 14l16 10H34z" fill="#0b3a4a"/></svg>
+        Boat factory
+      </a>
       <nav class="primary" aria-label="Primary">
         <a href="../">Home</a>
         <a href="../demos/">Demos</a>
@@ -37,9 +42,34 @@
       </nav>
     </div>
   </header>
-  <main id="main" class="wrap">
+  <div class="page-hero"><div class="wrap">
     <h1>Results</h1>
     <p class="lede">These numbers come from the repository README and ROADMAP. They are one 15-task Python benchmark, not a claim about every language or every codebase.</p>
+  </div></div>
+  <main id="main" class="wrap">
+
+    <div class="scoreboard" aria-label="v12.3.0 benchmark">
+      <div><b>14 / 15</b><span>passed</span></div>
+      <div><b>14</b><span>first-try passes</span></div>
+      <div><b>58</b><span>Boats</span></div>
+      <div><b>1,042 s</b><span>total elapsed</span></div>
+    </div>
+
+    <h2>v12.3.0 compared with v12.2 and v12.0</h2>
+    <p>These four figures are the v12.3.0 benchmark update: passed tasks, first-try passes, Boats, and total elapsed seconds. One real failure remains.</p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Metric</th><th>v12.0</th><th>v12.2</th><th>v12.3.0</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Passed</td><td>14</td><td>13</td><td>14 / 15</td></tr>
+          <tr><td>First-try passes</td><td>4</td><td>13</td><td>14</td></tr>
+          <tr><td>Boats</td><td>58</td><td>70</td><td>58</td></tr>
+          <tr><td>Total elapsed</td><td>1,612 s</td><td>1,187 s</td><td>1,042 s</td></tr>
+        </tbody>
+      </table>
+    </div>
 
     <h2>v12.0.0 compared with v10.1</h2>
     <div class="table-scroll">

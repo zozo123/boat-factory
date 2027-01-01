@@ -23,7 +23,11 @@
       navigator.clipboard.writeText(text).then(function () {
         var old = button.textContent;
         button.textContent = "Copied";
-        setTimeout(function () { button.textContent = old; }, 1200);
+        button.setAttribute("data-copied", "true");
+        setTimeout(function () {
+          button.textContent = old;
+          button.removeAttribute("data-copied");
+        }, 1200);
       });
     });
   });

@@ -1,18 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 260" role="img" aria-labelledby="wc-title wc-desc">
   <title id="wc-title">Writer and checker Boats</title>
   <desc id="wc-desc">The writer Boat has the coding agent and may use keys the harness needs. The checker Boat is a separate machine with no secrets. It applies the patch to a clean checkout and runs the test command.</desc>
-  <rect width="860" height="260" fill="#fffdf8"/>
-  <g font-family="Inter, system-ui, sans-serif" fill="#1a2118">
-    <rect x="30" y="30" width="360" height="200" rx="14" fill="#dceee4" stroke="#1f6b4a" stroke-width="2"/>
+  <rect width="860" height="260" fill="#f3fbf8"/>
+  <g font-family="Atkinson Hyperlegible, Segoe UI, sans-serif" fill="#10242c">
+    <rect x="30" y="30" width="360" height="200" rx="14" fill="#c9efd9" stroke="#0b3a4a" stroke-width="2"/>
     <text x="210" y="62" text-anchor="middle" font-size="18" font-weight="700">Writer Boat</text>
     <text x="210" y="96" text-anchor="middle" font-size="14">One disposable Linux sandbox</text>
     <text x="210" y="122" text-anchor="middle" font-size="14">AI coding agent writes a patch</text>
     <text x="210" y="148" text-anchor="middle" font-size="14">May use the harness it needs</text>
     <text x="210" y="174" text-anchor="middle" font-size="14">Deleted when the attempt ends</text>
     <text x="210" y="200" text-anchor="middle" font-size="14">Cannot approve its own work</text>
-    <path d="M400 130h60" stroke="#1f6b4a" stroke-width="2"/>
+    <path d="M400 130h60" stroke="#0b3a4a" stroke-width="2"/>
     <text x="430" y="118" text-anchor="middle" font-size="12">patch only</text>
-    <rect x="470" y="30" width="360" height="200" rx="14" fill="#efe6d6" stroke="#1f6b4a" stroke-width="2"/>
+    <rect x="470" y="30" width="360" height="200" rx="14" fill="#d5ebe4" stroke="#0b3a4a" stroke-width="2"/>
     <text x="650" y="62" text-anchor="middle" font-size="18" font-weight="700">Checker Boat</text>
     <text x="650" y="96" text-anchor="middle" font-size="14">A different sandbox</text>
     <text x="650" y="122" text-anchor="middle" font-size="14">Clean checkout of the same commit</text>

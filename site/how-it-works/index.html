@@ -17,13 +17,18 @@
   <meta name="twitter:title" content="How Boat factory works">
   <meta name="twitter:description" content="Writer and checker Boats, handoff notes, infra retry, two final checks, and a person who approves the patch.">
   <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <link rel="preload" href="../fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-400-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../css/site.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site">
     <div class="wrap bar">
-      <a class="brand" href="../">Boat factory</a>
+      <a class="brand" href="../">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#f0b429"/><path d="M10 40h44l-6 12H16z" fill="#0b3a4a"/><path d="M32 12v24" stroke="#0b3a4a" stroke-width="3"/><path d="M34 14l16 10H34z" fill="#0b3a4a"/></svg>
+        Boat factory
+      </a>
       <nav class="primary" aria-label="Primary">
         <a href="../">Home</a>
         <a href="../demos/">Demos</a>
@@ -37,9 +42,11 @@
       </nav>
     </div>
   </header>
-  <main id="main" class="wrap">
+  <div class="page-hero"><div class="wrap">
     <h1>How it works</h1>
     <p class="lede">A <strong>Boat</strong> is a disposable Linux sandbox hosted at boat.dev. A <strong>harness</strong> is an AI coding agent CLI that runs inside a Boat. A <strong>receipt</strong> is a JSON record of the patch, the commit, and the checker results.</p>
+  </div></div>
+  <main id="main" class="wrap">
 
     <h2>The one run loop</h2>
     <p>You give the CLI a repository, a task, and a test command. The run writes a patch, checks it, and holds it if the checks pass. A failed check can start another round. A clean pass uses 4 Boats: 1 writer, 1 first checker, and 2 final checkers.</p>
@@ -63,7 +70,7 @@
     </figure>
 
     <h2>Infra retry</h2>
-    <p>An <strong>infra retry</strong> is a retry after a writer limit, stall, crash, or timeout. Boat factory retries the same writer on the same Boat up to 3 times. Missing keys and 401/403 auth errors are not retried. Infra retries do not count as a quality round. A <strong>stall</strong> is no output or progress for <code>--stall-seconds</code> (default 180 seconds).</p>
+    <p>An <strong>infra retry</strong> is a retry after a writer limit, stall, crash, or timeout. Boat factory retries the same writer on the same Boat up to 3 times. Missing keys and 401/403 auth errors are not retried. Infra retries do not count as a quality round. A <strong>stall</strong> is no output or progress for <code>--stall-seconds</code> (default 480 seconds on v12.3.0).</p>
     <figure class="figure">
       <img src="../img/flow-retry.svg" width="860" height="230" alt="On limit, stall, crash, or timeout, the same writer retries on the same Boat up to three times.">
       <figcaption>Same-Boat infra retry. This rescued the 3 tasks that timed out on v10.1.</figcaption>

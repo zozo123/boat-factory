@@ -1,21 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 210" role="img" aria-labelledby="ln-title ln-desc">
   <title id="ln-title">Lineage and retries</title>
   <desc id="ln-desc">The receipt records the commit, patch, checks, and retries. If a step fails, the recorded inputs can be used to run that step again.</desc>
-  <rect width="860" height="210" fill="#fffdf8"/>
-  <g font-family="Inter, system-ui, sans-serif" fill="#1a2118" font-size="14">
-    <rect x="20" y="70" width="140" height="70" rx="10" fill="#efe6d6" stroke="#1f6b4a"/>
+  <rect width="860" height="210" fill="#f3fbf8"/>
+  <g font-family="Atkinson Hyperlegible, Segoe UI, sans-serif" fill="#10242c" font-size="14">
+    <rect x="20" y="70" width="140" height="70" rx="10" fill="#d5ebe4" stroke="#0b3a4a"/>
     <text x="90" y="110" text-anchor="middle">Commit</text>
-    <path d="M160 105h30" stroke="#1f6b4a" stroke-width="2"/>
-    <rect x="190" y="70" width="140" height="70" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <path d="M160 105h30" stroke="#0b3a4a" stroke-width="2"/>
+    <rect x="190" y="70" width="140" height="70" rx="10" fill="#c9efd9" stroke="#0b3a4a"/>
     <text x="260" y="110" text-anchor="middle">Writer patch</text>
-    <path d="M330 105h30" stroke="#1f6b4a" stroke-width="2"/>
-    <rect x="360" y="70" width="150" height="70" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <path d="M330 105h30" stroke="#0b3a4a" stroke-width="2"/>
+    <rect x="360" y="70" width="150" height="70" rx="10" fill="#c9efd9" stroke="#0b3a4a"/>
     <text x="435" y="110" text-anchor="middle">Two checks</text>
-    <path d="M510 105h30" stroke="#1f6b4a" stroke-width="2"/>
-    <rect x="540" y="70" width="140" height="70" rx="10" fill="#efe6d6" stroke="#1f6b4a"/>
+    <path d="M510 105h30" stroke="#0b3a4a" stroke-width="2"/>
+    <rect x="540" y="70" width="140" height="70" rx="10" fill="#d5ebe4" stroke="#0b3a4a"/>
     <text x="610" y="110" text-anchor="middle">Receipt</text>
-    <path d="M680 105h30" stroke="#1f6b4a" stroke-width="2"/>
-    <rect x="710" y="70" width="130" height="70" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <path d="M680 105h30" stroke="#0b3a4a" stroke-width="2"/>
+    <rect x="710" y="70" width="130" height="70" rx="10" fill="#c9efd9" stroke="#0b3a4a"/>
     <text x="775" y="100" text-anchor="middle">Replay or</text>
     <text x="775" y="120" text-anchor="middle">retry a step</text>
     <text x="430" y="175" text-anchor="middle" font-size="13" fill="#4d5a4c">The receipt is the lineage: how this result was produced.</text>
