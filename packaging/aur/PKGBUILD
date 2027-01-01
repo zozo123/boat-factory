@@ -1,6 +1,6 @@
 # Maintainer: zozo123 <https://github.com/zozo123>
 pkgname=boatfactory-bin
-pkgver=12.3.0
+pkgver=12.4.0
 pkgrel=1
 pkgdesc="Fix coding tasks in disposable Boat sandboxes"
 arch=('x86_64' 'aarch64')
@@ -10,16 +10,16 @@ depends=('glibc' 'curl' 'git')
 provides=('boatfactory')
 conflicts=('boatfactory')
 options=('!strip' '!debug')
-source_x86_64=("boatfactory-linux-amd64-12.3.0::https://github.com/zozo123/boat-factory/releases/download/v12.3.0/boatfactory-linux-amd64")
-source_aarch64=("boatfactory-linux-arm64-12.3.0::https://github.com/zozo123/boat-factory/releases/download/v12.3.0/boatfactory-linux-arm64")
-sha256sums_x86_64=('a6c08fa5827a2001f4fcf5e409fede15ed9b6a6abcaefc49c6ddaa66bfe1119d')
-sha256sums_aarch64=('bfa7a8c34bd9017f08539beb34b1600251cfde76392d168869c433b932a74af4')
+source_x86_64=("boatfactory-linux-amd64-12.4.0::https://github.com/zozo123/boat-factory/releases/download/v12.4.0/boatfactory-linux-amd64")
+source_aarch64=("boatfactory-linux-arm64-12.4.0::https://github.com/zozo123/boat-factory/releases/download/v12.4.0/boatfactory-linux-arm64")
+sha256sums_x86_64=('d28bb887c1ad0daf21320ed0f4131ca20ea5e6f71e281a9ec17c2cc36171abf9')
+sha256sums_aarch64=('71ee03965aff9e3f402bb25f78f5710eaae3333788159781c59aba08d90c0f69')
 
 package() {
   local binary
   case "$CARCH" in
-    x86_64) binary="boatfactory-linux-amd64-12.3.0" ;;
-    aarch64) binary="boatfactory-linux-arm64-12.3.0" ;;
+    x86_64) binary="boatfactory-linux-amd64-12.4.0" ;;
+    aarch64) binary="boatfactory-linux-arm64-12.4.0" ;;
     *) return 1 ;;
   esac
   install -Dm755 "$srcdir/$binary" "$pkgdir/usr/bin/boatfactory"
