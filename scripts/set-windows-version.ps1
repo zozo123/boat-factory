@@ -16,7 +16,8 @@ function Pad4([System.IO.MemoryStream]$s) { while ($s.Length % 4) { $s.WriteByte
 function Utf16Z([string]$t) { [System.Text.Encoding]::Unicode.GetBytes($t + [char]0) }
 
 # One VERSIONINFO node: wLength, wValueLength, wType, key, value, children.
-function Node([string]$key, [byte[]]$value, [int]$valueLen, [int]$type, [byte[][]]$children) {
+# $children is a List[byte[]]; a plain array parameter would unroll the byte arrays into single bytes.
+function Node([string]$key, [byte[]]$value, [int]$valueLen, [int]$type, $children) {
   $body = New-Object System.IO.MemoryStream
   $b = Utf16Z $key; $body.Write($b, 0, $b.Length)
   if ($value) { Pad4 $body; $body.Write($value, 0, $value.Length) }
@@ -27,7 +28,9 @@ function Node([string]$key, [byte[]]$value, [int]$valueLen, [int]$type, [byte[][
   $body.Position = 0; $body.CopyTo($out)
   return , $out.ToArray()
 }
-function Str([string]$key, [string]$val) { Node $key (Utf16Z $val) ($val.Length + 1) 1 @() }
+function NoKids { New-Object 'System.Collections.Generic.List[byte[]]' }
+function Kids([object[]]$items) { $l = NoKids; foreach ($i in $items) { $l.Add([byte[]]$i) }; return ,$l }
+function Str([string]$key, [string]$val) { Node $key (Utf16Z $val) ($val.Length + 1) 1 (NoKids) }
 
 $fixed = New-Object System.IO.MemoryStream
 $fw = New-Object System.IO.BinaryWriter($fixed)
@@ -48,11 +51,11 @@ $strings = @(
   (Str 'ProductName' 'Boat factory'),
   (Str 'ProductVersion' $version)
 )
-$table = Node '040904B0' $null 0 1 $strings
-$sfi = Node 'StringFileInfo' $null 0 1 @($table)
-$trans = Node 'Translation' ([byte[]](0x09, 0x04, 0xB0, 0x04)) 4 0 @()
-$vfi = Node 'VarFileInfo' $null 0 1 @($trans)
-$res = Node 'VS_VERSION_INFO' $fixed.ToArray() 52 0 @($sfi, $vfi)
+$table = Node '040904B0' $null 0 1 (Kids $strings)
+$sfi = Node 'StringFileInfo' $null 0 1 (Kids @(,$table))
+$trans = Node 'Translation' ([byte[]](0x09, 0x04, 0xB0, 0x04)) 4 0 (NoKids)
+$vfi = Node 'VarFileInfo' $null 0 1 (Kids @(,$trans))
+$res = Node 'VS_VERSION_INFO' $fixed.ToArray() 52 0 (Kids @($sfi, $vfi))
 
 Add-Type -TypeDefinition @'
 using System;
