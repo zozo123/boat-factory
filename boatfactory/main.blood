@@ -1,13 +1,27 @@
 namespace boatfactory
 
+pub fn explain_run() needs { std.sys.Stdio } {
+    out("A Boat is a temporary Linux virtual machine (VM). A writer proposes changes.\n")
+    out("A checker tests them in a separate Boat. Two fresh final checkers must pass\n")
+    out("before a person can approve. A grid runs independent tasks in parallel.\n")
+    out("Shift-left preflight means checking setup before starting any Boat.\n")
+}
+
+pub fn examples() needs { std.sys.Stdio } {
+    out("\nExamples for a Git project with a test command\n")
+    out("boatfactory doctor --workspace .\n")
+    out("boatfactory run \"Fix the parser\" --workspace .\n")
+    out("boatfactory run \"Fix the parser\" --verify-cmd \"npm test\" --dry\n")
+    out("boatfactory run --tasks jobs.txt --parallel 8 --dry\n")
+}
+
 pub fn center() needs { std.sys.Stdio } {
     out("boatfactory ${VERSION}\n")
     out("  ${TAGLINE}\n")
-    out("  One program for Mac, Windows, and Linux. Nothing else to install to run it.\n")
+    explain_run()
     out("  Default engine: CrystalFab (see boatfactory engine for version details).\n\n")
     out("Commands:\n")
-    out("  boatfactory run \"<task>\" --workspace <dir> [--verify-cmd \"<cmd>\"] [--protect <glob>] [--detach] [--dry]\n")
-    out("                           Fix a task in Boats. Writers and checkers run in separate Boats, and a person approves the result.\n")
+    out("  boatfactory run --help                                Plan costs or run one task or a grid\n")
     out("  boatfactory diff <run-id|receipt.json>                Preview tested changes before approval\n")
     out("  boatfactory promote <run-id|receipt.json> --human-ok  Verify and approve a completed run\n")
     out("  boatfactory apply <run-id|receipt.json> --human-ok    Apply approved changes locally (never commits or pushes)\n")
@@ -15,9 +29,10 @@ pub fn center() needs { std.sys.Stdio } {
     out("  boatfactory logs <run-id> [-f]                        Show or follow a run log\n")
     out("  boatfactory stop <run-id>                             Stop a run and delete only its Boats\n")
     out("  boatfactory gc [--run <id>] [--include-running]       Clean up managed Boats\n")
-    out("  boatfactory doctor                                    Check your setup and connection to Boat\n")
+    out("  boatfactory doctor --help                             Check tools, project and Boat wallet\n")
     out("  boatfactory engine [install]                          Show or install the fixed CrystalFab version\n")
     out("  boatfactory version                                   Print version\n")
+    examples()
 }
 
 pub fn cmd_tree_check(args: Vec<str>) -> u8 needs { std.sys.Host } {

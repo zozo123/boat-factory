@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Boat factory demos | real v12 terminal recordings</title>
-  <meta name="description" content="Animated terminal demos recorded from the real Boat factory v12 Linux binary: install, help, doctor, a dry run, and a labeled replay of held runs from the README.">
+  <title>Boat factory demos | Preflight, dry run and parallel grid</title>
+  <meta name="description" content="Try Boat factory v12.4.0 commands with example output, then watch the original v12.0.0 terminal recordings.">
   <meta name="author" content="Yossi Eliaz">
   <link rel="canonical" href="https://zozo123.github.io/boat-factory/demos/">
   <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Boat factory demos">
-  <meta property="og:description" content="Real v12 terminal recordings: install, help, doctor, dry run, and a labeled README replay.">
+  <meta property="og:title" content="Boat factory demos | Preflight, dry run and parallel grid">
+  <meta property="og:description" content="Try Boat factory v12.4.0 commands with example output, then watch the original v12.0.0 terminal recordings.">
   <meta property="og:url" content="https://zozo123.github.io/boat-factory/demos/">
   <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Boat factory demos">
-  <meta name="twitter:description" content="Real v12 terminal recordings: install, help, doctor, dry run, and a labeled README replay.">
+  <meta name="twitter:title" content="Boat factory demos | Preflight, dry run and parallel grid">
+  <meta name="twitter:description" content="Try Boat factory v12.4.0 commands with example output, then watch the original v12.0.0 terminal recordings.">
   <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
   <link rel="preload" href="../fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="../fonts/atkinson-hyperlegible-400-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -23,24 +23,28 @@
   {
     "@context": "https://schema.org",
     "@type": "WebPage",
-    "name": "Boat factory demos",
+    "name": "Boat factory demos | Preflight, dry run and parallel grid",
     "url": "https://zozo123.github.io/boat-factory/demos/",
-    "description": "Real terminal recordings of install, help, doctor, a dry run, and a labeled replay.",
+    "description": "Try Boat factory v12.4.0 commands with example output, then watch the original v12.0.0 terminal recordings.",
     "isPartOf": { "@type": "WebSite", "name": "Boat factory", "url": "https://zozo123.github.io/boat-factory/" },
     "author": { "@type": "Person", "name": "Yossi Eliaz" }
   }
   </script>
   <link rel="stylesheet" href="../css/site.css">
 </head>
-<body>
+<body id="top">
   <a class="skip" href="#main">Skip to content</a>
   <header class="site">
     <div class="wrap bar">
       <a class="brand" href="../">
-        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#f0b429"/><path d="M10 40h44l-6 12H16z" fill="#0b3a4a"/><path d="M32 12v24" stroke="#0b3a4a" stroke-width="3"/><path d="M34 14l16 10H34z" fill="#0b3a4a"/></svg>
+        <svg viewBox="0 0 44 44" aria-hidden="true" fill="#f0b429">
+          <path d="M22 2 4 25l18-1zM25 8v16l13 1zM2 28l40-1-6 8H9z"/>
+          <path d="M3 39q5-4 10 0t10 0 10 0q4 3 8 0" fill="none" stroke="#fff" stroke-width="2.7" stroke-linecap="round"/>
+        </svg>
         Boat factory
       </a>
-      <nav class="primary" aria-label="Primary">
+      <button type="button" class="menu-btn" aria-controls="primary" aria-expanded="false" hidden>Menu</button>
+      <nav id="primary" class="primary" aria-label="Primary">
         <a href="../">Home</a>
         <a href="./" aria-current="page">Demos</a>
         <a href="../how-it-works/">How it works</a>
@@ -49,28 +53,81 @@
         <a href="../compare/">Compare</a>
         <a href="../paradigms/">Paradigms</a>
         <a href="../grid/">Grid</a>
-        <a href="../why/">Why it is worth it</a>
-        <button class="theme-btn" type="button" data-theme-toggle hidden>Dark mode</button>
+        <a href="../why/">Why</a>
       </nav>
+      <div class="actions">
+        <a class="github" href="https://github.com/zozo123/boat-factory" aria-label="Boat factory on GitHub"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M12 1C5.9 1 1 6 1 12.1c0 4.9 3.2 9.1 7.6 10.6.6.1.8-.2.8-.6v-2.2c-3.1.7-3.8-1.3-3.8-1.3-.5-1.3-1.2-1.6-1.2-1.6-1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1 1.7 2.6 1.2 3.2.9.1-.7.4-1.2.7-1.5-2.4-.3-5-1.3-5-5.5 0-1.2.4-2.2 1.1-3-.1-.3-.5-1.4.1-3 0 0 .9-.3 3.1 1.1 1.8-.5 3.6-.5 5.4 0 2.1-1.4 3.1-1.1 3.1-1.1.6 1.6.2 2.7.1 3 .7.8 1.1 1.8 1.1 3 0 4.2-2.6 5.2-5 5.5.4.4.7 1.1.7 2.1v3.1c0 .4.2.7.8.6A11.1 11.1 0 0 0 23 12.1C23 6 18.1 1 12 1Z"/></svg><span>GitHub</span></a>
+        <button class="theme-btn" type="button" data-theme-toggle aria-label="Dark mode" hidden>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path class="moon" d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>
+            <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></g>
+          </svg>
+        </button>
+      </div>
     </div>
   </header>
   <div class="page-hero"><div class="wrap">
-    <h1>Demos</h1>
-    <p class="lede">Recorded with charmbracelet/vhs from the real v12.0.0 Linux binary on the latest GitHub release. Output is not rewritten. The held-run clip is a replay of README table rows, labeled as a replay.</p>
+    <h1>Terminal demos</h1>
+    <p class="lede">Check your setup, preview the budget and run several tasks together. Copy a command below or <a href="#recordings">watch the original recordings</a>.</p>
   </div></div>
   <main id="main" class="wrap">
-    <div class="cta-row">
-      <a class="btn" href="../#install">Install</a>
-      <a class="btn secondary" href="https://github.com/zozo123/boat-factory">Star on GitHub</a>
-    </div>
+    <span class="badge shipped">Shipped in v12.4.0</span>
+    <h2>Try the commands</h2>
+    <p>These examples show what to look for in the output. A Boat is a temporary virtual machine (VM). Only the last command launches Boats.</p>
+    <article class="terminal">
+      <h3 class="terminal-head">01 / Shift-left preflight <span>Example</span></h3>
+      <div class="command">
+        <code id="demo-doctor">boatfactory doctor --workspace . --verify-cmd "pytest -q"</code>
+        <button type="button" class="copy-btn" data-copy-target="demo-doctor" aria-label="Copy preflight command" hidden>Copy</button>
+      </div>
+      <pre tabindex="0"><samp><span>✓</span> Tools and Git project found
+<span>✓</span> Test command syntax valid
+<span>✓</span> Boat API key present
+<span>✓</span> Account limits available
+0 Boats created</samp></pre>
+    </article>
+    <p>Preflight checks your setup before you spend anything. Doctor reads the test command. Add <code>--smoke</code> to a run to try it locally before launch.</p>
+    <article class="terminal">
+      <h3 class="terminal-head">02 / Dry run estimate <span>Example</span></h3>
+      <div class="command">
+        <code id="demo-dry">boatfactory run --tasks jobs.txt --parallel 8 --dry</code>
+        <button type="button" class="copy-btn" data-copy-target="demo-dry" aria-label="Copy budget preview command" hidden>Copy</button>
+      </div>
+      <pre tabindex="0"><samp>Tasks          8  (jobs.txt)
+Parallel       8
+Boat budget   48  (6 per task)
+VM estimate   $0.0216  (small, 90 seconds per Boat)
+<span>Dry run complete · 0 Boats created</span></samp></pre>
+    </article>
+    <p>Save one task per line in <code>jobs.txt</code>. This example uses the <a href="../cost/">calculator’s starting values</a>. Model charges are separate.</p>
+    <article class="terminal">
+      <h3 class="terminal-head">03 / Multi-task grid summary <span>Live command</span></h3>
+      <div class="command">
+        <code id="demo-grid">boatfactory run --tasks jobs.txt --workspace . --verify-cmd "pytest -q" --parallel 8</code>
+        <button type="button" class="copy-btn" data-copy-target="demo-grid" aria-label="Copy grid command" hidden>Copy</button>
+      </div>
+      <!-- LIVE_DEMO_OUTPUT_START -->
+      <pre tabindex="0"><samp>[run] Local smoke baseline: exit 0
+[grid] 6 tasks | up to 6 at once | stop with boatfactory stop batch-1798783439-627547
+[grid 6/6] <span>held</span> | run-t6-1798783439-634702 | 4 Boats (4 deleted) | 41s | ~$0.000195
+[grid 3/6] <span>held</span> | run-t3-1798783439-631089 | 4 Boats (4 deleted) | 42s | ~$0.000195
+[grid 4/6] <span>held</span> | run-t4-1798783439-632345 | 4 Boats (4 deleted) | 46s | ~$0.000215
+[grid 2/6] <span>held</span> | run-t2-1798783439-629827 | 4 Boats (4 deleted) | 49s | ~$0.000235
+[grid 5/6] <span>held</span> | run-t5-1798783439-633538 | 4 Boats (4 deleted) | 49s | ~$0.000235
+[grid 1/6] <span>held</span> | run-t1-1798783439-628236 | 4 Boats (4 deleted) | 51s | ~$0.000245
 
-    <h2>60-second walkthrough</h2>
+Grid totals: 6/6 held | Boats: 24 created, 24 deleted | Wall: 52s | Boat-seconds: 264s | Est. VM cost: $0.00132 (at $0.018/hr for small)</samp></pre>
+      <!-- LIVE_DEMO_OUTPUT_END -->
+    </article>
+    <p>Each task gets independent tests. A held change waits for a person to approve it. <a href="../grid/">See how the grid works</a>.</p>
+    <h2 id="recordings">60-second walkthrough</h2>
+    <p>These terminal recordings use the v12.0.0 Linux release. The last clip replays published results.</p>
     <figure class="figure">
       <picture data-diagram="demos">
-        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/demos-mobile-dark.svg">
-        <source media="(max-width: 720px)" srcset="../diagrams/svg/demos-mobile-light.svg">
-        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/demos-desktop-dark.svg">
-        <img src="../diagrams/svg/demos-desktop-light.svg" alt="Demo path: install, help, doctor, dry run, then held runs.">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/demos-mobile-dark.svg" width="320" height="452">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/demos-mobile-light.svg" width="320" height="452">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/demos-desktop-dark.svg" width="1068" height="146">
+        <img src="../diagrams/svg/demos-desktop-light.svg" width="1068" height="146" loading="lazy" alt="Demo path: install, help, doctor, dry run, then held runs.">
       </picture>
       <figcaption>Install, help, doctor, a dry run, then the held-run replay.</figcaption>
     </figure>
@@ -80,40 +137,41 @@
       <li>10–20s: read <code>boatfactory --help</code>.</li>
       <li>20–35s: run <code>boatfactory doctor --offline</code>.</li>
       <li>35–50s: run a <code>--dry</code> plan. No Boat is created.</li>
-      <li>50–60s: read the labeled replay of held runs from the README. A live evidence summary is not in the repository.</li>
+      <li>50–60s: watch the replay of changes held for review.</li>
     </ol>
 
     <div class="demo-grid">
       <figure class="figure">
         <h2>Install</h2>
-        <img src="../img/demos/install.gif" width="1100" height="520" alt="Download boatfactory-linux-amd64 from the latest GitHub release and print boatfactory v12.0.0.">
-        <figcaption>This recording downloads the latest GitHub release binary. The one-line installers for v12.3.0 are on the home page.</figcaption>
+        <img loading="lazy" src="../img/demos/install.gif" width="1100" height="520" alt="Download boatfactory-linux-amd64 from the latest GitHub release and print boatfactory v12.0.0.">
+        <figcaption>Download the Linux program and check its version. <a href="../#install">See current installation options</a>.</figcaption>
       </figure>
       <figure class="figure">
         <h2>Help</h2>
-        <img src="../img/demos/help.gif" width="1200" height="620" alt="Real boatfactory --help output from v12.0.0.">
+        <img loading="lazy" src="../img/demos/help.gif" width="1200" height="620" alt="Real boatfactory --help output from v12.0.0.">
         <figcaption>Real <code>boatfactory --help</code> output.</figcaption>
       </figure>
       <figure class="figure">
         <h2>Doctor</h2>
-        <img src="../img/demos/doctor.gif" width="1200" height="520" alt="Real boatfactory doctor --offline output with five passing checks.">
+        <img loading="lazy" src="../img/demos/doctor.gif" width="1200" height="520" alt="Real boatfactory doctor --offline output with five passing checks.">
         <figcaption>Real <code>boatfactory doctor --offline</code> output. No Boat is created.</figcaption>
       </figure>
       <figure class="figure">
         <h2>Dry run</h2>
-        <img src="../img/demos/dry.gif" width="1200" height="520" alt="Real boatfactory --dry plan for a sample task.">
+        <img loading="lazy" src="../img/demos/dry.gif" width="1200" height="520" alt="Real boatfactory --dry plan for a sample task.">
         <figcaption>Real <code>--dry</code> plan. No Boat is created.</figcaption>
       </figure>
       <figure class="figure">
         <h2>Held-run replay</h2>
-        <img src="../img/demos/evidence.gif" width="1200" height="640" alt="Labeled replay of held-run rows copied from the README benchmark table.">
-        <figcaption>Replay of held runs published in the README. This is not a live evidence summary. The repository does not include that transcript. Source text: <a href="../demos/held-runs.txt">held-runs.txt</a>.</figcaption>
+        <img loading="lazy" src="../img/demos/evidence.gif" width="1200" height="640" alt="Labeled replay of held-run rows copied from the README benchmark table.">
+        <figcaption>Replay of the <a href="held-runs.txt">published results</a> for changes held for review.</figcaption>
       </figure>
     </div>
   </main>
   <footer class="site">
-    <div class="wrap">
-      <p>By Yossi Eliaz. <a href="../">Home</a></p>
+    <div class="wrap"><span>Boat factory by Yossi Eliaz</span>
+      <a href="https://github.com/zozo123/boat-factory">Source on GitHub ↗</a>
+      <a href="#top">Back to top ↑</a>
     </div>
   </footer>
   <script src="../js/site.js"></script>

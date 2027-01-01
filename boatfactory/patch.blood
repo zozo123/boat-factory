@@ -25,7 +25,7 @@ pub fn inspect_workspace(ws: str) -> WorkspaceInfo needs { std.sys.Process, std.
     if root_p.ok && root_p.stdout.trim() != "" {
         abs_path = root_p.stdout.trim().clone()
     }
-    let sha = run("git", ["-C", abs_path.clone(), "rev-parse", "HEAD"], "")
+    let sha = run("git", ["-C", abs_path.clone(), "rev-parse", "--verify", "HEAD^{commit}"], "")
     if !sha.ok || sha.stdout.trim() == "" {
         return WorkspaceInfo { ok: false, path: abs_path, base_sha: "", branch: "", dirty: false, error: "workspace has no HEAD commit (commit at least once first)" }
     }

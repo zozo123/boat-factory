@@ -32,15 +32,19 @@
   </script>
   <link rel="stylesheet" href="../css/site.css">
 </head>
-<body>
+<body id="top">
   <a class="skip" href="#main">Skip to content</a>
   <header class="site">
     <div class="wrap bar">
       <a class="brand" href="../">
-        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#f0b429"/><path d="M10 40h44l-6 12H16z" fill="#0b3a4a"/><path d="M32 12v24" stroke="#0b3a4a" stroke-width="3"/><path d="M34 14l16 10H34z" fill="#0b3a4a"/></svg>
+        <svg viewBox="0 0 44 44" aria-hidden="true" fill="#f0b429">
+          <path d="M22 2 4 25l18-1zM25 8v16l13 1zM2 28l40-1-6 8H9z"/>
+          <path d="M3 39q5-4 10 0t10 0 10 0q4 3 8 0" fill="none" stroke="#fff" stroke-width="2.7" stroke-linecap="round"/>
+        </svg>
         Boat factory
       </a>
-      <nav class="primary" aria-label="Primary">
+      <button type="button" class="menu-btn" aria-controls="primary" aria-expanded="false" hidden>Menu</button>
+      <nav id="primary" class="primary" aria-label="Primary">
         <a href="../">Home</a>
         <a href="../demos/">Demos</a>
         <a href="../how-it-works/">How it works</a>
@@ -49,21 +53,31 @@
         <a href="./" aria-current="page">Compare</a>
         <a href="../paradigms/">Paradigms</a>
         <a href="../grid/">Grid</a>
-        <a href="../why/">Why it is worth it</a>
-        <button class="theme-btn" type="button" data-theme-toggle hidden>Dark mode</button>
+        <a href="../why/">Why</a>
       </nav>
+      <div class="actions">
+        <a class="github" href="https://github.com/zozo123/boat-factory" aria-label="Boat factory on GitHub"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M12 1C5.9 1 1 6 1 12.1c0 4.9 3.2 9.1 7.6 10.6.6.1.8-.2.8-.6v-2.2c-3.1.7-3.8-1.3-3.8-1.3-.5-1.3-1.2-1.6-1.2-1.6-1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1 1.7 2.6 1.2 3.2.9.1-.7.4-1.2.7-1.5-2.4-.3-5-1.3-5-5.5 0-1.2.4-2.2 1.1-3-.1-.3-.5-1.4.1-3 0 0 .9-.3 3.1 1.1 1.8-.5 3.6-.5 5.4 0 2.1-1.4 3.1-1.1 3.1-1.1.6 1.6.2 2.7.1 3 .7.8 1.1 1.8 1.1 3 0 4.2-2.6 5.2-5 5.5.4.4.7 1.1.7 2.1v3.1c0 .4.2.7.8.6A11.1 11.1 0 0 0 23 12.1C23 6 18.1 1 12 1Z"/></svg><span>GitHub</span></a>
+        <button class="theme-btn" type="button" data-theme-toggle aria-label="Dark mode" hidden>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path class="moon" d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>
+            <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></g>
+          </svg>
+        </button>
+      </div>
     </div>
   </header>
   <div class="page-hero"><div class="wrap">
-    <h1>Comparison and paradigms</h1>
-    <p class="lede">This table compares approaches, not named products. A given laptop, CI job, Docker setup, or hosted sandbox can be stricter or looser than the usual case. For the build-system ideas behind Boat factory, see <a href="../paradigms/">Paradigms</a>.</p>
+    <h1>Compare coding setups</h1>
+    <p class="lede">Who checks the work, where does the code run and who decides to keep it? Compare four common ways to run an AI coding agent.</p>
   </div></div>
   <main id="main" class="wrap">
-    <div class="table-scroll">
+    <h2>Four ways to run a task</h2>
+    <p>A sandbox is an isolated workspace. A Boat is a temporary Linux machine that provides one. Docker creates containers, separate workspaces on your own machine. Continuous integration (CI) runs checks automatically when code changes.</p>
+    <div class="table-scroll comparison" tabindex="0">
       <table>
         <thead>
           <tr>
-            <th>Row</th>
+            <th>Feature</th>
             <th>Boat factory</th>
             <th>Single agent on your laptop or CI</th>
             <th>Agents in Docker locally</th>
@@ -79,7 +93,7 @@
             <td>A hosted sandbox can isolate the agent from your laptop. Isolation depends on that service’s defaults and on whether checkers are separate.</td>
           </tr>
           <tr>
-            <th>The agent cannot grade itself</th>
+            <th>Independent checks</th>
             <td>Yes. Separate checker Boats apply the patch and run the tests. The writer is not a checker.</td>
             <td>Often no. The same agent session can edit tests or report that the work passed.</td>
             <td>Only if you add a second container that the writer cannot control.</td>
@@ -87,27 +101,27 @@
           </tr>
           <tr>
             <th>Cost</th>
-            <td>Boat VM time, billed per second, plus the model API. Default size is <code>small</code> at $0.018/hour from public boat.dev prices on 31 December 2026. The repo does not publish a dollar cost per benchmark task.</td>
-            <td>Your machine time, plus the model API. CI minutes if the agent runs there.</td>
-            <td>Your machine time, plus the model API. No hosted sandbox bill unless you add one.</td>
-            <td>That host’s sandbox price, plus the model API. Prices differ by provider and were not compared here.</td>
+            <td><a href="../cost/">Boat time</a> by the second, plus the model provider’s fee.</td>
+            <td>Your machine time, plus the model provider’s fee. CI minutes if the agent runs there.</td>
+            <td>Your machine time, plus the model provider’s fee. No hosted sandbox bill unless you add one.</td>
+            <td>That host’s sandbox price, plus the model provider’s fee. Prices differ by provider and were not compared here.</td>
           </tr>
           <tr>
             <th>Setup</th>
-            <td>One native binary, <code>git</code>, and a Boat API key. No Blood toolchain on the product path.</td>
+            <td>One program, Git and a Boat API key (a secret for account access).</td>
             <td>Install the agent on the machine you already use. Lowest extra setup.</td>
             <td>Install Docker, write or copy a container recipe, and keep images updated.</td>
-            <td>Create an account, keys, and whatever CLI or SDK that host requires.</td>
+            <td>Create an account, keys, and any tools the host requires.</td>
           </tr>
           <tr>
             <th>Evidence</th>
-            <td>A receipt records the patch hash, commit, two checker verdicts, and the test command. Tampered receipts are refused.</td>
-            <td>Usually a chat log or a local diff. Easy to lose or to mix with later edits.</td>
+            <td>A receipt records the change’s fingerprint, project version, two test results, and the test command. Tampered receipts are refused.</td>
+            <td>Usually a chat log or a list of changes. Easy to lose or to mix with later edits.</td>
             <td>You can save logs if you set that up. The container does not create a receipt by itself.</td>
             <td>Depends on the host. Some keep session logs. A log is not the same as a two-checker receipt.</td>
           </tr>
           <tr>
-            <th>Human gate</th>
+            <th>Human review</th>
             <td>A passing patch is held. Promote and apply require <code>--human-ok</code>. The tool does not commit.</td>
             <td>You can review before commit if you choose to. Nothing in the usual loop forces that pause.</td>
             <td>Same as a laptop unless you add a review step.</td>
@@ -116,10 +130,12 @@
         </tbody>
       </table>
     </div>
+    <p>Explore the <a href="../paradigms/">build systems behind these ideas</a> or <a href="../why/">why independent checks matter</a>.</p>
   </main>
   <footer class="site">
-    <div class="wrap">
-      <p>By Yossi Eliaz. <a href="../paradigms/">Paradigms</a> · <a href="../">Home</a></p>
+    <div class="wrap"><span>Boat factory by Yossi Eliaz</span>
+      <a href="https://github.com/zozo123/boat-factory">Source on GitHub ↗</a>
+      <a href="#top">Back to top ↑</a>
     </div>
   </footer>
   <script src="../js/site.js"></script>
