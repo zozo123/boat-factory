@@ -1,18 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
   <title id="title">Boat factory</title>
-  <desc id="desc">A harbor workshop at sunset, with a small boat and the Boat factory name.</desc>
-  <rect width="1200" height="360" fill="#e7f6f2"/>
-  <rect width="1200" height="360" fill="#0b3a4a"/>
-  <circle cx="980" cy="92" r="46" fill="#f0b429"/>
-  <path d="M0 250c140 28 280 28 420 0s280-28 420 0 280 28 360 8v102H0z" fill="#145566"/>
-  <path d="M0 292c160 22 320 22 480 0s320-22 480 0 200 16 240 8v60H0z" fill="#1a6a78"/>
-  <g fill="#f0b429">
-    <path d="M168 214h210l-28 52H196z"/>
-  </g>
-  <path d="M268 118v96" stroke="#e7f6f2" stroke-width="8"/>
-  <path d="M276 126l78 48h-78z" fill="#e7f6f2"/>
-  <rect x="78" y="168" width="92" height="70" rx="6" fill="#12343e"/>
-  <path d="M70 168h108l-18-28H88z" fill="#f0b429"/>
-  <text x="430" y="168" fill="#e7f6f2" font-family="Trebuchet MS, Segoe UI, sans-serif" font-size="72" font-weight="700">Boat factory</text>
-  <text x="430" y="222" fill="#f0b429" font-family="Trebuchet MS, Segoe UI, sans-serif" font-size="28" font-weight="700">Checked patches, held for a person</text>
+  <desc id="desc">Boat factory wordmark and the line Checked patches, held for a person.</desc>
+  <rect width="1200" height="360" fill="#f4f1ea"/>
+  <rect x="48" y="48" width="72" height="72" rx="18" fill="#0b3a4a"/>
+  <path d="M62 96h44l-6 12H68z" fill="#f0b429"/>
+  <path d="M84 66v24" stroke="#e7f6f2" stroke-width="3"/>
+  <path d="M86 68l16 10H86z" fill="#e7f6f2"/>
+  <text x="144" y="98" fill="#161513" font-family="Trebuchet MS, Segoe UI, sans-serif" font-size="54" font-weight="700">Boat factory</text>
+  <text x="48" y="190" fill="#161513" font-family="Trebuchet MS, Segoe UI, sans-serif" font-size="28" font-weight="700">Boat factory is your low-maintenance, affordable BFF</text>
+  <text x="48" y="236" fill="#3d3a34" font-family="Trebuchet MS, Segoe UI, sans-serif" font-size="22">A writer proposes a patch. Separate machines check it. A person approves it.</text>
+  <rect x="48" y="268" width="280" height="44" rx="10" fill="#171614"/>
+  <text x="68" y="296" fill="#f4efe4" font-family="ui-monospace, Menlo, monospace" font-size="16">boatfactory v12.6.1</text>
 </svg>
