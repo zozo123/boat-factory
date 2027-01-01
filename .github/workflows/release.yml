@@ -372,6 +372,54 @@ jobs:
             git push origin HEAD:main
           fi
 
+  nur:
+    name: Update NUR package
+    needs: [publish]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    concurrency: update-nur
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: zozo123/nur-packages
+          ssh-key: ${{ secrets.NUR_PACKAGES_DEPLOY_KEY }}
+          path: nur
+      - name: Update NUR version and hashes
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest=$(gh api repos/zozo123/boat-factory/releases/latest --jq .tag_name)
+          if [ "$latest" != "$RELEASE_TAG" ]; then echo "Skipping $RELEASE_TAG; latest is $latest"; exit 0; fi
+          sh scripts/bump-packages.sh "$RELEASE_TAG" "$RUNNER_TEMP/nur-packages"
+          cd nur
+          jq -r '.assets | to_entries[] | [.key,.value.sha256] | @tsv' "$RUNNER_TEMP/nur-packages/nix-release.json" |
+          while IFS="$(printf '\t')" read -r system hex; do
+            case "$hex" in *[!0-9a-f]*|'') echo "Invalid checksum for $system" >&2; exit 1;; esac
+            bytes=
+            for ((i=0; i<64; i+=2)); do bytes+="\\x${hex:i:2}"; done
+            hash=$(printf '%b' "$bytes" | base64 -w0)
+            printf '%s %s\n' "$system" "$hash"
+          done > "$RUNNER_TEMP/nur-hashes"
+          f=pkgs/boatfactory/default.nix
+          awk -v v="${RELEASE_TAG#v}" '
+            NR == FNR { hashes[$1] = $2; next }
+            /^  version = / { print "  version = \"" v "\";"; next }
+            /^      [^ ]+ = "sha256-/ && ($1 in hashes) { print "      " $1 " = \"sha256-" hashes[$1] "\";"; seen[$1] = 1; next }
+            { print }
+            END { for (s in hashes) if (!(s in seen)) { print "Missing hash field for " s > "/dev/stderr"; exit 1 } }
+          ' "$RUNNER_TEMP/nur-hashes" "$f" > "$RUNNER_TEMP/nur-default.nix"
+          cp "$RUNNER_TEMP/nur-default.nix" "$f"
+          git add "$f"
+          if ! git diff --cached --quiet; then
+            git -c user.name='Yossi Eliaz' -c user.email='zozo123@users.noreply.github.com' commit -qm "boatfactory $RELEASE_TAG"
+            git push origin HEAD:main
+          fi
+
   winget:
     name: Submit WinGet update
     needs: [publish]
