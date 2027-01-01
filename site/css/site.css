@@ -215,6 +215,7 @@ h1 { font-size: clamp(2.3rem, 6vw, 4.1rem); font-weight: 800; max-width: 14ch; }
   flex: none;
 }
 .demo {
+  position: relative;
   margin: 0;
   background: var(--card);
   border: 1px solid var(--line);
@@ -222,7 +223,10 @@ h1 { font-size: clamp(2.3rem, 6vw, 4.1rem); font-weight: 800; max-width: 14ch; }
   box-shadow: var(--shadow);
   overflow: hidden;
 }
-.demo video, .demo img { display: block; width: 100%; object-fit: contain; background: #0b0c0a; }
+.demo video, .demo img { display: block; width: 100%; object-fit: contain; background: #1d1d1b; }
+.demo video { display: none; }
+.demo.is-playing video { display: block; }
+.demo.is-playing .poster { display: none; }
 .demo figcaption { padding: .7rem .9rem; color: var(--muted); font-size: .9rem; }
 
 section { padding: 3.2rem 0; border-top: 1px solid var(--line); }
@@ -317,7 +321,6 @@ pre {
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .demo video { display: none; }
-  .demo img.fallback { display: block; }
+  .demo video, .demo.is-playing video { display: none; }
+  .demo .poster, .demo.is-playing .poster { display: block; }
 }
-.demo img.fallback { display: none; }
