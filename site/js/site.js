@@ -1,138 +1,161 @@
-(function () {
-  var root = document.documentElement;
-  var KEY = "boatfactory-theme";
-  var btn = document.querySelector("[data-theme-toggle]");
+(() => {
+  const root = document.documentElement;
+  const byId = id => document.getElementById(id);
+  const themeButton = document.querySelector("[data-theme-toggle]");
+  const key = "boatfactory-theme";
+  const systemDark = matchMedia("(prefers-color-scheme: dark)");
+  let choice;
+  try { choice = localStorage.getItem(key); } catch { /* Storage is optional. */ }
 
-  function current() {
-    var stored = localStorage.getItem(KEY);
-    if (stored === "light" || stored === "dark") return stored;
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  function applyTheme() {
+    const theme = choice || (systemDark.matches ? "dark" : "light");
+    root.dataset.theme = theme;
+    if (themeButton) {
+      themeButton.hidden = false;
+      themeButton.title = theme === "dark" ? "Light mode" : "Dark mode";
+      themeButton.setAttribute("aria-label", themeButton.title);
+    }
+    // Keep native responsive image selection and override only the dark sources.
+    for (const source of document.querySelectorAll('[data-diagram] source[srcset$="-dark.svg"]')) {
+      if (!source.dataset.media) source.dataset.media = source.media;
+      source.media = theme === "light" ? "not all" :
+        source.dataset.media.replace(/(?: and )?\(prefers-color-scheme: dark\)/, "") || "all";
+    }
   }
 
-  function apply(theme) {
-    root.setAttribute("data-theme", theme);
-    if (btn) btn.textContent = theme === "dark" ? "Light mode" : "Dark mode";
-    syncDiagrams(theme);
-  }
-
-  function syncDiagrams(theme) {
-    var mobile = window.matchMedia("(max-width: 720px)").matches;
-    document.querySelectorAll("picture[data-diagram]").forEach(function (picture) {
-      var name = picture.getAttribute("data-diagram");
-      var img = picture.querySelector("img");
-      if (!img) return;
-      var current = img.getAttribute("src") || "";
-      var prefix = current.split("diagrams/svg/")[0];
-      var layout = mobile ? "mobile" : "desktop";
-      var mode = theme === "dark" ? "dark" : "light";
-      picture.querySelectorAll("source").forEach(function (source) { source.remove(); });
-      img.src = prefix + "diagrams/svg/" + name + "-" + layout + "-" + mode + ".svg";
-    });
-  }
-
-  apply(current());
-  syncDiagrams(current());
-  document.querySelectorAll("[data-copy]").forEach(function (button) {
-    button.hidden = false;
-    button.addEventListener("click", function () {
-      var text = button.getAttribute("data-copy") || "";
-      if (!navigator.clipboard) return;
-      navigator.clipboard.writeText(text).then(function () {
-        var old = button.textContent;
-        button.textContent = "Copied";
-        button.setAttribute("data-copied", "true");
-        setTimeout(function () {
-          button.textContent = old;
-          button.removeAttribute("data-copied");
-        }, 1200);
-      });
-    });
+  applyTheme();
+  systemDark.addEventListener("change", applyTheme);
+  themeButton?.addEventListener("click", () => {
+    choice = root.dataset.theme === "dark" ? "light" : "dark";
+    try { localStorage.setItem(key, choice); } catch { /* Apply for this page only. */ }
+    applyTheme();
   });
-  if (btn) {
-    btn.hidden = false;
-    btn.addEventListener("click", function () {
-      var next = current() === "dark" ? "light" : "dark";
-      localStorage.setItem(KEY, next);
-      apply(next);
+
+  const menu = document.querySelector(".menu-btn");
+  if (menu) {
+    menu.hidden = false;
+    const expanded = () => menu.getAttribute("aria-expanded") === "true";
+    const setOpen = open => menu.setAttribute("aria-expanded", String(open));
+    menu.addEventListener("click", () => setOpen(!expanded()));
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && expanded()) {
+        setOpen(false);
+        menu.focus();
+      }
+    });
+    document.addEventListener("click", event => {
+      if (event.target !== menu) setOpen(false);
     });
   }
 
-  var table = document.querySelector("[data-install-table]");
-  if (table) {
-    fetch("https://api.github.com/repos/zozo123/boat-factory/releases/latest")
-      .then(function (res) { return res.ok ? res.json() : Promise.reject(); })
-      .then(function (rel) {
-        var tag = rel.tag_name || "";
-        var assets = {};
-        (rel.assets || []).forEach(function (a) { assets[a.name] = a.browser_download_url; });
-        table.querySelectorAll("[data-asset]").forEach(function (cell) {
-          var name = cell.getAttribute("data-asset");
-          var url = assets[name];
-          if (!url) return;
-          var link = cell.querySelector("a");
-          if (link) {
-            link.href = url;
-            link.textContent = name;
-          }
-        });
-        var label = document.querySelector("[data-release-label]");
-        if (label && tag) label.textContent = tag;
-        var latest = document.querySelectorAll("[data-latest-release]");
-        latest.forEach(function (el) {
-          if (rel.html_url) el.href = rel.html_url;
-        });
-      })
-      .catch(function () {});
+  for (const button of document.querySelectorAll(".copy-btn")) {
+    const source = byId(button.dataset.copyTarget) || button.parentElement.querySelector("code");
+    const label = button.getAttribute("aria-label") || "Copy " + button.parentElement.querySelector("strong").textContent;
+    let timer;
+    button.hidden = false;
+    button.setAttribute("aria-label", label);
+    button.setAttribute("aria-live", "polite");
+    button.addEventListener("click", async () => {
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(source.textContent);
+        copied = true;
+      } catch {
+        // Leave the command selected for manual copy on restricted origins.
+        const selection = window.getSelection();
+        selection.selectAllChildren(source);
+        copied = document.execCommand("copy");
+        if (copied) selection.removeAllRanges();
+      }
+      clearTimeout(timer);
+      button.textContent = copied ? "Copied" : "Copy selection";
+      button.setAttribute("aria-label", button.textContent);
+      button.toggleAttribute("data-copied", copied);
+      timer = setTimeout(() => {
+        button.textContent = "Copy";
+        button.setAttribute("aria-label", label);
+        button.removeAttribute("data-copied");
+      }, 1800);
+    });
   }
 
-  var form = document.querySelector("[data-cost-form]");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  for (const image of document.querySelectorAll(".demo-grid img")) {
+    const button = document.createElement("button");
+    button.type = "button";
+    const toggle = play => {
+      image.hidden = !play;
+      button.textContent = play ? "Hide animation" : "Play animation";
+      button.setAttribute("aria-expanded", String(play));
+    };
+    image.after(button);
+    toggle(!reducedMotion.matches);
+    button.addEventListener("click", () => toggle(image.hidden));
+    reducedMotion.addEventListener("change", () => toggle(!reducedMotion.matches));
+  }
+
+  const form = document.querySelector("[data-cost-form]");
   if (!form) return;
+  const fields = form.elements;
+  const sliders = form.querySelectorAll("[data-slider]");
+  const out = document.querySelector("[data-cost-out]");
 
-  var RATES = {
-    small: 0.018,
-    default: 0.036,
-    large: 0.072,
-    xlarge: 0.2
-  };
-  var BOATS = { low: 4, normal: 4, max: 18 };
-
-  function money(n) {
-    if (!isFinite(n)) return "—";
-    if (n < 1) return "$" + n.toFixed(4);
-    return "$" + n.toFixed(2);
+  function duration(seconds) {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor(seconds / 60) % 60;
+    const rest = seconds % 60;
+    return [hours && hours + "h", minutes && minutes + "m", rest && rest + "s"].filter(Boolean).join(" ");
   }
 
-  function update() {
-    var tasks = Number(form.tasks.value);
-    var effort = form.effort.value;
-    var size = form.size.value;
-    var seconds = Number(form.seconds.value);
-    var price = form.price.value === "" ? RATES[size] : Number(form.price.value);
-    var boats = BOATS[effort] || 4;
-    var out = document.querySelector("[data-cost-out]");
-    if (!out) return;
-    if (!(tasks > 0) || !(seconds > 0) || !(price >= 0)) {
-      out.innerHTML = "<p>Enter tasks per day and Boat-seconds per task. Boat-seconds are the total time Boats stay alive during one task.</p>";
+  function estimate() {
+    const invalid = form.querySelector(":invalid");
+    if (invalid) {
+      byId("assumption").textContent = "Enter a whole number from " + invalid.min + " to " + invalid.max + ".";
+      out.querySelectorAll("dd, strong").forEach(value => value.textContent = "—");
+      out.style.setProperty("--share", "0%");
+      byId("preview").textContent = "Check your inputs to see the command.";
+      document.querySelector(".preview button").disabled = true;
       return;
     }
-    var perTask = (seconds / 3600) * price;
-    var perDay = perTask * tasks;
-    var perMonth = perDay * 30;
-    out.innerHTML =
-      "<p><strong>Estimate only.</strong> This is not a bill.</p>" +
-      "<p>Effort <code>" + effort + "</code> budgets up to <strong>" + boats +
-      "</strong> Boats per task on the documented schedule. The calculator uses the Boat-seconds you enter, not that budget.</p>" +
-      "<p>One task: <strong>" + money(perTask) + "</strong> of Boat VM time.</p>" +
-      "<p>" + tasks + " tasks/day: <strong>" + money(perDay) + "</strong> per day, about <strong>" +
-      money(perMonth) + "</strong> over 30 days.</p>" +
-      "<p class=\"small muted\">Formula: (Boat-seconds ÷ 3600) × hourly rate × tasks. Model API charges are extra and are not in this estimate. A Boat plan starts at $20/month and includes VM time; see the pricing source below.</p>";
+
+    const tasks = fields.tasks.valueAsNumber;
+    const parallel = fields.parallel.valueAsNumber;
+    const size = fields.size.selectedOptions[0];
+    const effort = fields.effort.selectedOptions[0].dataset;
+    const boats = tasks * Number(effort.boats);
+    const seconds = fields.seconds.valueAsNumber;
+    const total = boats * seconds;
+    const batches = Math.ceil(tasks / parallel);
+    const wall = batches * effort.boats * seconds;
+    const cost = total / 3600 * Number(size.dataset.rate);
+    const flag = effort.flag ? " --effort " + effort.flag : "";
+
+    byId("boats").textContent = boats;
+    byId("duration").textContent = total.toLocaleString("en-US");
+    byId("price").textContent = "$" + cost.toFixed(5).replace(/0$/, "");
+    byId("wall").textContent = duration(wall);
+    byId("serial").textContent = duration(total);
+    byId("speed").textContent = Number((total / wall).toFixed(2)) + "×";
+    out.style.setProperty("--share", (wall / total * 100) + "%");
+    byId("assumption").textContent = effort.boats + " Boats per task · " + batches +
+      (batches === 1 ? " batch" : " batches") + " of up to " + Math.min(tasks, parallel) + " at once." +
+      (size.value === "xlarge" ? " Planning rate only. Boat lists $0.200/hr." : "");
+    byId("preview").textContent = 'boatfactory run --tasks jobs.txt --workspace . --verify-cmd "pytest -q" --parallel ' +
+      parallel + " --size " + size.value + flag + " --dry";
+    document.querySelector(".preview button").disabled = false;
+    byId("instructions").textContent = "Put " + tasks + (tasks === 1 ? " task" : " tasks") +
+      ' in jobs.txt, one per line. Replace "pytest -q" with your test command.';
   }
 
-  form.size.addEventListener("change", function () {
-    form.price.value = String(RATES[form.size.value]);
-    update();
+  form.addEventListener("input", event => {
+    const slider = event.target.dataset.slider;
+    if (slider) fields[slider].value = event.target.value;
+    for (const control of sliders) {
+      const field = fields[control.dataset.slider];
+      if (field.validity.valid) control.value = field.value;
+    }
+    estimate();
   });
-  form.addEventListener("input", update);
-  form.price.value = String(RATES[form.size.value]);
-  update();
+  form.addEventListener("submit", event => event.preventDefault());
+  estimate();
 })();

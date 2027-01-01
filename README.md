@@ -15,7 +15,9 @@
 
 Website: [https://zozo123.github.io/boat-factory/](https://zozo123.github.io/boat-factory/)
 
-Boat factory is a command-line tool written in Blood, a systems language that compiles to a standalone native binary. It runs coding tasks in [Boat](https://boat.dev) sandboxes: disposable Linux machines with an API lifecycle. A **harness** is an AI coding agent CLI that runs inside a Boat. Boat factory has the harness write a patch in one Boat, checks that patch in separate Boats, and holds it until a person approves the exact version that passed.
+Boat factory v12.4.0 runs coding tasks from your terminal. A **Boat** is a temporary Linux virtual machine (VM) on [boat.dev](https://boat.dev). A **writer** proposes a patch, a set of changes to your files. A **checker** tests the patch in a separate Boat. Two fresh final checkers must pass before the patch is **held**, meaning it waits for a person to review and approve it.
+
+A **grid** runs independent tasks in parallel using the same `boatfactory run` command. **Shift-left preflight** means checking your setup before starting a Boat. See the [changelog](CHANGELOG.md) for release notes.
 
 ## Website
 
@@ -31,38 +33,38 @@ Boat factory is a command-line tool written in Blood, a systems language that co
 
 ## Install
 
-Homebrew, on macOS and Linux:
+### Homebrew on macOS and Linux
 
 ```sh
 brew install zozo123/tap/boatfactory
 ```
 
-npm:
+### npm
 
 ```sh
 npx boatfactory
 ```
 
-Scoop, on Windows:
+### Scoop, on Windows
 
 ```powershell
 scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket
 scoop install boatfactory
 ```
 
-Nix:
+### Nix
 
 ```sh
 nix run --no-write-lock-file github:zozo123/boat-factory -- version
 ```
 
-macOS and Linux one-line installer:
+### macOS and Linux one-line installer
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh
 ```
 
-Windows PowerShell one-line installer:
+### Windows PowerShell one-line installer
 
 ```powershell
 irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex
@@ -70,14 +72,56 @@ irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | ie
 
 winget is pending Microsoft review. The AUR package is prepared and not published yet.
 
-## 30-second quickstart
+## Check your setup and estimate cost
 
-In a git repository, replace `pytest -q` with that project's test command. `--dry` prints the plan and starts no Boats. A live run needs `git` and a `BOAT_API_KEY` from [boat.dev](https://boat.dev).
+Use a Git project with at least one commit (a saved version of the project). Install Git, `curl` for contacting Boat, and `sh` for checking shell syntax. On Windows, use Git Bash. Replace `npm test` with the project's test command or omit `--verify-cmd` if there is one clear test runner.
 
 ```sh
-boatfactory doctor --offline
-boatfactory run "fix null handling in parser" --verify-cmd "pytest -q" --dry
+boatfactory doctor --offline --workspace . --verify-cmd "npm test" --size small --parallel 8
+boatfactory run "Fix the parser" --workspace . --verify-cmd "npm test" --dry
 ```
+
+`doctor` checks your tools, local run records (the ledger), and the fixed version of CrystalFab, the default engine. With `--workspace`, it checks the current Git commit (`HEAD`) and test command syntax. You can also check a task, the writer's coding tool (its **harness**), Boat size, and how many tasks can run at once. Each failed check includes a fix. Add `--json` for a structured report that scripts can read.
+
+```sh
+boatfactory doctor --workspace . --task "Fix the parser" --harness codex --wallet-floor 2.50
+```
+
+For online checks and live runs, set `BOAT_API_KEY` to your key from [boat.dev](https://boat.dev). Keep the key out of Git. `doctor --offline` skips account checks. A dry run without a key works offline. With a key, the plan checks whether Boat allows starts and shows your wallet balance.
+
+The **wallet floor** is the minimum balance required before starting a Boat. Set `BOATFACTORY_WALLET_FLOOR` in US dollars or override it with `--wallet-floor 2.50`. This checks the current balance before each start. It does not reserve funds or cap spending.
+
+By default, preflight checks syntax with `sh -n -c` without running your command. **`--smoke` runs the command locally** in your workspace once, even for a dry run. Use it only with a command you trust. It reports the starting result after up to 30 seconds. Exit 126 or 127 means the command could not run. That stops the run with exit 2 and a suggested fix. Other test failures and timeouts provide a baseline and allow work to continue. Live checks must test something real and report failures.
+
+## Run one task or a grid
+
+```sh
+boatfactory run "Fix the parser" --workspace . --verify-cmd "npm test" --smoke
+boatfactory run "Fix the parser" "Handle empty input" --workspace . --verify-cmd "npm test" --dry
+```
+
+For a grid, put one task per line in `jobs.txt`. Blank lines and lines starting with `#` are ignored. This example creates the list and previews it. Remove `--dry` to start the tasks.
+
+```sh
+printf '%s\\n' 'Fix the parser' 'Handle empty input' > jobs.txt && boatfactory run --tasks jobs.txt --parallel 8 --dry
+```
+
+`--parallel` sets how many tasks can run at once. It defaults to 2 and stays between 1 and 20. An online grid lowers this number when Boat reports a smaller positive limit through `GET /limits`, its account status request. Each task has its own run ID, log, checks, and decision. The grid prints each start and finish, then lists costs and next commands in task order. Use `--detach` to run a single task in the background.
+
+Measured live grid proof (v12.4.0): 6 independent Python tasks with `--parallel 6 --size small --effort low --smoke` held 6/6 patches for human review in 52s wall time (264 Boat-seconds, 24 Boats created and 24 deleted, est. `$0.00132` VM cost at `$0.018/hr` for `small`; model charges separate).
+
+### Read the estimate
+
+**Wall time** is elapsed time from start to finish. **Boat-seconds** add up each Boat's running time. Two Boats running together for 60 seconds use 120 Boat-seconds in 60 seconds of wall time. Multiply Boat-seconds by the hourly rate and divide by 3,600 to estimate VM cost. Model charges are separate.
+
+| Boat size | USD per hour |
+| --- | ---: |
+| small (used when omitted) | $0.018 |
+| default | $0.036 |
+| large | $0.072 |
+| xlarge | $0.144 |
+
+The low estimate assumes a clean first pass with four Boats per task for 60 seconds each, or less if the Boat lifetime (`--ttl`) is shorter. The high estimate uses the full lifetime (600 seconds by default) for every planned Boat, including backups and up to two extra tries per final checker after service errors. A cached initial check can save one Boat. An early failure can also use fewer. These are planning estimates. The dry summary shows actual usage of zero.
 
 ## How a run works
 
@@ -86,25 +130,31 @@ boatfactory run "fix null handling in parser" --verify-cmd "pytest -q" --dry
   <img src="site/diagrams/svg/core-loop-desktop-light.svg" alt="Task, then a writer Boat, then a separate checker Boat, then two final checks, then a person approves." width="1100">
 </picture>
 
-Terms used below:
+- **Effort** controls how many writers try each round. `low` and `normal` (the default) try one writer. Experimental `max` tries up to four rounds with 1, 4, 2, then 1 writer. It stops early if progress stalls. Use `--harnesses codex,claude` to rotate tools.
+- A **backup** is a second writer on a fresh Boat. It can start after 480 seconds of silence (`--stall-seconds`) or 840 seconds of work. The first passing result wins. Service failures can trigger up to three retries on the same Boat.
+- The **final gate** requires two fresh checker Boats. Neither is the writer. Both run without injected credentials (`noEnv=true`). Both must pass. Changes to protected files such as tests are refused.
+- A **receipt** records the starting commit, test command, patch fingerprint (SHA-256), checker results, cleanup, and time. The writer's confidence and notes are for review only.
 
-- **Boat**: a disposable Linux sandbox hosted at `boat.dev`. Every Boat a run creates is labeled with the run ID and deleted when the run finishes.
-- **Harness**: an AI coding agent CLI running inside a Boat (such as `codex`, `claude`, `opencode`, or `pi`).
-- **Effort**: how wide the search loop goes when a first attempt fails (`low`, `normal`, or `max`).
-- **Final gate**: two separate, freshly booted checker Boats (`noEnv=true`, no API keys or secrets injected, and neither is the writer Boat) that apply the patch to a clean checkout and run your test command. Both must pass and execute at least one real test.
-- **Receipt**: a SHA-256 receipt, a JSON record (`kind=run`) of the exact patch, the commit it applies to, the two checker verdicts, and the test command. `promote` and `apply` refuse any tampered, legacy, or single-checker receipt.
-- **Conviction**: a `high`, `medium`, or `low` diagnostic label, written by the AI harness, shown next to `Original goal` in the run summary. It is informational only and never approves or blocks a patch.
-- **Typed failure**: every writer turn ends as `ok` or one of four failure types—`limit` (rate or quota hit), `stall` (no output or progress), `crash` (non-zero error or server failure), or `timeout` (wall-clock limit)—recorded in the receipt.
-- **Stall detection**: if a writer has no output or progress for `--stall-seconds` (default `480` seconds), or has run for 840 seconds, Boatfactory starts one backup writer on a fresh Boat. The original keeps running up to its 900-second wall timeout.
-- **Infra retry**: on `limit`, `stall`, `crash`, or `timeout` (never on missing-key or 401/403 auth errors), Boatfactory retries the same writer on the same Boat up to 3 times with backoff, continuing its existing session where the harness supports it (or restarting with the handoff note). Infra retries never count as a quality round.
-- **Structured result**: the writer ends with a small JSON object (`summary`, `files`, `why`). If it is missing, Boatfactory sends one reminder. It is display-only and never gates a patch.
-- **Cost line**: every receipt records input/output tokens (when the harness API reports them), wall seconds, Boat-seconds (total time Boats were alive), and infra retries, summarized on one `Cost:` line in the evidence.
+### Review a held patch
+
+Replace `<run-id>` with the ID printed by the run. Inspect the patch first.
+
+```sh
+boatfactory diff <run-id>
+```
+
+Only a person who approves the exact change should run the following commands. Applying a patch leaves the changes uncommitted.
+
+```sh
+boatfactory promote <run-id> --human-ok
+boatfactory apply <run-id> --human-ok
+```
 
 ## Manual download
 
 The one-line installer picks the right file for your system, checks it against `checksums.txt` (a list of file fingerprints that detect damaged or changed downloads), and installs it to `~/.local/bin` on macOS and Linux or `%LOCALAPPDATA%\boatfactory` on Windows, where it also adds that folder to your user `PATH`. It needs no administrator rights. On macOS and Linux, it tells you how to add `~/.local/bin` to your `PATH` if needed.
 
-Or install manually: download one binary from the [latest release](https://github.com/zozo123/boat-factory/releases/latest), check it against `checksums.txt`, rename it to `boatfactory` (`boatfactory.exe` on Windows), and put it on your `PATH`.
+To install manually, download one binary from the [latest release](https://github.com/zozo123/boat-factory/releases/latest), check it against `checksums.txt`, rename it to `boatfactory` (`boatfactory.exe` on Windows), and put it on your `PATH`.
 
 | System | File |
 | --- | --- |
@@ -114,39 +164,6 @@ Or install manually: download one binary from the [latest release](https://githu
 | Windows ARM64 | `boatfactory-windows-arm64.exe` |
 | Linux x86_64 | `boatfactory-linux-amd64` |
 | Linux ARM64 | `boatfactory-linux-arm64` |
-
-### First run
-
-In your git repository, replace `pytest -q` with your project's test command:
-
-```sh
-boatfactory doctor
-boatfactory run "fix null handling in parser" --verify-cmd "pytest -q" --dry
-boatfactory run "fix null handling in parser" --verify-cmd "pytest -q"
-```
-
-A `--dry` run shows the plan without starting any Boats. Live runs need `git` and a `BOAT_API_KEY` from [boat.dev](https://boat.dev); `--dry` and `doctor --offline` need no key.
-
-## Quick start
-
-```sh
-# Single task (normal effort: [1], 4 Boats on a clean pass; --effort max runs [1,4,2,1], unproven)
-boatfactory run "fix null handling in parser" --workspace . --verify-cmd "pytest -q"
-
-# Review the held patch, then approve and apply (never commits for you)
-boatfactory diff <run-id>
-boatfactory promote <run-id> --human-ok
-boatfactory apply <run-id> --human-ok
-
-# Multiple tasks in one command (independent runs, default 2 in parallel, cap 4)
-boatfactory run "fix parser crash" "tighten timeout" --workspace . --verify-cmd "pytest -q"
-boatfactory run --tasks tasks.txt --parallel 2 --workspace . --verify-cmd "pytest -q"
-
-# Rotate harnesses across parallel slots and choose search width
-boatfactory run "refactor cache" --effort max --harnesses codex,claude --workspace . --verify-cmd "pytest -q"
-```
-
-`run` tries once by default (`--effort low` and `normal`: `[1]`, meaning one attempt in one round). `--effort max` uses `[1,4,2,1]` (up to four rounds with that many attempts each; unproven). Attempts share a handoff board of short notes, a cooling stop ends the search when progress flattens, tests and CI files are protected through git, and two separate final checkers with no secrets must pass the patch before a person can approve it.
 
 ## Commands
 
@@ -164,7 +181,7 @@ boatfactory run "refactor cache" --effort max --harnesses codex,claude --workspa
 | `doctor` | Check local tools, Boat API reachability, and wallet balance (`--offline` skips API checks). |
 | `engine` | Inspect or install the pinned CrystalFab engine (`engine.lock.json`). |
 | `crystalfab` | Same as `engine`: show the pinned CrystalFab commit, or clone it with `crystalfab install`. It does not run CrystalFab. |
-| `version` | Print the Boatfactory version (`v12.3.0`). |
+| `version` | Print the Boatfactory version (`v12.4.0`). |
 
 Inspired by [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) (MIT, unproven here), a successful `promote <run-id> --human-ok` appends one lesson line to `~/.boatfactory/brain/<repo-key>.md`, and later writer prompts for that repo include the newest lessons up to 1,500 characters, fenced as untrusted notes; the oldest lines drop off past the cap, and deleting the file clears the saved lessons.
 
@@ -189,10 +206,6 @@ Earlier comparison, v10.1.0 against v12.0.0:
 | Real failures | 1 (`bottle` UTF-8) + 3 timeouts | **1** (`bottle` UTF-8, `check_failed`) |
 | Boats created / cleaned | 53 / 53 | 58 / 58 (all verified HTTP 404) |
 | Structured result captured | — | 14 / 15 (100% of passes) |
-
-## Boat as a grid
-
-Many Boats, run in parallel, can act as a compute grid: each sandbox takes one independent job, such as a batch of prompts, a test shard, or one setting in a parameter sweep. Boat factory already schedules, retries, checks, and deletes the Boats for coding tasks. It has no `grid` command in v12.3.0. That use is a pattern, not a shipped feature. Details: [Grid](https://zozo123.github.io/boat-factory/grid/).
 
 ## How research ideas map to settings
 
@@ -237,6 +250,3 @@ Proven: Boatfactory compiles to a single native Blood binary on Windows, Mac, an
 | `simplejson@b0fe1ef4cb` | `run-1798702225-379738` | PASS | — | r1 (width=1) | 4 | held |
 | `pyparsing@e2660437` | `run-1798698673-434188` | FAIL (720s writer timeout) | No (no retry on infra/timeout) | r1 (width=1) | 1 | rejected |
 | `simplejson@342cf5d027` (375L) | `run-1798700610-559996` | FAIL (720s writer timeout) | No (no retry on infra/timeout) | r1 (width=1) | 1 | rejected |
-| `simplejson@825100a7fc` (7 files) | `run-1798701320-839364` | FAIL (720s writer timeout) | No (no retry on infra/timeout) | r1 (width=1) | 1 | rejected |
-
-Not yet proven: multi-round retry rescue (`--effort max` `[1,4,2,1]` is kept as opt-in and marked unproven), large-scale pass-rate benchmarks across dozens of languages, and long-horizon multi-PR orchestration—tracked with explicit evidence gates in [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/CONVICTION.md](docs/CONVICTION.md).

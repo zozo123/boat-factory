@@ -1,0 +1,224 @@
+namespace boatfactory
+
+// One microdollar is a millionth of a dollar. All four rates divide exactly by 3600.
+pub fn vm_cost_micros(size: str, seconds: i64) -> i64 {
+    let rate: i64 = match size {
+        "small" => 5, "default" => 10, "large" => 20, "xlarge" => 40, _ => 0,
+    }
+    if seconds <= 0 { 0 } else { rate * seconds }
+}
+
+pub fn dollars(micros: i64) -> str {
+    let fraction = "${1000000 + micros % 1000000}"
+    let end = fraction.len()
+    while end > 3 && fraction[end - 1..end] == "0" { end -= 1 }
+    "$$${micros / 1000000}.${fraction[1..end]}"
+}
+
+pub fn vm_cost(size: str, seconds: i64) -> str {
+    dollars(vm_cost_micros(size, seconds))
+}
+
+// Parse decimal USD without rounding either side of a wallet comparison.
+pub fn usd_micros(raw: str) -> i64 {
+    let s = raw.trim().clone()
+    let parts = s.split(".")
+    if s == "" || parts.len() > 2 || parts[0].len() > 12 { return -1 }
+    let frac = if parts.len() == 2 { parts[1].clone() } else { "".clone() }
+    if parts.len() == 2 && (frac == "" || frac.len() > 6) { return -1 }
+    for ch in std.bytes.of_str("${parts[0]}${frac}") {
+        if ch < 48 || ch > 57 { return -1 }
+    }
+    while frac.len() < 6 { frac.push("0") }
+    parse_i64_or("${parts[0]}${frac}", -1)
+}
+
+pub fn wallet_floor(args: Vec<str>) -> i64 needs { std.sys.Env } {
+    if args.contains("--wallet-floor") { return usd_micros(flag_value(args, "--wallet-floor")) }
+    let env = env_var("BOATFACTORY_WALLET_FLOOR").trim().clone()
+    if env == "" { 0 } else { usd_micros(env) }
+}
+
+pub struct AccountCheck { max_conc: i64, detail: str, error: str, fix: str }
+
+pub fn check_limits(body: str, floor: i64) -> AccountCheck {
+    let lim = parse_limits_json(body)
+    let balance: i64 = -1
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(body))
+        if c.get_field("wallet")? is .Some(w) {
+            if w.get_field("balanceDollars")? is .Some(v) {
+                if v.kind()? is std.json.Kind.Number {
+                    balance = usd_micros(std.bytes.to_str(v.raw()?) ?? "")
+                }
+            }
+        }
+    } catch { std.json.Bad { .. } => () }
+    let amount = if balance >= 0 { dollars(balance) } else { "unavailable" }
+    let status = AccountCheck {
+        max_conc: lim.max_conc, error: "", fix: "",
+        detail: "canStart=${lim.can_start} | balance ${amount} | floor ${dollars(floor)}",
+    }
+    if !lim.can_start {
+        status.error = "GET /limits did not allow a start"
+        status.fix = "Check your Boat account and available slots, then run boatfactory doctor."
+    } else if balance < 0 && floor > 0 {
+        status.error = "GET /limits did not return a valid wallet balance"
+        status.fix = "Check wallet access on boat.dev and retry boatfactory doctor."
+    } else if balance >= 0 && balance < floor {
+        status.error = "Wallet balance below floor"
+        status.fix = "Top up your Boat wallet to at least ${dollars(floor)}."
+    }
+    status
+}
+
+pub fn account_check(floor: i64) -> AccountCheck needs { std.sys.Process, std.sys.Env } {
+    let r = boat_call("GET", "/limits", "")
+    if r.error == "" && r.status == 200 { return check_limits(r.body, floor) }
+    AccountCheck {
+        max_conc: 0, detail: "floor ${dollars(floor)}", error: "GET /limits failed. ${short(r.error, 160)}",
+        fix: "Check your connection and BOAT_API_KEY, then run boatfactory doctor.",
+    }
+}
+
+pub fn shell_syntax_error(cmd: str) -> str needs { std.sys.Process } {
+    if cmd.trim() == "" { return "--verify-cmd cannot be empty" }
+    let p = run("sh", ["-n", "-c", cmd.clone()], "")
+    if p.ok { return "" }
+    "Shell syntax check failed for --verify-cmd. ${short(p.stderr.trim(), 180)}"
+}
+
+pub fn smoke_verify(ws: str, cmd: str, timeout_ns: u64) -> (bool, str) needs { std.sys.Process } {
+    let c = std.sys.Command {
+        program: "sh", args: ["-c", cmd.clone()], cwd: ws.clone(), env: .None,
+        stdout: .Null, stderr: .Null, timeout_ns: timeout_ns,
+    }
+    try {
+        let o = std.sys.Process.run_status(c)?
+        if o.timed_out { return (true, "timed out") }
+        let code = match o.status { .Code { code } => code, _ => 128 }
+        if code == 126 || code == 127 { return (false, "cannot execute --verify-cmd (exit ${code})") }
+        (true, "exit ${code}")
+    } catch {
+        std.sys.IoError { kind, .. } => if kind is .TimedOut { (true, "timed out") } else { (false, "could not start sh in ${ws}") },
+    }
+}
+
+pub const FLOOR_FIX: str = "Use --wallet-floor 0 or a positive USD amount with up to six decimal places."
+pub const VERIFY_FIX: str = "Install sh and pass --verify-cmd with a valid test command such as 'blood test'."
+pub const WORKSPACE_FIX: str = "Point --workspace at a Git project with at least one commit."
+pub const SIZE_FIX: str = "Choose --size small, default, large or xlarge."
+
+pub fn verify_input(args: Vec<str>, ws: str) -> (str, str) needs { std.sys.Process, std.sys.Fs } {
+    let cmd = flag_value(args, "--verify-cmd").trim().clone()
+    if !args.contains("--verify-cmd") {
+        let (detected, problem) = detect_verify_cmd(ws)
+        if problem != "" { return ("", problem) }
+        cmd = detected
+    }
+    (cmd.clone(), shell_syntax_error(cmd))
+}
+
+pub fn parallel_limit(request: i64, max_conc: i64) -> i64 {
+    let par = clamp_parallel(request)
+    if max_conc > 0 && max_conc < par { return max_conc }
+    par
+}
+
+pub fn valid_integer(raw: str) -> bool {
+    try {
+        let _ = std.num.parse_i64(raw.trim())?
+        true
+    } catch { std.Malformed { .. } => false, std.Overflow { .. } => false }
+}
+
+test "parallel limits saturate at the endpoints and respect lower account limits" {
+    let n: i64 = -500
+    while n <= 500 {
+        let want = if n < 1 { 1 } else if n > 20 { 20 } else { n }
+        assert clamp_parallel(n) == want
+        assert clamp_parallel(clamp_parallel(n)) == want
+        assert parallel_limit(n, 0) == want && parallel_limit(n, 25) == want
+        assert parallel_limit(n, 7) == (if want < 7 { want } else { 7 })
+        n += 1
+    }
+}
+
+test "VM rates match each published hourly price and add exactly across tasks" {
+    let sizes = ["small", "default", "large", "xlarge"]
+    let hourly: Vec<i64> = [18000, 36000, 72000, 144000]
+    for i in 0..sizes.len() {
+        let size = sizes[i].clone()
+        assert vm_cost_micros(size, 3600) == hourly[i]
+        let t: i64 = 0
+        while t < 7201 {
+            assert vm_cost_micros(size, t) * 3600 == t * hourly[i]
+            assert vm_cost_micros(size, t) + vm_cost_micros(size, 17) == vm_cost_micros(size, t + 17)
+            t += 31
+        }
+    }
+    assert vm_cost("small", 0) == "$0.00" && vm_cost("small", 1) == "$0.000005"
+    assert vm_cost("default", 360) == "$0.0036"
+    assert vm_cost("large", 61500) == "$1.23"
+    assert vm_cost("xlarge", 3600) == "$0.144"
+}
+
+test "wallet floor compares exact decimal dollars and fails closed for missing funds or permission" {
+    assert usd_micros("0.29") == 290000 && usd_micros(".1") == 100000
+    assert usd_micros("12.000001") == 12000001
+    for s in ["", " ", "-0.2", "NaN", "1e9", "1.2.3", ".", "1.0000001", "99x", "99999999999999999999"] {
+        assert usd_micros(s) == -1
+    }
+    let body = r#"{"canStart":true,"currentLimits":{"activeSandboxes":3},"wallet":{"balanceDollars":0.29}}"#
+    let equal = check_limits(body, 290000)
+    assert equal.error == "" && equal.max_conc == 3 && equal.detail.contains("balance $0.29")
+    assert check_limits(body, 290001).error.contains("below floor")
+    assert check_limits("{\"canStart\":true}", 1).error.contains("balance")
+    assert check_limits("{\"canStart\":false}", 0).error != ""
+    assert check_limits("broken", 0).error != ""
+}
+
+test "shell preflight parses without executing and smoke distinguishes missing tools, failures and timeouts" {
+    provide { std.sys.Host } {
+        assert shell_syntax_error("exit 127") == ""
+        assert shell_syntax_error("git status && printf '%s' 'a | b'") == ""
+        for cmd in [" ", "git status &&", "echo 'bad", "if true; then", "git status | | cat"] {
+            assert shell_syntax_error(cmd) != ""
+        }
+        let (missing, e) = smoke_verify(".", "bf-no-such-tool-76424", 30000000000)
+        assert !missing && e.contains("127")
+        let (denied, e2) = smoke_verify(".", "exit 126", 30000000000)
+        assert !denied && e2.contains("126")
+        let (ok, detail) = smoke_verify(".", "exit 7", 30000000000)
+        assert ok && detail == "exit 7"
+        let (proceed, timeout) = smoke_verify(".", "exec sleep 2", 50000000)
+        assert proceed && timeout == "timed out"
+    }
+}
+
+test "doctor validates all supplied flags and every failure carries a specific fix" {
+    provide { std.sys.Host } {
+        let good: Vec<str> = ["--offline", "--workspace", ".", "--task", "Fix", "--verify-cmd", "echo ok", "--size", "small", "--parallel", "8", "--wallet-floor", "4.20", "--harness", "codex"]
+        assert cmd_doctor(good) == 0
+        let names: Vec<str> = []
+        for it in doctor_checks(good) {
+            assert it.passed
+            names.push(it.name.clone())
+            if it.name == "parallel" { assert it.detail.contains("8 tasks") }
+            if it.name == "wallet-floor" { assert it.detail == "$4.20" }
+        }
+        for key in ["workspace", "task", "verify-cmd", "size", "harness", "parallel", "wallet-floor", "engine:crystalfab"] {
+            assert names.contains(key)
+        }
+        let bad: Vec<str> = ["--offline", "--json", "--workspace", "missing-dir-99368", "--task", " ", "--verify-cmd", "x &&", "--size", "medium", "--parallel", "2.5", "--wallet-floor", "-1", "--harness", "unknown"]
+        let failures: Vec<str> = []
+        for it in doctor_checks(bad) {
+            if !it.passed {
+                assert it.detail.contains("Fix: ") && it.detail.contains("--${it.name}")
+                failures.push(it.name.clone())
+            }
+        }
+        assert failures.len() == 7
+        assert cmd_doctor(bad) == 1
+    }
+}
