@@ -213,7 +213,7 @@ gh attestation verify boatfactory-linux-amd64 --repo zozo123/boat-factory
 | `doctor` | Check local tools, Boat API reachability, and wallet balance (`--offline` skips API checks). |
 | `engine` | Inspect or install the pinned CrystalFab engine (`engine.lock.json`). |
 | `crystalfab` | Same as `engine`: show the pinned CrystalFab commit, or clone it with `crystalfab install`. It does not run CrystalFab. |
-| `version` | Print the Boatfactory version (`v12.6.0`), or the version and tagline with `--json`. |
+| `version` | Print the Boatfactory version (`v12.6.1`), or the version and tagline with `--json`. |
 
 Inspired by [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) (MIT, unproven here), a successful `promote <run-id> --human-ok` appends one lesson line to ``/.boatfactory/brain/<repo-key>.md`, and later writer prompts for that repo include the newest lessons up to 1,500 characters, fenced as untrusted notes; the oldest lines drop off past the cap, and deleting the file clears the saved lessons.
 

@@ -245,12 +245,20 @@ fn boat_followups_status(id: str) -> str needs { std.sys.Process, std.sys.Env } 
     "ok"
 }
 
-pub fn boat_stop_and_delete(id: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+// Follow-up Boats are never deleted. If the label cannot be read, skip only Boats
+// this run did not create. A missing key must not block cleanup of this run's Boats.
+pub fn boat_delete_allowed(lookup: str, created_by_run: bool) -> bool {
+    if lookup == "protected" || lookup == "gone" { return false }
+    if lookup == "unknown" { return created_by_run }
+    true
+}
+
+pub fn boat_stop_and_delete(id: str, created_by_run: bool) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
     if id == "" { return "none" }
     let guard = boat_followups_status(id)
     if guard == "gone" { return "deleted" }
     if guard == "protected" { return "protected" }
-    if guard == "unknown" { return "cleanup_failed" }
+    if !boat_delete_allowed(guard, created_by_run) { return "cleanup_failed" }
     let stopped = boat_stop(id)
     let attempt: i64 = 0
     while attempt < 4 {
@@ -828,7 +836,7 @@ pub fn cmd_gc(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Env, std.sy
     let failed_ids: Vec<str> = []
     if !dry_run {
         for b in matched {
-            let st = boat_stop_and_delete(b.id)
+            let st = boat_stop_and_delete(b.id, false)
             if st == "deleted" { deleted_ids.push(b.id.clone()) } else { failed_ids.push(b.id.clone()) }
         }
     }
@@ -890,6 +898,15 @@ test "build_create_body always attaches managed-by=boatfactory label and optiona
     assert body.contains("\"ttlSeconds\": 1800")
     assert body.contains("\"from\": \"my-base\"")
     assert body.contains("\"noEnv\": true")
+}
+
+test "missing label lookup still allows cleanup of this run's Boats, never followups" {
+    assert boat_delete_allowed("ok", false)
+    assert boat_delete_allowed("unknown", true)
+    assert !boat_delete_allowed("unknown", false)
+    assert !boat_delete_allowed("protected", true)
+    assert !boat_delete_allowed("protected", false)
+    assert !boat_delete_allowed("gone", true)
 }
 
 test "parse_managed_sandboxes strictly excludes Boats without managed-by=boatfactory" {

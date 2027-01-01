@@ -1,5 +1,9 @@
 # Changelog
 
+## v12.6.1
+
+- Stop and cleanup still delete Boats this run created when the Boat label cannot be read, including when `BOAT_API_KEY` is missing. A Boat labelled `job=followups-3225` is never deleted. If the label cannot be looked up, cleanup skips only Boats this run did not create.
+
 ## v12.6.0
 
 - `--swarm` splits one task into independent subtasks, runs those writers on parallel Boats, merges the patches, and checks the merged result. Numbered or bulleted lines in the task are used as the split. Otherwise a planner Boat proposes 2 to 5 subtasks.

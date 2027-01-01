@@ -548,7 +548,7 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
             for b in managed {
                 live_ids.push(b.id.clone())
                 if !boat_belongs_to_run(b.id, b.run_id, m.run_id, m.boats_created) && !belongs_to_child_run(b.id, b.run_id, child_runs, m.boats_created) { continue }
-                let st = boat_stop_and_delete(b.id)
+                let st = boat_stop_and_delete(b.id, true)
                 if st == "deleted" {
                     cleaned_now.push(b.id.clone())
                     if !m.boats_stopped.contains(b.id) { m.boats_stopped.push(b.id.clone()) }
@@ -563,7 +563,7 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
                 if boat_confirm_deleted(id) {
                     if !m.boats_stopped.contains(id) { m.boats_stopped.push(id.clone()) }
                 } else {
-                    let st = boat_stop_and_delete(id)
+                    let st = boat_stop_and_delete(id, true)
                     if st == "deleted" && boat_confirm_deleted(id) {
                         if !cleaned_now.contains(id) { cleaned_now.push(id.clone()) }
                         if !m.boats_stopped.contains(id) { m.boats_stopped.push(id.clone()) }
@@ -975,7 +975,11 @@ test "stop kills detached attempt children and multi-task child runs before swee
         ledger_record_child_pid(rid, child)
         assert ledger_read_child_pids(rid).contains(child)
         let _ = cmd_stop([rid.clone(), "--json"])
-        sleep_s(1)
+        let wait_n: i64 = 0
+        while is_pid_alive(child) && wait_n < 40 {
+            std.sys.Clock.sleep(std.time.millis(250))
+            wait_n += 1
+        }
         assert !is_pid_alive(child)
         let (m2, ok2) = load_run_meta(rid)
         assert ok2 && m2.status == "stopped"
@@ -999,7 +1003,11 @@ test "stop kills detached attempt children and multi-task child runs before swee
         ledger_record_child_pid(crid, attempt_pid)
         assert ledger_read_child_runs(bid).contains(crid)
         let _ = cmd_stop([bid.clone(), "--json"])
-        sleep_s(1)
+        let wait_b: i64 = 0
+        while (is_pid_alive(child_run_pid) || is_pid_alive(attempt_pid)) && wait_b < 40 {
+            std.sys.Clock.sleep(std.time.millis(250))
+            wait_b += 1
+        }
         assert !is_pid_alive(child_run_pid)
         assert !is_pid_alive(attempt_pid)
         remove_tree_quiet(ledger_run_dir(bid))

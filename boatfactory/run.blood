@@ -450,7 +450,7 @@ fn boat_progress(run_id: str, aid: str, id: str, phase: str) needs { std.sys.Hos
 }
 
 fn finish_boat(run_id: str, aid: str, id: str) -> str needs { std.sys.Host, std.os.Libc } {
-    let status = boat_stop_and_delete(id)
+    let status = boat_stop_and_delete(id, true)
     let detail = if status == "deleted" { "deleted and verified" } else { "deletion unconfirmed (${status})" }
     boat_progress(run_id, aid, id, detail)
     status
@@ -538,7 +538,7 @@ pub fn sweep_and_confirm_boats(run_id: str, known_created: Vec<str>, known_stopp
         for mb in live {
             if boat_belongs_to_run(mb.id, mb.run_id, run_id, created) {
                 if !created.contains(mb.id) { created.push(mb.id.clone()) }
-                let cl = boat_stop_and_delete(mb.id)
+                let cl = boat_stop_and_delete(mb.id, true)
                 if cl == "deleted" && !stopped.contains(mb.id) { stopped.push(mb.id.clone()) }
             }
         }
@@ -548,7 +548,7 @@ pub fn sweep_and_confirm_boats(run_id: str, known_created: Vec<str>, known_stopp
         if boat_confirm_deleted(bid) {
             if !stopped.contains(bid) { stopped.push(bid.clone()) }
         } else {
-            let cl = boat_stop_and_delete(bid)
+            let cl = boat_stop_and_delete(bid, true)
             if cl == "deleted" && boat_confirm_deleted(bid) {
                 if !stopped.contains(bid) { stopped.push(bid.clone()) }
             } else {
@@ -885,12 +885,12 @@ fn stop_attempt(run_id: str, aid: str, pid: i64) needs { std.sys.Host, std.os.Li
                     ledger_record_boat_id(run_id, mb.id)
                     record_attempt_boat(run_id, aid, mb.id)
                 }
-                let _ = boat_stop_and_delete(mb.id)
+                let _ = boat_stop_and_delete(mb.id, true)
             }
         }
     } else {
         for b in known {
-            if !boat_confirm_deleted(b) { let _ = boat_stop_and_delete(b) }
+            if !boat_confirm_deleted(b) { let _ = boat_stop_and_delete(b, true) }
         }
     }
 }
