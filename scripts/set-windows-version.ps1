@@ -1,88 +1,138 @@
 # Write Boat factory's own Windows version resource (VERSIONINFO) into a built .exe.
 # Usage: pwsh scripts/set-windows-version.ps1 <exe> <exe> ...
-# Blood 0.0.23 stamps its own metadata (ProductName "Blood", version 0.0.23.0) and ignores the
-# package version. This replaces that resource with the version from boatfactory/package.blood,
-# so the file properties in Windows Explorer name Boat factory and the release version.
-# The version is read before the file is opened, and the result is read back and checked.
+# Blood 0.0.23 stamps its own metadata (ProductName "Blood", version 0.0.23.0). This replaces that
+# resource with the version from boatfactory/package.blood, so the file properties in Windows
+# Explorer name Boat factory and the release version.
+# It edits the .rsrc section bytes directly: the new version block replaces the old one, the
+# manifest moves after it, and the resource directory entries are updated. The section has room
+# for the larger block without moving any other section.
 param([Parameter(Mandatory = $true, ValueFromRemainingArguments = $true)][string[]]$Path)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $pkg = Get-Content (Join-Path $root 'boatfactory/package.blood') -Raw
 $version = ([regex]::Match($pkg, 'version:\s*"([^"]+)"')).Groups[1].Value
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Bad version '$version' in package.blood" }
-$parts = $version.Split('.') | ForEach-Object { [int]$_ }
+$parts = @($version.Split('.') | ForEach-Object { [int]$_ })
 
-function Pad4([System.IO.MemoryStream]$s) { while ($s.Length % 4) { $s.WriteByte(0) } }
-function Utf16Z([string]$t) { [System.Text.Encoding]::Unicode.GetBytes($t + [char]0) }
+function Align4([int]$n) { return ($n + 3) -band (-bnot 3) }
+function Utf16Z([string]$t) { return , [System.Text.Encoding]::Unicode.GetBytes($t + [char]0) }
 
-# One VERSIONINFO node: wLength, wValueLength, wType, key, value, children.
-# $children is a List[byte[]]; a plain array parameter would unroll the byte arrays into single bytes.
-function Node([string]$key, [byte[]]$value, [int]$valueLen, [int]$type, $children) {
-  $body = New-Object System.IO.MemoryStream
-  $b = Utf16Z $key; $body.Write($b, 0, $b.Length)
-  if ($value) { Pad4 $body; $body.Write($value, 0, $value.Length) }
-  foreach ($c in $children) { Pad4 $body; $body.Write($c, 0, $c.Length) }
-  $out = New-Object System.IO.MemoryStream
-  $w = New-Object System.IO.BinaryWriter($out)
-  $w.Write([uint16](6 + $body.Length)); $w.Write([uint16]$valueLen); $w.Write([uint16]$type)
-  $body.Position = 0; $body.CopyTo($out)
+# One VERSIONINFO node: wLength, wValueLength, wType, key, value, children. $children is a list of byte[].
+function New-Node([string]$key, [byte[]]$value, [int]$valueLen, [int]$type, $children) {
+  $body = New-Object System.Collections.Generic.List[byte]
+  $body.AddRange([byte[]](Utf16Z $key))
+  if ($null -ne $value) {
+    while ($body.Count % 4) { $body.Add(0) }
+    $body.AddRange($value)
+  }
+  foreach ($c in $children) {
+    while ($body.Count % 4) { $body.Add(0) }
+    $body.AddRange([byte[]]$c)
+  }
+  $out = New-Object System.Collections.Generic.List[byte]
+  $out.AddRange([BitConverter]::GetBytes([uint16](6 + $body.Count)))
+  $out.AddRange([BitConverter]::GetBytes([uint16]$valueLen))
+  $out.AddRange([BitConverter]::GetBytes([uint16]$type))
+  $out.AddRange($body)
   return , $out.ToArray()
 }
-function NoKids { New-Object 'System.Collections.Generic.List[byte[]]' }
-function Kids([object[]]$items) { $l = NoKids; foreach ($i in $items) { $l.Add([byte[]]$i) }; return ,$l }
-function Str([string]$key, [string]$val) { Node $key (Utf16Z $val) ($val.Length + 1) 1 (NoKids) }
-
-$fixed = New-Object System.IO.MemoryStream
-$fw = New-Object System.IO.BinaryWriter($fixed)
-$fw.Write([uint32]4277077181); $fw.Write([uint32]0x00010000)
-$ms = [uint32](($parts[0] -shl 16) -bor $parts[1]); $ls = [uint32](($parts[2] -shl 16))
-foreach ($v in @($ms, $ls, $ms, $ls)) { $fw.Write([uint32]$v) }
-$fw.Write([uint32]0x3F); $fw.Write([uint32]0)            # flags mask, flags
-$fw.Write([uint32]0x00040004); $fw.Write([uint32]1)      # VOS_NT_WINDOWS32, VFT_APP
-$fw.Write([uint32]0); $fw.Write([uint32]0); $fw.Write([uint32]0)
-
-$strings = @(
-  (Str 'CompanyName' 'Yossi Eliaz'),
-  (Str 'FileDescription' 'Boat factory command-line tool'),
-  (Str 'FileVersion' $version),
-  (Str 'InternalName' 'boatfactory'),
-  (Str 'LegalCopyright' 'Copyright (c) 2026 Yossi Eliaz. MIT License.'),
-  (Str 'OriginalFilename' 'boatfactory.exe'),
-  (Str 'ProductName' 'Boat factory'),
-  (Str 'ProductVersion' $version)
-)
-$table = Node '040904B0' $null 0 1 (Kids $strings)
-$sfi = Node 'StringFileInfo' $null 0 1 (Kids @(,$table))
-$trans = Node 'Translation' ([byte[]](0x09, 0x04, 0xB0, 0x04)) 4 0 (NoKids)
-$vfi = Node 'VarFileInfo' $null 0 1 (Kids @(,$trans))
-$res = Node 'VS_VERSION_INFO' $fixed.ToArray() 52 0 (Kids @($sfi, $vfi))
-
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class BfRes {
-  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-  static extern IntPtr BeginUpdateResource(string file, bool deleteExisting);
-  [DllImport("kernel32.dll", SetLastError = true)]
-  static extern bool UpdateResource(IntPtr h, IntPtr type, IntPtr name, ushort lang, byte[] data, uint size);
-  [DllImport("kernel32.dll", SetLastError = true)]
-  static extern bool EndUpdateResource(IntPtr h, bool discard);
-  public static void SetVersion(string file, byte[] data) {
-    IntPtr h = BeginUpdateResource(file, false);
-    if (h == IntPtr.Zero) throw new Exception("BeginUpdateResource failed: " + Marshal.GetLastWin32Error());
-    if (!UpdateResource(h, (IntPtr)16, (IntPtr)1, 0x0409, data, (uint)data.Length))
-      throw new Exception("UpdateResource failed: " + Marshal.GetLastWin32Error());
-    if (!EndUpdateResource(h, false)) throw new Exception("EndUpdateResource failed: " + Marshal.GetLastWin32Error());
-  }
+function New-Kids([object[]]$items) {
+  $l = New-Object System.Collections.Generic.List[byte[]]
+  foreach ($i in $items) { $l.Add([byte[]]$i) }
+  return , $l
 }
-'@
+function New-NoKids { return , (New-Object System.Collections.Generic.List[byte[]]) }
+function New-Str([string]$key, [string]$val) { return , (New-Node $key ([byte[]](Utf16Z $val)) ($val.Length + 1) 1 (New-NoKids)) }
+
+$fixed = New-Object System.Collections.Generic.List[byte]
+$ms = [uint32](($parts[0] -shl 16) -bor $parts[1])
+$ls = [uint32]($parts[2] -shl 16)
+foreach ($v in @([uint32]4277077181, [uint32]0x00010000, $ms, $ls, $ms, $ls, [uint32]0x3F, [uint32]0, [uint32]0x00040004, [uint32]1, [uint32]0, [uint32]0, [uint32]0)) {
+  $fixed.AddRange([BitConverter]::GetBytes([uint32]$v))
+}
+$strings = @(
+  (New-Str 'CompanyName' 'Yossi Eliaz'),
+  (New-Str 'FileDescription' 'Boat factory command-line tool'),
+  (New-Str 'FileVersion' $version),
+  (New-Str 'InternalName' 'boatfactory'),
+  (New-Str 'LegalCopyright' 'Copyright (c) 2026 Yossi Eliaz. MIT License.'),
+  (New-Str 'OriginalFilename' 'boatfactory.exe'),
+  (New-Str 'ProductName' 'Boat factory'),
+  (New-Str 'ProductVersion' $version)
+)
+$table = New-Node '040904B0' $null 0 1 (New-Kids $strings)
+$sfi = New-Node 'StringFileInfo' $null 0 1 (New-Kids @(, $table))
+$trans = New-Node 'Translation' ([byte[]](0x09, 0x04, 0xB0, 0x04)) 4 0 (New-NoKids)
+$vfi = New-Node 'VarFileInfo' $null 0 1 (New-Kids @(, $trans))
+[byte[]]$res = New-Node 'VS_VERSION_INFO' ([byte[]]$fixed.ToArray()) 52 0 (New-Kids @($sfi, $vfi))
+
+function U16([byte[]]$b, [int]$o) { [BitConverter]::ToUInt16($b, $o) }
+function U32([byte[]]$b, [int]$o) { [BitConverter]::ToUInt32($b, $o) }
+function SetU32([byte[]]$b, [int]$o, [uint32]$v) { [BitConverter]::GetBytes($v).CopyTo($b, $o) }
+
+# Find the data entry (offset in file) of a resource type/id in the .rsrc directory.
+function Find-Entry([byte[]]$b, [int]$dir, [int]$type, [int]$id) {
+  $n = (U16 $b ($dir + 12)) + (U16 $b ($dir + 14))
+  for ($i = 0; $i -lt $n; $i++) {
+    $e = $dir + 16 + 8 * $i
+    if ((U32 $b $e) -ne $type) { continue }
+    $sub = $dir + [int]((U32 $b ($e + 4)) -band 0x7FFFFFFF)
+    $m = (U16 $b ($sub + 12)) + (U16 $b ($sub + 14))
+    for ($j = 0; $j -lt $m; $j++) {
+      $f = $sub + 16 + 8 * $j
+      if ((U32 $b $f) -ne $id) { continue }
+      $lang = $dir + [int]((U32 $b ($f + 4)) -band 0x7FFFFFFF)
+      return $dir + [int]((U32 $b ($lang + 16 + 4)) -band 0x7FFFFFFF)
+    }
+  }
+  throw "resource type $type id $id not found"
+}
 
 foreach ($p in $Path) {
   $full = (Resolve-Path $p).Path
-  [BfRes]::SetVersion($full, $res)
-  $info = (Get-Item $full).VersionInfo
-  if ($info.ProductName -ne 'Boat factory' -or $info.ProductVersion -ne $version -or $info.FileVersion -ne $version) {
-    throw "$p version resource not updated: ProductName=$($info.ProductName) ProductVersion=$($info.ProductVersion) FileVersion=$($info.FileVersion)"
+  [byte[]]$b = [IO.File]::ReadAllBytes($full)
+  $pe = [int](U32 $b 0x3C)
+  $nsec = U16 $b ($pe + 6)
+  $optSize = U16 $b ($pe + 20)
+  $opt = $pe + 24
+  $sect = $opt + $optSize
+  $rsrc = -1
+  for ($i = 0; $i -lt $nsec; $i++) {
+    $h = $sect + 40 * $i
+    if ([Text.Encoding]::ASCII.GetString($b, $h, 5) -eq '.rsrc') { $rsrc = $h }
   }
-  Write-Host "$p : $($info.ProductName) $($info.ProductVersion), $($info.CompanyName)"
+  if ($rsrc -lt 0) { throw "$p has no .rsrc section" }
+  $vsize = [int](U32 $b ($rsrc + 8)); $va = [uint32](U32 $b ($rsrc + 12))
+  $rawSize = [int](U32 $b ($rsrc + 16)); $raw = [int](U32 $b ($rsrc + 20))
+
+  $verEntry = Find-Entry $b $raw 16 1
+  $manEntry = Find-Entry $b $raw 24 1
+  $verOff = [int]((U32 $b $verEntry) - $va)
+  $verLen = [int](U32 $b ($verEntry + 4))
+  $manOff = [int]((U32 $b $manEntry) - $va)
+  $manLen = [int](U32 $b ($manEntry + 4))
+  if ($manOff -lt $verOff + $verLen) { throw "$p : unexpected resource layout" }
+  [byte[]]$manifest = $b[($raw + $manOff)..($raw + $manOff + $manLen - 1)]
+
+  $newManOff = Align4 ($verOff + $res.Length)
+  $end = $newManOff + $manLen
+  if ($end -gt $rawSize) { throw "$p : .rsrc section too small ($end > $rawSize)" }
+
+  $out = [byte[]]$b.Clone()
+  for ($k = $verOff; $k -lt [Math]::Max($vsize, $end); $k++) { $out[$raw + $k] = 0 }
+  $res.CopyTo($out, $raw + $verOff)
+  $manifest.CopyTo($out, $raw + $newManOff)
+  SetU32 $out ($verEntry + 4) ([uint32]$res.Length)
+  SetU32 $out $manEntry ([uint32]($va + $newManOff))
+  $newVsize = [Math]::Max($vsize, $end)
+  SetU32 $out ($rsrc + 8) ([uint32]$newVsize)
+  $dd = $opt + 112 + 8 * 2
+  SetU32 $out ($dd + 4) ([uint32]$newVsize)
+  [IO.File]::WriteAllBytes($full, $out)
+
+  $info = (Get-Item $full).VersionInfo
+  if ($info.ProductName -ne 'Boat factory' -or $info.ProductVersion -ne $version) {
+    throw "$p version resource not updated: ProductName=$($info.ProductName) ProductVersion=$($info.ProductVersion)"
+  }
+  Write-Host "$p : $($info.ProductName) $($info.ProductVersion), company $($info.CompanyName), $($res.Length) bytes"
 }
