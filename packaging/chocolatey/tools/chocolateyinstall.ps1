@@ -6,7 +6,7 @@ $toolsDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $packageArgs = @{
   packageName   = $env:ChocolateyPackageName
   fileFullPath  = Join-Path $toolsDir 'boatfactory.exe'
-  url64bit      = 'https://github.com/zozo123/boat-factory/releases/download/v12.4.0/boatfactory-windows-amd64.exe'
+  url64bit      = 'https://github.com/zozo123/boat-factory/releases/download/v12.5.0/boatfactory-windows-amd64.exe'
   checksum64    = 'CHECKSUM_WINDOWS_AMD64'
   checksumType64 = 'sha256'
 }

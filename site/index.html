@@ -152,74 +152,36 @@
 
     <section id="install">
       <h2>Install Boat factory</h2>
-      <p>Choose one way to install the command-line tool. Live runs need Git to track changes and a <code>BOAT_API_KEY</code> from <a href="https://boat.dev">boat.dev</a>. Use <code>boatfactory version</code> to check that you have v12.4.0.</p>
-      <div class="install-list">
-        <div class="install-row">
-          <strong>macOS / Linux</strong>
-          <code>curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh</code>
-          <button class="copy-btn" type="button" hidden>Copy</button>
-        </div>
-        <div class="install-row">
-          <strong>PowerShell</strong>
-          <code>irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex</code>
-          <button class="copy-btn" type="button" hidden>Copy</button>
-        </div>
-        <div class="install-row">
-          <strong>Homebrew</strong>
-          <code>brew install zozo123/tap/boatfactory</code>
-          <button class="copy-btn" type="button" hidden>Copy</button>
-        </div>
-        <div class="install-row">
-          <strong>npm</strong>
-          <code>npx boatfactory</code>
-          <button class="copy-btn" type="button" hidden>Copy</button>
-        </div>
-        <div class="install-row">
-          <strong>Scoop</strong>
-          <code>scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket; scoop install boatfactory</code>
-          <button class="copy-btn" type="button" hidden>Copy</button>
-        </div>
-        <div class="install-row">
-          <strong>Nix</strong>
-          <code>nix run --no-write-lock-file github:zozo123/boat-factory -- version</code>
-          <button class="copy-btn" type="button" hidden>Copy</button>
-        </div>
-        <div class="install-row">
-          <strong>GitHub release</strong>
-          <code>curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-amd64</code>
-          <button class="copy-btn" type="button" hidden>Copy</button>
-        </div>
-        <div class="install-row">
-          <strong>Docker</strong>
-          <code>docker run --rm ghcr.io/zozo123/boatfactory version</code>
-          <button class="copy-btn" type="button" hidden>Copy</button>
-        </div>
-        <div class="install-row">
-          <strong>mise</strong>
-          <code>mise use -g github:zozo123/boat-factory</code>
-          <button class="copy-btn" type="button" hidden>Copy</button>
-        </div>
-        <div class="install-row">
-          <strong>GitHub Actions</strong>
-          <code>uses: zozo123/setup-boatfactory@v1</code>
-          <button class="copy-btn" type="button" hidden>Copy</button>
-        </div>
-        <div class="install-row">
-          <strong>aqua</strong>
-          <span>Package proposed in <a href="https://github.com/aquaproj/aqua-registry/pull/67302">aqua-registry#67302</a>.</span>
-          <span class="badge coming">Pending</span>
-        </div>
-        <div class="install-row">
-          <strong>winget</strong>
-          <span><code>winget install --id Zozo123.Boatfactory --exact</code>. Pending Microsoft review.</span>
-          <span class="badge coming">Pending</span>
-        </div>
-        <div class="install-row">
-          <strong>AUR</strong>
-          <span>Arch Linux package is prepared in <code>packaging/aur</code> and is not published yet.</span>
-          <span class="badge coming">Coming</span>
-        </div>
+      <p>Choose one way to install the command-line tool. Every live channel installs the latest release. Live runs need Git to track changes and a <code>BOAT_API_KEY</code> from <a href="https://boat.dev">boat.dev</a>. Run <code>boatfactory version</code> to check what you installed.</p>
+      <div class="table-scroll" tabindex="0">
+        <table class="install-table">
+          <thead><tr><th>Channel</th><th>Command</th><th>Status</th></tr></thead>
+          <tbody>
+          <tr><td>macOS / Linux installer</td><td><code>curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh</code></td><td>Live</td></tr>
+          <tr><td>Windows PowerShell installer</td><td><code>irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex</code></td><td>Live</td></tr>
+          <tr><td>Homebrew (macOS, Linux)</td><td><code>brew install zozo123/tap/boatfactory</code></td><td>Live</td></tr>
+          <tr><td>npm</td><td><code>npx boatfactory</code></td><td>Live</td></tr>
+          <tr><td>Scoop (Windows)</td><td><code>scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket; scoop install boatfactory</code></td><td>Live</td></tr>
+          <tr><td>Nix</td><td><code>nix run --no-write-lock-file github:zozo123/boat-factory -- version</code></td><td>Live</td></tr>
+          <tr><td>Docker</td><td><code>docker run --rm ghcr.io/zozo123/boatfactory version</code></td><td>Live</td></tr>
+          <tr><td>mise</td><td><code>mise use -g github:zozo123/boat-factory</code></td><td>Live</td></tr>
+          <tr><td>GitHub Actions</td><td><code>uses: zozo123/setup-boatfactory@v1</code></td><td>Live</td></tr>
+          <tr><td>GitHub release</td><td><a href="https://github.com/zozo123/boat-factory/releases/latest">latest release</a></td><td>Live</td></tr>
+          <tr><td>Chocolatey (Windows)</td><td><code>choco install boatfactory</code></td><td>Waiting for moderation</td></tr>
+          <tr><td>winget (Windows)</td><td><code>winget install --id Zozo123.Boatfactory --exact</code></td><td>Waiting for review</td></tr>
+          <tr><td>aqua</td><td>Proposed in <a href="https://github.com/aquaproj/aqua-registry/pull/67302">aqua-registry#67302</a></td><td>Waiting for review</td></tr>
+          <tr><td>AUR (Arch Linux)</td><td><code>boatfactory-bin</code></td><td>Prepared, not published yet</td></tr>
+          </tbody>
+        </table>
       </div>
+      <h3 id="verify">Verify a download</h3>
+      <p>Each release is built by GitHub Actions from its Git tag. Each binary gets a build provenance attestation, a signed statement from GitHub naming the workflow, commit, and tag that built it. A checksum is a SHA-256 fingerprint of a file.</p>
+      <pre><code># Check the checksum against the release list
+sha256sum -c checksums.txt --ignore-missing      # macOS: shasum -a 256 -c checksums.txt
+
+# Check that GitHub built this exact file from this repository
+gh attestation verify boatfactory-linux-amd64 --repo zozo123/boat-factory</code></pre>
+      <p><code>checksums.txt</code> and <code>SHA256SUMS</code> hold the same list. The installers, npm, Homebrew, Scoop, and the GitHub Action already check <code>checksums.txt</code>. The Windows binaries are not code-signed, so a few antivirus engines on VirusTotal, a site that scans files with many antivirus engines, may flag them by guesswork. The checksum and attestation show the file is the one this repository built.</p>
       <h3>Manual downloads</h3>
       <p>Pick a file from the <a href="https://github.com/zozo123/boat-factory/releases/latest">latest GitHub release</a>. Verify it against <code>checksums.txt</code>, rename it to <code>boatfactory</code> (<code>boatfactory.exe</code> on Windows), and put it on your <code>PATH</code>, the folders your terminal searches for commands.</p>
       <div class="table-scroll" tabindex="0">

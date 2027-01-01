@@ -52,8 +52,37 @@ if upstream ""; then initial=0; else initial=1; fi
 if [ "$initial" = 1 ]; then
   pending=$(open_prs)
   if [ -n "$pending" ]; then
-    echo "::notice::The initial WinGet submission is still awaiting review; not opening a duplicate new-package PR:"
-    printf '%s\n' "$pending"
+    # Update the pending new-package PR in place, so it offers the latest release when reviewed.
+    count=$(printf '%s\n' "$pending" | wc -l)
+    branch=$(printf '%s\n' "$pending" | head -1 | cut -f1)
+    pr=$(printf '%s\n' "$pending" | head -1 | cut -f3)
+    if [ "$count" -ne 1 ] || [ -z "$branch" ]; then
+      echo "::notice::The initial WinGet submission is still awaiting review; not changing it:"
+      printf '%s\n' "$pending"
+      exit 0
+    fi
+    sh "$(dirname "$0")/bump-packages.sh" "$tag" "$tmp/out"
+    fork="$user/winget-pkgs"
+    gh api -X POST "repos/$fork/merge-upstream" -f branch=master >/dev/null 2>&1 || true
+    head_sha=$(gh api "repos/$fork/git/ref/heads/$branch" --jq .object.sha)
+    base_tree=$(gh api "repos/$fork/git/commits/$head_sha" --jq .tree.sha)
+    entries=$(mktemp)
+    for f in "$tmp"/out/winget/*; do
+      jq -n --arg path "manifests/z/Zozo123/Boatfactory/$version/$(basename "$f")" --rawfile content "$f" '{path:$path,mode:"100644",type:"blob",content:$content}'
+    done > "$entries"
+    for d in $(gh api "repos/$fork/contents/manifests/z/Zozo123/Boatfactory?ref=$branch" --jq '.[].path'); do
+      if [ "$d" != "manifests/z/Zozo123/Boatfactory/$version" ]; then
+        for f in $(gh api "repos/$fork/contents/$d?ref=$branch" --jq '.[].path'); do
+          jq -n --arg path "$f" '{path:$path,mode:"100644",type:"blob",sha:null}'
+        done >> "$entries"
+      fi
+    done
+    newtree=$(jq -s --arg base "$base_tree" '{base_tree:$base,tree:.}' "$entries" | gh api -X POST "repos/$fork/git/trees" --input - --jq .sha)
+    if [ "$newtree" = "$base_tree" ]; then echo "WinGet PR already offers $version: $pr"; exit 0; fi
+    commit=$(jq -n --arg message "Zozo123.Boatfactory $version" --arg tree "$newtree" --arg parent "$head_sha" '{message:$message,tree:$tree,parents:[$parent]}' | gh api -X POST "repos/$fork/git/commits" --input - --jq .sha)
+    gh api -X PATCH "repos/$fork/git/refs/heads/$branch" -f sha="$commit" -F force=false >/dev/null
+    gh pr edit "$pr" --repo microsoft/winget-pkgs --title "New package: Zozo123.Boatfactory version $version" >/dev/null || true
+    echo "Updated pending WinGet PR to $version: $pr"
     exit 0
   fi
 fi

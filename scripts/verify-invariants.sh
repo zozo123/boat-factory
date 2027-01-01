@@ -109,7 +109,7 @@ fi
 # only because they download and verify the CLI before it is installed; they are not product code.
 # scripts/bump-packages.sh is a maintainer script that updates the Homebrew and Scoop packages.
 # scripts/check-site.sh checks the static documentation site. It is not product code.
-bad_scripts=$(git -C "$ROOT" ls-files --cached --others --exclude-standard | grep -E '\.(sh|ps1)$' | grep -vxF -e install.sh -e install.ps1 -e scripts/verify-invariants.sh -e scripts/bump-packages.sh -e scripts/submit-winget.sh -e scripts/check-site.sh -e packaging/chocolatey/tools/chocolateyinstall.ps1 -e scripts/pack-chocolatey.ps1 || true)
+bad_scripts=$(git -C "$ROOT" ls-files --cached --others --exclude-standard | grep -E '\.(sh|ps1)$' | grep -vxF -e install.sh -e install.ps1 -e scripts/verify-invariants.sh -e scripts/bump-packages.sh -e scripts/submit-winget.sh -e scripts/check-site.sh -e packaging/chocolatey/tools/chocolateyinstall.ps1 -e scripts/pack-chocolatey.ps1 -e scripts/set-windows-version.ps1 || true)
 if [ -n "$bad_scripts" ]; then
   echo "FAIL: unexpected script(s): $bad_scripts" >&2
   exit 1
