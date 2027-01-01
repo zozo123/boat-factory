@@ -1,0 +1,13 @@
+{
+  "name": "boat-factory-diagrams",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build-scenes.js && node export.js"
+  },
+  "dependencies": {
+    "@excalidraw/excalidraw": "0.18.0",
+    "esbuild": "0.25.12",
+    "puppeteer-core": "24.15.0"
+  }
+}

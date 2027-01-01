@@ -66,7 +66,12 @@
     <h2>What a grid means here</h2>
     <p>A <strong>compute grid</strong> splits work that does not need the jobs to talk to each other. Each job runs on its own machine. When the job finishes, that machine can be deleted. This is often called <strong>embarrassingly parallel</strong> work: the jobs do not share memory, so adding machines adds capacity.</p>
     <figure class="figure">
-      <img src="../img/grid-flow.svg" width="920" height="220" alt="A job queue fans out to several Boats. Results are collected, checked if needed, and the Boats are deleted.">
+      <picture data-diagram="grid">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/grid-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/grid-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/grid-desktop-dark.svg">
+        <img src="../diagrams/svg/grid-desktop-light.svg" alt="A job queue fans out to one Boat per job. Results are collected and the Boats are deleted. This is a pattern, not a shipped command.">
+      </picture>
       <figcaption>One job per Boat. Collect the results, then delete the Boats.</figcaption>
     </figure>
 

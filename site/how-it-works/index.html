@@ -63,49 +63,84 @@
     <h2>The one run loop</h2>
     <p>You give the CLI a repository, a task, and a test command. The run writes a patch, checks it, and holds it if the checks pass. A failed check can start another round. A clean pass uses 4 Boats: 1 writer, 1 first checker, and 2 final checkers.</p>
     <figure class="figure">
-      <img src="../img/flow-loop.svg" width="920" height="220" alt="Flow: task, writer Boat, checker Boat, pass or fail, two final checks, then a person approves.">
+      <picture data-diagram="core-loop">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/core-loop-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/core-loop-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/core-loop-desktop-dark.svg">
+        <img src="../diagrams/svg/core-loop-desktop-light.svg" alt="Task, then a writer Boat, then a separate checker Boat, then two final checks, then a person approves.">
+      </picture>
       <figcaption>The one run loop. Effort <code>low</code> and <code>normal</code> use width <code>[1]</code>. Effort <code>max</code> uses <code>[1,4,2,1]</code> and is marked unproven.</figcaption>
     </figure>
 
     <h2>Writer and checker Boats</h2>
     <p>The writer Boat is where the harness edits code. The checker Boat is a different machine. It applies the patch to a clean checkout and runs your test command. The checker starts with <code>noEnv=true</code>, which means no API keys or secrets are injected.</p>
     <figure class="figure">
-      <img src="../img/flow-writer-checker.svg" width="860" height="260" alt="Writer Boat writes a patch. A separate checker Boat with no secrets runs the tests.">
+      <picture data-diagram="writer-checker">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/writer-checker-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/writer-checker-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/writer-checker-desktop-dark.svg">
+        <img src="../diagrams/svg/writer-checker-desktop-light.svg" alt="The writer Boat makes a patch. A separate checker Boat runs the tests.">
+      </picture>
       <figcaption>The writer cannot grade its own work. The checker is a separate Boat.</figcaption>
     </figure>
 
     <h2>Handoff note</h2>
     <p>If an attempt fails, the writer can leave a short <strong>handoff note</strong>: what broke, and what to try next. The next writer sees that note as untrusted text. It cannot skip the checker or the human gate.</p>
     <figure class="figure">
-      <img src="../img/flow-handoff.svg" width="860" height="200" alt="A failed attempt writes a sanitized handoff note that the next writer reads as a clue.">
+      <picture data-diagram="handoff">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/handoff-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/handoff-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/handoff-desktop-dark.svg">
+        <img src="../diagrams/svg/handoff-desktop-light.svg" alt="A failed check writes a handoff note that the next writer reads.">
+      </picture>
       <figcaption>Handoff notes are capped and sanitized. They are clues, not instructions.</figcaption>
     </figure>
 
     <h2>Infra retry</h2>
     <p>An <strong>infra retry</strong> is a retry after a writer limit, stall, crash, or timeout. Boat factory retries the same writer on the same Boat up to 3 times. Missing keys and 401/403 auth errors are not retried. Infra retries do not count as a quality round. A <strong>stall</strong> is no output or progress for <code>--stall-seconds</code> (default 480 seconds on v12.3.0).</p>
     <figure class="figure">
-      <img src="../img/flow-retry.svg" width="860" height="230" alt="On limit, stall, crash, or timeout, the same writer retries on the same Boat up to three times.">
+      <picture data-diagram="retry-backup">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/retry-backup-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/retry-backup-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/retry-backup-desktop-dark.svg">
+        <img src="../diagrams/svg/retry-backup-desktop-light.svg" alt="A slow or failed writer can retry on the same Boat, or a backup writer can start. The first pass wins.">
+      </picture>
       <figcaption>Same-Boat infra retry. This rescued the 3 tasks that timed out on v10.1.</figcaption>
     </figure>
 
     <h2>The two final checks</h2>
     <p>The <strong>final gate</strong> boots two fresh checker Boats. Neither is the writer Boat. Both apply the same patch to a clean checkout and run your test command. Both must pass and must execute at least one real test. Edits to tests or CI files are refused.</p>
     <figure class="figure">
-      <img src="../img/flow-final.svg" width="860" height="230" alt="Two fresh checker Boats both apply the patch. Both must pass and run at least one test.">
+      <picture data-diagram="final-gate">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/final-gate-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/final-gate-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/final-gate-desktop-dark.svg">
+        <img src="../diagrams/svg/final-gate-desktop-light.svg" alt="Two fresh checker Boats both apply the patch. Both must pass.">
+      </picture>
       <figcaption>Two independent final checks. One passing checker is not enough.</figcaption>
     </figure>
 
     <h2>Human promote</h2>
     <p>A passing run is <strong>held</strong>. You read the patch with <code>boatfactory diff</code>. <code>promote</code> and <code>apply</code> require <code>--human-ok</code>. Apply writes the patch into the workspace and does not commit.</p>
     <figure class="figure">
-      <img src="../img/flow-promote.svg" width="860" height="200" alt="A held receipt is read by a person, then promoted and applied only with human OK.">
+      <picture data-diagram="promote">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/promote-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/promote-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/promote-desktop-dark.svg">
+        <img src="../diagrams/svg/promote-desktop-light.svg" alt="A person reads the receipt, approves with human-ok, then the patch is applied.">
+      </picture>
       <figcaption>A person approves the exact version that passed.</figcaption>
     </figure>
 
     <h2>Lesson memory from approved runs</h2>
     <p>After a person promotes a run, Boat factory can append one lesson line for that repository. Later writer prompts for the same repository can include the newest lessons, up to 1,500 characters, marked as untrusted notes. The README marks this feature unproven. Lessons never go to the checker.</p>
     <figure class="figure">
-      <img src="../img/flow-lessons.svg" width="860" height="200" alt="An approved run writes one lesson line that later writer prompts may read as untrusted notes.">
+      <picture data-diagram="lessons">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/lessons-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/lessons-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/lessons-desktop-dark.svg">
+        <img src="../diagrams/svg/lessons-desktop-light.svg" alt="An approved run writes one lesson that a later writer may read.">
+      </picture>
       <figcaption>Lesson memory from approved runs. Marked unproven in the repository.</figcaption>
     </figure>
   </main>

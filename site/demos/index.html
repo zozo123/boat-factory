@@ -65,6 +65,16 @@
     </div>
 
     <h2>60-second walkthrough</h2>
+    <figure class="figure">
+      <picture data-diagram="demos">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/demos-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/demos-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/demos-desktop-dark.svg">
+        <img src="../diagrams/svg/demos-desktop-light.svg" alt="Demo path: install, help, doctor, dry run, then held runs.">
+      </picture>
+      <figcaption>Install, help, doctor, a dry run, then the held-run replay.</figcaption>
+    </figure>
+
     <ol>
       <li>0–10s: download the Linux binary and run <code>boatfactory version</code>.</li>
       <li>10–20s: read <code>boatfactory --help</code>.</li>
