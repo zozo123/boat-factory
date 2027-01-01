@@ -64,16 +64,23 @@ pub struct Estimate {
 }
 
 pub fn estimate_budget(count: i64, sched: Vec<i64>, ttl: i64) -> Estimate {
-    let first = (2 + FINAL_GATE_BOATS) * count
+    let w0 = if sched.len() > 0 && sched[0] > 0 { sched[0] } else { 1 }
+    let first = (2 * w0 + FINAL_GATE_BOATS) * count
     let scheduled = schedule_boat_budget(sched) * count
     let maximum = scheduled + FINAL_GATE_BOATS * FINAL_RETRIES * count
     let quick = if ttl < 60 { ttl } else { 60 }
     Estimate { first: first, scheduled: scheduled, maximum: maximum, low_s: first * quick, high_s: maximum * ttl }
 }
 
-pub fn dry_plan(tasks: Vec<str>, rid: str, ws: WorkspaceInfo, verify: str, harness: str, effort: str, sched: Vec<i64>, size: str, ttl: i64, par: i64, wallet: str, preflight: str, as_json: bool) -> str needs { std.sys.Host } {
+pub fn dry_plan(tasks: Vec<str>, rid: str, ws: WorkspaceInfo, verify: str, harness: str, effort: str, sched: Vec<i64>, size: str, ttl: i64, par: i64, wallet: str, preflight: str, as_json: bool, swarm_boats: i64) -> str needs { std.sys.Host } {
     let n = tasks.len()
-    let budget = estimate_budget(n.to_i64(), sched, ttl)
+    let budget0 = estimate_budget(n.to_i64(), sched, ttl)
+    let budget = budget0
+    if swarm_boats > 0 {
+        budget.first = swarm_boats
+        if budget.scheduled < swarm_boats { budget.scheduled = swarm_boats }
+        budget.low_s = budget.first * (if ttl < 60 { ttl } else { 60 })
+    }
     let widths: Vec<str> = []
     for w in sched { widths.push("${w}") }
     let schedule = "[${std.text.join(widths, ", ")}]"
@@ -153,11 +160,11 @@ test "grid rows read receipt metrics and totals use elapsed wall time and combin
 test "dry plan explains assumptions, syntax, wallet and zero actual usage in both formats" {
     provide { std.sys.Host } {
         let ws = inspect_workspace(".")
-        let text = dry_plan(["Fix"], "r", ws, "git status", "codex", "max", [1,4,2,1], "large", 600, 2, "floor $5.00", "syntax OK", false)
+        let text = dry_plan(["Fix"], "r", ws, "git status", "codex", "max", [1,4,2,1], "large", 600, 2, "floor $5.00", "syntax OK", false, 0)
         assert text.contains("0 Boats created") && text.contains("Cost & Budget Estimate")
         assert text.contains("[1, 4, 2, 1]") && text.contains("4/34") && text.contains("240 to 22800")
         assert text.contains("$0.0048 to $0.456") && text.contains("floor $5.00") && text.contains("syntax OK")
-        let report = dry_plan(["Fix"], "r", ws, "git status", "codex", "normal", [1], "small", 600, 2, "offline", "syntax OK", true)
+        let report = dry_plan(["Fix"], "r", ws, "git status", "codex", "normal", [1], "small", 600, 2, "offline", "syntax OK", true, 0)
         let c = std.json.Cursor.new(std.bytes.of_str(report))
         assert c.bool_or("dry", false)? && c.i64_or("boats_created", -1)? == 0
         assert c.i64_or("max_boats", 0)? == 6 && c.i64_or("max_with_retries", 0)? == 10

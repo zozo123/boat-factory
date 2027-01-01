@@ -120,6 +120,19 @@
       <figcaption>A clean pass takes four Boats. <a href="../grid/">Run independent tasks together on the grid</a>.</figcaption>
     </figure>
 
+    <h2>Swarm and best-of-N</h2>
+    <p>A <strong>swarm</strong> splits one task into independent subtasks. Each subtask gets a writer Boat. Boat factory merges the patches into one change, then a separate checker tests that merged result. Use <code>--swarm</code>. Numbered or bulleted lines in the task become the subtasks. If the task has no list, a planner Boat proposes 2 to 5 subtasks.</p>
+    <p><strong>Best-of-N</strong> runs N writers on the same task. Each writer still has a separate checker. The run keeps the candidate whose independent check scores highest. It does not mix pieces from losing patches. Use <code>--best-of N</code> with N from 2 to 8.</p>
+    <div class="command">
+      <code id="swarm">boatfactory run "Fix add, mul, and greet" --swarm --workspace . --verify-cmd "pytest -q" --dry</code>
+      <button type="button" class="copy-btn" data-copy-target="swarm" aria-label="Copy swarm dry run command" hidden>Copy</button>
+    </div>
+    <div class="command">
+      <code id="bestof">boatfactory run "Fix the parser" --best-of 3 --workspace . --verify-cmd "pytest -q" --dry</code>
+      <button type="button" class="copy-btn" data-copy-target="bestof" aria-label="Copy best-of dry run command" hidden>Copy</button>
+    </div>
+    <p>Both flags belong to <code>boatfactory run</code>. A run starts at most 20 Boats. Two fresh final checkers still must pass. A person still reviews the held patch.</p>
+
     <h2>Writer and checker Boats</h2>
     <p>The writer Boat is where the coding agent edits code. The checker Boat is a different machine. It applies the patch to a fresh copy of the project and runs your test command. The checker starts with <code>noEnv=true</code>, which means no API keys or secrets are injected.</p>
     <figure class="figure">

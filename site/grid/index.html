@@ -85,6 +85,7 @@
       </div>
     </div>
     <p>The <code>--parallel 8</code> setting asks for eight tasks at once. Boat factory lowers the limit automatically to fit your account. Add <code>--dry</code> to <a href="../cost/">preview the budget</a> before you spend anything.</p>
+    <p>A grid runs independent tasks. For one large task, <code>--swarm</code> splits it into subtasks, merges the patches, and checks the merged result. <code>--best-of 3</code> runs three writers on the same task and keeps the best checked patch. Both stay on <code>boatfactory run</code> and start at most 20 Boats. See <a href="../how-it-works/">how a run works</a>.</p>
     <figure class="figure">
       <picture data-diagram="grid">
         <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/grid-mobile-dark.svg" width="320" height="360">

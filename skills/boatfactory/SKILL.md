@@ -11,7 +11,7 @@ Boatfactory is a Blood-only CLI for [Boat](https://boat.dev). Every task runs in
 
 ## Commands
 
-- `boatfactory run "<task>" --workspace <dir> --verify-cmd "<cmd>" [--effort low|normal|max] [--harnesses a,b]`
+- `boatfactory run "<task>" --workspace <dir> --verify-cmd "<cmd>" [--effort low|normal|max] [--harnesses a,b] [--swarm] [--best-of N]`
 - `boatfactory run "<task A>" "<task B>" --workspace <dir> --verify-cmd "<cmd>" [--parallel N]`
 - `boatfactory run --tasks <file> --workspace <dir> --verify-cmd "<cmd>" [--parallel N]`
 - `boatfactory diff <run-id>` — inspect held patch, `Original goal`, and `Conviction:` score

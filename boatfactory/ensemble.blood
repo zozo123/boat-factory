@@ -1,0 +1,319 @@
+namespace boatfactory
+
+// Swarm splits one task into independent subtasks. Best-of-N runs N writers on
+// the same task and keeps the candidate whose independent check scores highest.
+pub const MAX_RUN_BOATS: i64 = 20
+pub const MAX_SWARM_SUBTASKS: i64 = 5
+pub const MIN_BEST_OF: i64 = 2
+pub const MAX_BEST_OF: i64 = 8
+pub const FOLLOWUPS_JOB: str = "followups-3225"
+
+pub fn parse_best_of(raw: str) -> (i64, str) {
+    let t = raw.trim().clone()
+    if t == "" { return (1, "") }
+    if !valid_integer(t) { return (0, "--best-of needs a whole number") }
+    let n = parse_i64_or(t, 0)
+    if n < MIN_BEST_OF || n > MAX_BEST_OF {
+        return (0, "--best-of needs a whole number from ${MIN_BEST_OF} to ${MAX_BEST_OF}")
+    }
+    (n, "")
+}
+
+pub fn best_of_first_boats(n: i64) -> i64 {
+    2 * n + FINAL_GATE_BOATS
+}
+
+pub fn swarm_first_boats(subtasks: i64, planner: bool) -> i64 {
+    let n = subtasks
+    if n < 1 { n = 1 }
+    n + 1 + FINAL_GATE_BOATS + if planner { 1 } else { 0 }
+}
+
+fn numbered_item(line: str) -> str {
+    let t = line.trim().clone()
+    if t.starts_with("- ") { return t[2..t.len()].trim().clone() }
+    if t.starts_with("* ") { return t[2..t.len()].trim().clone() }
+    let b = std.bytes.of_str(t)
+    let i: u64 = 0
+    while i < b.len() && b[i] >= 48 && b[i] <= 57 { i += 1 }
+    if i == 0 || i >= b.len() { return "" }
+    if b[i] != 46 && b[i] != 41 { return "" }
+    i += 1
+    if i >= b.len() || (b[i] != 32 && b[i] != 9) { return "" }
+    t[i..t.len()].trim().clone()
+}
+
+// Numbered or bulleted lines in the task become independent subtasks.
+pub fn parse_listed_subtasks(task: str) -> Vec<str> {
+    let items: Vec<str> = []
+    for ln in normalize_lf(task).split("\n") {
+        let item = numbered_item(ln)
+        if item != "" { items.push(item) }
+    }
+    items
+}
+
+pub fn parse_planner_subtasks(text: str) -> Vec<str> {
+    let listed = parse_listed_subtasks(text)
+    if listed.len() >= 2 { return listed }
+    let items: Vec<str> = []
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(text.trim()))
+        if c.kind()? is std.json.Kind.Object {
+            let arr = parse_str_array(c, "subtasks")?
+            for s in arr {
+                let t = s.trim().clone()
+                if t != "" { items.push(t) }
+            }
+        }
+    } catch { std.json.Bad { .. } => () }
+    if items.len() >= 2 { return items }
+    let start: u64 = 0
+    let found = false
+    try { start = text.find("{\"subtasks\"")?; found = true } catch { std.NotFound { .. } => () }
+    if found {
+        let slice = text[start..text.len()].clone()
+        try {
+            let c = std.json.Cursor.new(std.bytes.of_str(slice))
+            if c.kind()? is std.json.Kind.Object {
+                let arr = parse_str_array(c, "subtasks")?
+                for s in arr {
+                    let t = s.trim().clone()
+                    if t != "" && !items.contains(t) { items.push(t) }
+                }
+            }
+        } catch { std.json.Bad { .. } => () }
+    }
+    items
+}
+
+pub fn cap_subtasks(items: Vec<str>) -> (Vec<str>, str) {
+    if items.len() < 2 { return ([], "swarm needs at least 2 independent subtasks") }
+    if items.len().to_i64() > MAX_SWARM_SUBTASKS {
+        return ([], "swarm allows at most ${MAX_SWARM_SUBTASKS} subtasks")
+    }
+    (items.clone(), "")
+}
+
+pub fn pick_best_attempt(attempts: Vec<AttemptResult>) -> AttemptResult {
+    let best = empty_attempt("")
+    let have = false
+    for a in attempts {
+        if !have {
+            best = a.clone()
+            have = true
+            continue
+        }
+        if a.passed && !best.passed { best = a.clone(); continue }
+        if !a.passed && best.passed { continue }
+        if a.has_score && (!best.has_score || a.score > best.score) { best = a.clone(); continue }
+        if a.has_score == best.has_score && a.score == best.score && a.passed == best.passed {
+            if best.patch.trim() == "" && a.patch.trim() != "" { best = a.clone() }
+        }
+    }
+    best
+}
+
+pub fn swarm_subtask_prompt(task: str, sub: str, idx: i64, total: i64, verify_cmd: str, base_sha: str, lessons: str) -> str {
+    let p = build_run_prompt(task, verify_cmd, base_sha, 0, 0, false, "", "", [], lessons)
+    p.push("\nSwarm subtask ${idx} of ${total}. Do only this part. Leave the other parts unchanged.\n")
+    p.push("Subtask:\n${sub}\n")
+    p
+}
+
+pub fn planner_prompt(task: str) -> str {
+    let p = "You are splitting one coding task into independent subtasks.\n"
+    p.push("Do not edit any files. Do not run git push.\n")
+    p.push("Write 2 to ${MAX_SWARM_SUBTASKS} subtasks, one per line, each starting with '- ', to ${HANDOFF_FILE}.\n")
+    p.push("End your final reply with one JSON object: {\"subtasks\": [\"<subtask>\", \"<subtask>\"]}\n")
+    p.push("\nTask:\n${task}\n")
+    p
+}
+
+fn copy_ws_file(src: str, dst: str) -> bool needs { std.sys.Fs } {
+    ensure_parent(dst)
+    let bytes = try { std.sys.Fs.read(src)? } catch { std.sys.IoError { .. } => return false }
+    try {
+        let fd = std.sys.Fs.open(dst, std.sys.OpenHow.Truncate)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, bytes)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+fn seed_merge_tree(ws: str, dest: str) -> str needs { std.sys.Process, std.sys.Fs } {
+    ensure_dir(dest)
+    let listed = run("git", ["-C", ws.clone(), "ls-files", "-co", "--exclude-standard"], "")
+    if !listed.ok { return "could not list workspace files for merge" }
+    for line in listed.stdout.split("\n") {
+        let f = if line.ends_with("\r") { line[0..line.len() - 1].clone() } else { line.clone() }
+        if f == "" { continue }
+        let src = std.path.join(ws, f)
+        if !exists(src) { continue }
+        if !copy_ws_file(src, std.path.join(dest, f)) { return "could not copy ${f} for merge" }
+    }
+    if !run("git", ["-C", dest.clone(), "init", "-q"], "").ok { return "could not init merge tree" }
+    let _ = run("git", ["-C", dest.clone(), "config", "user.email", "boat@boatfactory"], "")
+    let _ = run("git", ["-C", dest.clone(), "config", "user.name", "boatfactory"], "")
+    let _ = run("git", ["-C", dest.clone(), "config", "core.autocrlf", "false"], "")
+    if !run("git", ["-C", dest.clone(), "add", "-A"], "").ok { return "could not stage merge tree" }
+    if !run("git", ["-C", dest.clone(), "commit", "-q", "--allow-empty", "-m", "swarm-base"], "").ok {
+        return "could not commit merge tree"
+    }
+    ""
+}
+
+// Apply each subtask patch in order on a private copy of the workspace and return one combined diff.
+pub fn merge_patches(ws: str, patches: Vec<str>) -> (str, str) needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if patches.len() == 0 { return ("", "no patches to merge") }
+    let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+    let dir = std.path.join(scratch_temp_dir(), "bf-swarm-merge-${stamp}")
+    let err = seed_merge_tree(ws, dir)
+    if err != "" { remove_tree_quiet(dir); return ("", err) }
+    let i: u64 = 0
+    while i < patches.len() {
+        let p = patches[i].clone()
+        if p.trim() == "" { remove_tree_quiet(dir); return ("", "subtask ${i + 1} produced an empty patch") }
+        let (clean, _) = strip_scratch_from_patch(p)
+        let pp = std.path.join(dir, "sub-${i + 1}.patch")
+        if !write_text_file(pp, clean) { remove_tree_quiet(dir); return ("", "could not write subtask patch") }
+        let chk = run("git", ["-C", dir.clone(), "apply", "--check", pp.clone()], "")
+        if !chk.ok {
+            remove_tree_quiet(dir)
+            return ("", "could not merge subtask ${i + 1}: ${chk.stderr.trim()}")
+        }
+        let ap = run("git", ["-C", dir.clone(), "apply", pp.clone()], "")
+        if !ap.ok {
+            remove_tree_quiet(dir)
+            return ("", "could not merge subtask ${i + 1}: ${ap.stderr.trim()}")
+        }
+        i += 1
+    }
+    let _ = run("git", ["-C", dir.clone(), "add", "-A"], "")
+    let diff = run("git", ["-C", dir.clone(), "diff", "--cached", "HEAD"], "")
+    remove_tree_quiet(dir)
+    if !diff.ok { return ("", "could not read merged diff") }
+    let (clean, _) = strip_scratch_from_patch(diff.stdout)
+    if clean.trim() == "" { return ("", "merged patch is empty") }
+    (clean, "")
+}
+
+pub fn boat_is_protected_followup(labels_json: str) -> bool {
+    labels_json.contains("\"job\"") && labels_json.contains(FOLLOWUPS_JOB)
+}
+
+pub fn run_planner_split(
+    run_id: str, ws_b64: str, base_sha: str, task: str,
+    provider: str, model: str, harness: str, size: str, ttl: i64, stall_s: i64, floor: i64,
+) -> (Vec<str>, str, Vec<str>, Vec<str>, i64, i64, i64) needs { std.sys.Host, std.os.Libc } {
+    let created: Vec<str> = []
+    let stopped: Vec<str> = []
+    let wopts = default_boat_opts(false, "planner")
+    wopts.size = size.clone()
+    wopts.ttl = ttl
+    wopts.run_id = run_id.clone()
+    wopts.idempotency_key = run_boat_key(run_id, "planner")
+    let wc = boat_create_opts(wopts, floor)
+    if wc.error != "" { return ([], "planner create failed: ${wc.error}", created, stopped, 0, 0, 0) }
+    let id = wc.body.clone()
+    created.push(id.clone())
+    ledger_record_boat_id(run_id, id)
+    boat_progress(run_id, "", id, "created planner")
+    let t0 = now_unix_s()
+    let ready = boat_wait_ready(id)
+    if ready != "" {
+        if finish_boat(run_id, "", id) == "deleted" { stopped.push(id.clone()) }
+        return ([], "planner wait ready failed: ${ready}", created, stopped, 0, 0, now_unix_s() - t0)
+    }
+    let (uok, uerr, _) = upload_workspace_to_boat(id, ws_b64, base_sha, false)
+    if !uok {
+        if finish_boat(run_id, "", id) == "deleted" { stopped.push(id.clone()) }
+        return ([], "planner upload failed: ${uerr}", created, stopped, 0, 0, now_unix_s() - t0)
+    }
+    let turn = boat_prompt_turn(id, planner_prompt(task), provider, model, true, stall_s, DEFAULT_WRITER_WALL_S, "")
+    let note_r = boat_command(id, "d=/home/user/bf-repo/.boatfactory; if [ ! -L \"$$d\" ] && [ ! -L \"$$d/handoff.md\" ] && [ -f \"$$d/handoff.md\" ]; then cat \"$$d/handoff.md\"; fi 2>/dev/null || true", 15)
+    let note = if note_r.error == "" && note_r.exit_code == 0 { note_r.stdout.clone() } else { "" }
+    if finish_boat(run_id, "", id) == "deleted" { stopped.push(id.clone()) }
+    let boat_s = now_unix_s() - t0
+    if turn.failure_kind != "ok" {
+        return ([], "planner ${turn.failure_kind}: ${short(turn.error, 220)}", created, stopped, turn.tokens_in, turn.tokens_out, boat_s)
+    }
+    let items = parse_planner_subtasks("${note}\n${turn.reply}")
+    let (capped, err) = cap_subtasks(items)
+    if err != "" { return ([], err, created, stopped, turn.tokens_in, turn.tokens_out, boat_s) }
+    (capped, "", created, stopped, turn.tokens_in, turn.tokens_out, boat_s)
+}
+
+test "listed swarm subtasks parse numbered and bullet lines and reject a single item" {
+    let numbered = parse_listed_subtasks("Fix three bugs:\n1. add returns a+b\n2. mul returns a*b\n3. greet says hello\n")
+    assert numbered.len() == 3 && numbered[0] == "add returns a+b" && numbered[2] == "greet says hello"
+    let bullets = parse_listed_subtasks("- one\n- two\n")
+    assert bullets.len() == 2 && bullets[1] == "two"
+    let (ok, err) = cap_subtasks(numbered)
+    assert err == "" && ok.len() == 3
+    let (_, one) = cap_subtasks(["only"])
+    assert one.contains("at least 2")
+    let many: Vec<str> = ["a", "b", "c", "d", "e", "f"]
+    let (_, too) = cap_subtasks(many)
+    assert too.contains("at most")
+}
+
+test "planner JSON and best-of bounds stay inside the Boat cap" {
+    let parsed = parse_planner_subtasks("{\"subtasks\": [\"fix add\", \"fix mul\", \"fix greet\"]}")
+    assert parsed.len() == 3 && parsed[1] == "fix mul"
+    let (n, e) = parse_best_of("3")
+    assert e == "" && n == 3
+    assert parse_best_of("1").1 != ""
+    assert parse_best_of("9").1 != ""
+    assert parse_best_of("x").1 != ""
+    assert best_of_first_boats(3) == 8
+    assert best_of_first_boats(8) + 0 <= MAX_RUN_BOATS
+    assert swarm_first_boats(3, false) == 6
+    assert swarm_first_boats(5, true) <= MAX_RUN_BOATS
+}
+
+test "pick_best_attempt prefers a pass, then the higher independent-check score" {
+    let fail_hi = empty_attempt("a")
+    fail_hi.has_score = true
+    fail_hi.score = -1
+    fail_hi.patch = "diff a"
+    let fail_lo = empty_attempt("b")
+    fail_lo.has_score = true
+    fail_lo.score = -4
+    fail_lo.patch = "diff b"
+    let pass = empty_attempt("c")
+    pass.passed = true
+    pass.has_score = true
+    pass.score = 1000000
+    pass.patch = "diff c"
+    let picked = pick_best_attempt([fail_hi.clone(), pass.clone(), fail_lo.clone()])
+    assert picked.id == "c" && picked.passed
+    let better_fail = pick_best_attempt([fail_lo, fail_hi])
+    assert better_fail.id == "a" && better_fail.score == -1
+}
+
+test "merge_patches combines independent file edits into one diff" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.path.join(scratch_temp_dir(), "bf-merge-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
+        ensure_dir(dir)
+        assert run("git", ["-C", dir.clone(), "init", "-q"], "").ok
+        assert run("git", ["-C", dir.clone(), "config", "user.email", "t@t"], "").ok
+        assert run("git", ["-C", dir.clone(), "config", "user.name", "t"], "").ok
+        assert write_text_file(std.path.join(dir, "a.txt"), "one\n")
+        assert write_text_file(std.path.join(dir, "b.txt"), "two\n")
+        assert run("git", ["-C", dir.clone(), "add", "a.txt", "b.txt"], "").ok
+        assert run("git", ["-C", dir.clone(), "commit", "-q", "-m", "init"], "").ok
+        let p1 = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+ONE\n"
+        let p2 = "diff --git a/b.txt b/b.txt\n--- a/b.txt\n+++ b/b.txt\n@@ -1 +1 @@\n-two\n+TWO\n"
+        let (merged, err) = merge_patches(dir, [p1, p2])
+        assert err == ""
+        assert merged.contains("ONE") && merged.contains("TWO")
+        assert read_or(std.path.join(dir, "a.txt"), "") == "one\n"
+        remove_tree_quiet(dir)
+    }
+}
+
+test "followups-3225 label is treated as protected" {
+    assert boat_is_protected_followup("{\"job\":\"followups-3225\",\"managed-by\":\"boatfactory\"}")
+    assert !boat_is_protected_followup("{\"managed-by\":\"boatfactory\"}")
+}
