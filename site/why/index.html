@@ -17,13 +17,18 @@
   <meta name="twitter:title" content="Why Boat factory is worth it">
   <meta name="twitter:description" content="Separate checking, evidence you can audit, low maintenance, and a cheap sandbox per attempt.">
   <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <link rel="preload" href="../fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-400-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../css/site.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site">
     <div class="wrap bar">
-      <a class="brand" href="../">Boat factory</a>
+      <a class="brand" href="../">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#f0b429"/><path d="M10 40h44l-6 12H16z" fill="#0b3a4a"/><path d="M32 12v24" stroke="#0b3a4a" stroke-width="3"/><path d="M34 14l16 10H34z" fill="#0b3a4a"/></svg>
+        Boat factory
+      </a>
       <nav class="primary" aria-label="Primary">
         <a href="../">Home</a>
         <a href="../demos/">Demos</a>
@@ -37,9 +42,11 @@
       </nav>
     </div>
   </header>
-  <main id="main" class="wrap">
+  <div class="page-hero"><div class="wrap">
     <h1>Why it is worth it</h1>
     <p class="lede">Boat factory is useful when you want a coding agent to propose a patch, and you do not want that same agent to decide that the patch is good.</p>
+  </div></div>
+  <main id="main" class="wrap">
 
     <h2>Separate checking</h2>
     <p>The writer Boat produces a patch. Other Boats apply that patch to a clean checkout and run your test command. The writer does not grade its own work. Two final checkers must both pass.</p>
@@ -53,7 +60,7 @@
     <h2>A cheap sandbox per attempt</h2>
     <p>Each attempt gets its own Boat and then throws it away. The default size is <code>small</code>, listed at $0.018 per hour on boat.dev’s public pricing pages, billed per second. You pay for the time those sandboxes run, plus the model API. You do not keep a long-lived agent machine for each task.</p>
 
-    <p>See <a href="../results/">what the 15-task benchmark actually showed</a>, including the one remaining real failure, and <a href="../cost/">the cost estimate</a>.</p>
+    <p>See <a href="../results/">what the 15-task benchmark actually showed</a>, including the v12.3.0 result of 14 of 15 and the one remaining real failure, and <a href="../cost/">the cost estimate</a>.</p>
   </main>
   <footer class="site">
     <div class="wrap">

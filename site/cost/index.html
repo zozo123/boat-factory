@@ -17,13 +17,18 @@
   <meta name="twitter:title" content="Boat factory cost estimator">
   <meta name="twitter:description" content="Public boat.dev prices, Boat-seconds you enter, and a calculator labeled as an estimate.">
   <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <link rel="preload" href="../fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-400-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="../css/site.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site">
     <div class="wrap bar">
-      <a class="brand" href="../">Boat factory</a>
+      <a class="brand" href="../">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#f0b429"/><path d="M10 40h44l-6 12H16z" fill="#0b3a4a"/><path d="M32 12v24" stroke="#0b3a4a" stroke-width="3"/><path d="M34 14l16 10H34z" fill="#0b3a4a"/></svg>
+        Boat factory
+      </a>
       <nav class="primary" aria-label="Primary">
         <a href="../">Home</a>
         <a href="../demos/">Demos</a>
@@ -37,9 +42,11 @@
       </nav>
     </div>
   </header>
-  <main id="main" class="wrap">
+  <div class="page-hero"><div class="wrap">
     <h1>Cost</h1>
     <p class="lede"><strong>Boat-seconds</strong> are the total time Boats stay alive during a run. Boat bills that time per second. Model API charges are separate and are not estimated here.</p>
+  </div></div>
+  <main id="main" class="wrap">
 
     <h2>Public Boat prices</h2>
     <p>Source: <a href="https://docs.boat.dev/pricing">docs.boat.dev/pricing</a> and <a href="https://boat.dev/pricing">boat.dev/pricing</a>, read on 31 December 2026. You pay per second, only while a sandbox runs. A stopped sandbox costs no machine time.</p>
@@ -62,7 +69,9 @@
     <ul>
       <li>A clean pass uses 4 Boats. Effort <code>low</code> and <code>normal</code> budget 4 Boats. Effort <code>max</code> budgets 18 Boats and is unproven.</li>
       <li>Default Boat TTL is 600 seconds. That is a lifetime cap, not a measured runtime.</li>
-      <li>v12.0.0 created and cleaned 58 Boats on the 15-task benchmark.</li>
+      <li>v12.0.0 created and cleaned 58 Boats on the 15-task benchmark, with 1,612 seconds total elapsed.</li>
+      <li>v12.2 created 70 Boats, with 1,187 seconds total elapsed.</li>
+      <li>v12.3.0 created and cleaned 58 Boats, with 1,042 seconds total elapsed. Elapsed time is wall time for the benchmark, not Boat-seconds.</li>
       <li>The ROADMAP records the wallet unchanged at $69.32.</li>
       <li>The repository does not publish Boat-seconds for those 15 tasks, so this page does not invent a dollar cost per benchmark task.</li>
     </ul>

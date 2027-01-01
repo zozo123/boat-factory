@@ -1,19 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 200" role="img" aria-labelledby="ls-title ls-desc">
   <title id="ls-title">Lesson memory from approved runs</title>
   <desc id="ls-desc">After a person approves a run, one lesson line is saved for that repository. Later writer prompts for the same repository can include recent lessons as untrusted notes. This feature is marked unproven.</desc>
-  <rect width="860" height="200" fill="#fffdf8"/>
-  <g font-family="Inter, system-ui, sans-serif" fill="#1a2118" font-size="14">
-    <rect x="20" y="55" width="190" height="80" rx="10" fill="#efe6d6" stroke="#1f6b4a"/>
+  <rect width="860" height="200" fill="#f3fbf8"/>
+  <g font-family="Atkinson Hyperlegible, Segoe UI, sans-serif" fill="#10242c" font-size="14">
+    <rect x="20" y="55" width="190" height="80" rx="10" fill="#d5ebe4" stroke="#0b3a4a"/>
     <text x="115" y="88" text-anchor="middle">Approved run</text>
     <text x="115" y="110" text-anchor="middle" font-size="12">person passed --human-ok</text>
-    <path d="M210 95h40" stroke="#1f6b4a" stroke-width="2"/>
-    <rect x="250" y="55" width="220" height="80" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <path d="M210 95h40" stroke="#0b3a4a" stroke-width="2"/>
+    <rect x="250" y="55" width="220" height="80" rx="10" fill="#c9efd9" stroke="#0b3a4a"/>
     <text x="360" y="88" text-anchor="middle">One lesson line</text>
     <text x="360" y="110" text-anchor="middle" font-size="12">saved for this repo</text>
-    <path d="M470 95h40" stroke="#1f6b4a" stroke-width="2"/>
-    <rect x="510" y="55" width="320" height="80" rx="10" fill="#efe6d6" stroke="#1f6b4a"/>
+    <path d="M470 95h40" stroke="#0b3a4a" stroke-width="2"/>
+    <rect x="510" y="55" width="320" height="80" rx="10" fill="#d5ebe4" stroke="#0b3a4a"/>
     <text x="670" y="88" text-anchor="middle">Later writer prompt</text>
     <text x="670" y="110" text-anchor="middle" font-size="12">newest lessons, untrusted, 1,500 char cap</text>
-    <text x="430" y="175" text-anchor="middle" font-size="13" fill="#8a3b12">Marked unproven in the repository. Lessons never reach the checker.</text>
+    <text x="430" y="175" text-anchor="middle" font-size="13" fill="#c4511a">Marked unproven in the repository. Lessons never reach the checker.</text>
   </g>
 </svg>

@@ -1,26 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 220" role="img" aria-labelledby="rm-title rm-desc">
   <title id="rm-title">Remote execution on Boats</title>
   <desc id="rm-desc">The laptop sends work to several remote Boats. Each Boat runs one step, then the result comes back. The laptop does not host the agent run.</desc>
-  <rect width="860" height="220" fill="#fffdf8"/>
-  <g font-family="Inter, system-ui, sans-serif" fill="#1a2118" font-size="14">
-    <rect x="24" y="70" width="160" height="80" rx="12" fill="#efe6d6" stroke="#1f6b4a"/>
+  <rect width="860" height="220" fill="#f3fbf8"/>
+  <g font-family="Atkinson Hyperlegible, Segoe UI, sans-serif" fill="#10242c" font-size="14">
+    <rect x="24" y="70" width="160" height="80" rx="12" fill="#d5ebe4" stroke="#0b3a4a"/>
     <text x="104" y="105" text-anchor="middle" font-weight="700">Your machine</text>
     <text x="104" y="127" text-anchor="middle" font-size="12">CLI only</text>
-    <path d="M184 110h40" stroke="#1f6b4a" stroke-width="2"/>
-    <rect x="230" y="24" width="180" height="50" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <path d="M184 110h40" stroke="#0b3a4a" stroke-width="2"/>
+    <rect x="230" y="24" width="180" height="50" rx="10" fill="#c9efd9" stroke="#0b3a4a"/>
     <text x="320" y="54" text-anchor="middle">Writer Boat</text>
-    <rect x="230" y="86" width="180" height="50" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <rect x="230" y="86" width="180" height="50" rx="10" fill="#c9efd9" stroke="#0b3a4a"/>
     <text x="320" y="116" text-anchor="middle">Checker Boat</text>
-    <rect x="230" y="148" width="180" height="50" rx="10" fill="#dceee4" stroke="#1f6b4a"/>
+    <rect x="230" y="148" width="180" height="50" rx="10" fill="#c9efd9" stroke="#0b3a4a"/>
     <text x="320" y="178" text-anchor="middle">More Boats if needed</text>
-    <path d="M410 49h50v61" fill="none" stroke="#1f6b4a" stroke-width="2"/>
-    <path d="M410 111h50" stroke="#1f6b4a" stroke-width="2"/>
-    <path d="M410 173h50v-62" fill="none" stroke="#1f6b4a" stroke-width="2"/>
-    <rect x="470" y="70" width="170" height="80" rx="12" fill="#efe6d6" stroke="#1f6b4a"/>
+    <path d="M410 49h50v61" fill="none" stroke="#0b3a4a" stroke-width="2"/>
+    <path d="M410 111h50" stroke="#0b3a4a" stroke-width="2"/>
+    <path d="M410 173h50v-62" fill="none" stroke="#0b3a4a" stroke-width="2"/>
+    <rect x="470" y="70" width="170" height="80" rx="12" fill="#d5ebe4" stroke="#0b3a4a"/>
     <text x="555" y="105" text-anchor="middle" font-weight="700">Patch + receipt</text>
     <text x="555" y="127" text-anchor="middle" font-size="12">held for a person</text>
-    <path d="M640 110h40" stroke="#1f6b4a" stroke-width="2"/>
-    <rect x="680" y="70" width="150" height="80" rx="12" fill="#dceee4" stroke="#1f6b4a"/>
+    <path d="M640 110h40" stroke="#0b3a4a" stroke-width="2"/>
+    <rect x="680" y="70" width="150" height="80" rx="12" fill="#c9efd9" stroke="#0b3a4a"/>
     <text x="755" y="105" text-anchor="middle">Boats deleted</text>
     <text x="755" y="127" text-anchor="middle" font-size="12">after the run</text>
   </g>
