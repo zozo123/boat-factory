@@ -90,6 +90,33 @@
       <div><b>1,042 s</b><span>total elapsed time</span></div>
     </div>
 
+
+    <section>
+      <h2>The run loop</h2>
+      <figure class="figure">
+        <picture data-diagram="core-loop">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="diagrams/svg/core-loop-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="diagrams/svg/core-loop-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="diagrams/svg/core-loop-desktop-dark.svg">
+        <img src="diagrams/svg/core-loop-desktop-light.svg" alt="Task, then a writer Boat, then a separate checker Boat, then two final checks, then a person approves.">
+      </picture>
+        <figcaption>A writer Boat, then separate checker Boats, then a person approves the exact version that passed.</figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <h2>Install channels</h2>
+      <figure class="figure">
+        <picture data-diagram="install">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="diagrams/svg/install-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="diagrams/svg/install-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="diagrams/svg/install-desktop-dark.svg">
+        <img src="diagrams/svg/install-desktop-light.svg" alt="Install channels: brew, npx, scoop, nix, and curl or irm.">
+      </picture>
+        <figcaption>brew, npx, scoop, nix, and the one-line installers. winget is pending. AUR is coming.</figcaption>
+      </figure>
+    </section>
+
     <section id="install">
       <h2>Install</h2>
       <p>Channels below were checked on 1 January 2027. A channel is listed as ready only if that check worked and installed or ran the newest release, v12.3.0. Live runs need <code>git</code> and a <code>BOAT_API_KEY</code> from <a href="https://boat.dev">boat.dev</a>.</p>

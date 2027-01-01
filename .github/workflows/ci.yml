@@ -23,6 +23,14 @@ jobs:
         run: sh scripts/verify-invariants.sh "" .
       - name: Site pages, metadata, and local links
         run: sh scripts/check-site.sh .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Rebuild Excalidraw diagram SVGs
+        run: |
+          npm ci --prefix site/diagrams
+          npm run build --prefix site/diagrams
+          git diff --exit-code -- site/diagrams/src site/diagrams/svg
 
   linux:
     name: Linux (${{ matrix.asset }})

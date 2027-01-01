@@ -81,14 +81,10 @@ boatfactory run "fix null handling in parser" --verify-cmd "pytest -q" --dry
 
 ## How a run works
 
-```mermaid
-flowchart LR
-  task[Task] --> writer[Writer Boat]
-  writer --> checker[Checker Boat]
-  checker -->|fail| writer
-  checker -->|pass| final[Two final checks]
-  final --> person[Person approves]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/diagrams/svg/core-loop-desktop-dark.svg">
+  <img src="site/diagrams/svg/core-loop-desktop-light.svg" alt="Task, then a writer Boat, then a separate checker Boat, then two final checks, then a person approves." width="1100">
+</picture>
 
 Terms used below:
 

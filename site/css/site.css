@@ -424,6 +424,14 @@ pre code { background: none; padding: 0; color: inherit; }
   font-size: 0.95rem;
   margin-top: 0.5rem;
 }
+.figure picture,
+.figure img,
+.diagram picture,
+.diagram img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
 
 form.calc {
   display: grid;

@@ -5,3 +5,4 @@ bin/
 boatfactory/boatfactory
 boatfactory/.blood/
 out/
+node_modules/

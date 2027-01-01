@@ -85,6 +85,8 @@ class Page(HTMLParser):
 
 errors = []
 for html in site.rglob("*.html"):
+    if "node_modules" in html.parts:
+        continue
     parser = Page()
     parser.feed(html.read_text())
     if not parser.jsonld and html.name != "404.html":

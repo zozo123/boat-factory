@@ -1,0 +1,20 @@
+[
+  "core-loop",
+  "writer-checker",
+  "handoff",
+  "retry-backup",
+  "final-gate",
+  "promote",
+  "lessons",
+  "hermetic",
+  "cache",
+  "remote",
+  "speculate",
+  "lineage",
+  "tap",
+  "grid",
+  "cost",
+  "install",
+  "results",
+  "demos"
+]

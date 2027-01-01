@@ -86,7 +86,12 @@
     <p>A <strong>hermetic</strong> build uses named inputs and does not depend on leftover tools or files on the host. Bazel’s docs say that, given the same source and configuration, a hermetic build returns the same output because it is isolated from the host. See <a href="https://bazel.build/basics/hermeticity">Bazel: Hermeticity</a>.</p>
     <p>Boat factory checks a patch on a clean checkout in a Boat with no secrets. Each receipt records the base commit, verify command, engine pin, harness, and model under <code>inputs</code>. That is the <strong>hermetic input record</strong>: a stored list of the exact inputs that produced a check, so a later run can see whether those inputs are the same.</p>
     <figure class="figure">
-      <img src="../img/para-hermetic.svg" width="860" height="210" alt="Named inputs go into a checker Boat. The same inputs can be audited later.">
+      <picture data-diagram="hermetic">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/hermetic-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/hermetic-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/hermetic-desktop-dark.svg">
+        <img src="../diagrams/svg/hermetic-desktop-light.svg" alt="The commit, patch, and test command go into a checker Boat.">
+      </picture>
       <figcaption>Hermetic inputs: name the commit, patch, and test command, and keep host leftovers out of the checker.</figcaption>
     </figure>
 
@@ -95,7 +100,12 @@
     <p>Bazel’s <strong>action cache</strong> stores the result of a build step under a hash of that step’s inputs. If the inputs have not changed, the cached result can be reused. See <a href="https://bazel.build/remote/caching">Bazel: Remote Caching</a>.</p>
     <p>For Boat factory, the same idea is a <strong>content-addressed check cache</strong>: hash the check inputs, and if that hash already has a recorded result, reuse it instead of booting another checker. Initial checks are cached in <code>~/.boatfactory/cache</code>, keyed by base commit, patch, verify command, and engine pin. Evidence marks reused results as cached. Both final checkers always run fresh.</p>
     <figure class="figure">
-      <img src="../img/para-cache.svg" width="860" height="210" alt="Hash the inputs, look in the cache, reuse a hit or run the check on a miss, then store the result by hash.">
+      <picture data-diagram="cache">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/cache-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/cache-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/cache-desktop-dark.svg">
+        <img src="../diagrams/svg/cache-desktop-light.svg" alt="Hash the check inputs. Reuse a cache hit, or run the check and store the result.">
+      </picture>
       <figcaption>Same inputs give the same result, so reuse it.</figcaption>
     </figure>
 
@@ -104,7 +114,12 @@
     <p><strong>Remote execution</strong> means the work runs on other machines, not on your laptop. Bazel can send build and test actions to many remote machines. See <a href="https://bazel.build/remote/rbe">Bazel: Remote Execution Overview</a>.</p>
     <p>Boat factory already does this with Boats. Your machine runs the CLI. Writer and checker work runs in hosted sandboxes. Several tasks can run in parallel, with a default of 2 and a cap of 4. Boats are deleted when the run finishes.</p>
     <figure class="figure">
-      <img src="../img/para-remote.svg" width="860" height="220" alt="The CLI on your machine sends work to writer and checker Boats, then receives a held patch and deletes the Boats.">
+      <picture data-diagram="remote">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/remote-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/remote-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/remote-desktop-dark.svg">
+        <img src="../diagrams/svg/remote-desktop-light.svg" alt="The CLI sends work to writer and checker Boats, then the Boats are deleted.">
+      </picture>
       <figcaption>Remote execution: run work on many remote machines, here Boats.</figcaption>
     </figure>
 
@@ -113,7 +128,12 @@
     <p><strong>Speculative execution</strong> starts a backup copy of a slow task and keeps whichever copy finishes first. Spark documents this as <code>spark.speculation</code>: if tasks are running slowly, they can be re-launched. See <a href="https://spark.apache.org/docs/latest/configuration.html">Spark Configuration: spark.speculation</a>.</p>
     <p>The <strong>speculative backup writer</strong> starts a second writer on a fresh Boat when the first writer is slow: after 840 seconds, or after <code>--stall-seconds</code> of silence (default 480 seconds on v12.3.0). The first writer to pass checks wins. The other is stopped and its Boats are deleted. Same-Boat infra retry is a different path: it retries the same writer after a limit, stall, crash, or timeout.</p>
     <figure class="figure">
-      <img src="../img/para-speculate.svg" width="860" height="220" alt="A slow writer starts a backup writer. The first finished result wins and the other Boat is stopped.">
+      <picture data-diagram="speculate">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/speculate-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/speculate-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/speculate-desktop-dark.svg">
+        <img src="../diagrams/svg/speculate-desktop-light.svg" alt="A slow writer starts a backup Boat. The first pass wins and the other Boat is stopped.">
+      </picture>
       <figcaption>Start a backup copy of a slow task and take whichever finishes first.</figcaption>
     </figure>
 
@@ -122,7 +142,12 @@
     <p><strong>Lineage</strong> is the record of how a result was produced. Spark remembers the transformations that built a dataset, so a lost piece can be recomputed from that record. See <a href="https://spark.apache.org/docs/latest/rdd-programming-guide.html">Spark RDD Programming Guide</a>.</p>
     <p>Boat factory already writes a receipt: the patch hash, the commit, the two checker verdicts, the test command, Boat-seconds, and infra retries. If a writer hits a limit, stall, crash, or timeout, v12.0.0 retries that writer on the same Boat up to 3 times. The receipt is the lineage you can audit. A full replay command is not a separate shipped feature beyond running the task again from the recorded inputs you still have.</p>
     <figure class="figure">
-      <img src="../img/para-lineage.svg" width="860" height="210" alt="Commit, writer patch, two checks, and a receipt form a lineage that can be audited or retried.">
+      <picture data-diagram="lineage">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/lineage-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/lineage-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/lineage-desktop-dark.svg">
+        <img src="../diagrams/svg/lineage-desktop-light.svg" alt="Commit, patch, two checks, and a receipt record how the result was made.">
+      </picture>
       <figcaption>Record how a result was produced so it can be checked again.</figcaption>
     </figure>
 
@@ -131,7 +156,12 @@
     <p>A <strong>presubmit</strong> is an independent check that runs before a change is kept. Google’s TAP runs tests on a proposed change and reports pass or fail before the change is allowed in. See <a href="https://abseil.io/resources/swe-book/html/ch23.html">Software Engineering at Google, chapter 23</a> and <a href="https://testing.googleblog.com/2018/09/efficacy-presubmit.html">Google Testing Blog: Efficacy Presubmit</a>.</p>
     <p>Boat factory already uses this pattern. After the writer finishes, separate checker Boats run your test command. The README maps this to hermetic CI and Google TAP. A person still decides whether to promote and apply. Boat factory does not merge for you.</p>
     <figure class="figure">
-      <img src="../img/para-tap.svg" width="860" height="200" alt="The writer patch goes to independent checkers, then a person decides before apply.">
+      <picture data-diagram="tap">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/tap-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/tap-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/tap-desktop-dark.svg">
+        <img src="../diagrams/svg/tap-desktop-light.svg" alt="The writer patch goes to fresh checkers, then a person decides.">
+      </picture>
       <figcaption>An independent check before merge. The writer does not grade the patch.</figcaption>
     </figure>
 

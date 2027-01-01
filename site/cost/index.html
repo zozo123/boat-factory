@@ -61,6 +61,16 @@
   <main id="main" class="wrap">
 
     <h2>Public Boat prices</h2>
+    <figure class="figure">
+      <picture data-diagram="cost">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/cost-mobile-dark.svg">
+        <source media="(max-width: 720px)" srcset="../diagrams/svg/cost-mobile-light.svg">
+        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/cost-desktop-dark.svg">
+        <img src="../diagrams/svg/cost-desktop-light.svg" alt="Boat-seconds divided by 3600, times the hourly rate, gives the VM cost.">
+      </picture>
+      <figcaption>Cost is Boat-seconds divided by 3600, times the hourly rate. Model API charges are extra.</figcaption>
+    </figure>
+
     <p>Source: <a href="https://docs.boat.dev/pricing">docs.boat.dev/pricing</a> and <a href="https://boat.dev/pricing">boat.dev/pricing</a>, read on 31 December 2026. You pay per second, only while a sandbox runs. A stopped sandbox costs no machine time.</p>
     <div class="table-scroll">
       <table>

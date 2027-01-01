@@ -12,9 +12,26 @@
   function apply(theme) {
     root.setAttribute("data-theme", theme);
     if (btn) btn.textContent = theme === "dark" ? "Light mode" : "Dark mode";
+    syncDiagrams(theme);
+  }
+
+  function syncDiagrams(theme) {
+    var mobile = window.matchMedia("(max-width: 720px)").matches;
+    document.querySelectorAll("picture[data-diagram]").forEach(function (picture) {
+      var name = picture.getAttribute("data-diagram");
+      var img = picture.querySelector("img");
+      if (!img) return;
+      var current = img.getAttribute("src") || "";
+      var prefix = current.split("diagrams/svg/")[0];
+      var layout = mobile ? "mobile" : "desktop";
+      var mode = theme === "dark" ? "dark" : "light";
+      picture.querySelectorAll("source").forEach(function (source) { source.remove(); });
+      img.src = prefix + "diagrams/svg/" + name + "-" + layout + "-" + mode + ".svg";
+    });
   }
 
   apply(current());
+  syncDiagrams(current());
   document.querySelectorAll("[data-copy]").forEach(function (button) {
     button.hidden = false;
     button.addEventListener("click", function () {
