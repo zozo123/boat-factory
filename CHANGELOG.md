@@ -1,5 +1,12 @@
 # Changelog
 
+## v12.5.1
+
+- Windows binaries now show Product name "Boat factory" and the release version in their file properties.
+- Each release adds a SHA256SUMS file (same list as checksums.txt) and a GitHub build provenance attestation for every binary, so a download can be checked with gh attestation verify.
+- The README and website list every install channel in one table and explain how to verify a download.
+- The pending winget submission is updated to the latest release automatically.
+
 ## v12.5.0
 
 - Run `boatfactory` for a three-step quickstart. `boatfactory init` creates a tiny Git demo with a failing shell test, ready for a zero-spend `run --dry`.

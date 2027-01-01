@@ -37,74 +37,41 @@ A **grid** runs independent tasks in parallel using the same `boatfactory run` c
 
 ## Install
 
-### Homebrew on macOS and Linux
+Every channel below installs the latest release. Run `boatfactory version` to check.
+
+| Channel | Command | Status |
+| --- | --- | --- |
+| Homebrew (macOS, Linux) | `brew install zozo123/tap/boatfactory` | Live |
+| npm | `npx boatfactory` | Live |
+| Scoop (Windows) | `scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket` then `scoop install boatfactory` | Live |
+| Nix | `nix run --no-write-lock-file github:zozo123/boat-factory -- version` | Live |
+| macOS and Linux installer | `curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh \| sh` | Live |
+| Windows PowerShell installer | `irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 \| iex` | Live |
+| Docker | `docker run --rm ghcr.io/zozo123/boatfactory version` | Live |
+| mise | `mise use -g github:zozo123/boat-factory` | Live |
+| GitHub Actions | `uses: zozo123/setup-boatfactory@v1` | Live |
+| GitHub release | Download a binary from the [latest release](https://github.com/zozo123/boat-factory/releases/latest) | Live |
+| Chocolatey (Windows) | `choco install boatfactory` | Waiting for Chocolatey moderation |
+| winget (Windows) | `winget install --id Zozo123.Boatfactory --exact` | Waiting for Microsoft review |
+| aqua | Add `zozo123/boat-factory` to `aqua.yaml` ([aqua-registry#67302](https://github.com/aquaproj/aqua-registry/pull/67302)) | Waiting for review |
+| AUR (Arch Linux) | `boatfactory-bin` | Prepared, not published yet |
+
+mise holds back releases published in the last 24 hours by default. To get a brand-new release right away, pin it, for example `mise use -g github:zozo123/boat-factory@12.5.1`.
+
+In Docker, mount your repository at `/workspace`:
 
 ```sh
-brew install zozo123/tap/boatfactory
-```
-
-### npm
-
-```sh
-npx boatfactory
-```
-
-### Scoop, on Windows
-
-```powershell
-scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket
-scoop install boatfactory
-```
-
-### Nix
-
-```sh
-nix run --no-write-lock-file github:zozo123/boat-factory -- version
-```
-
-### macOS and Linux one-line installer
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh
-```
-
-### Windows PowerShell one-line installer
-
-```powershell
-irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex
-```
-
-### Docker
-
-The image is on GitHub Container Registry and includes `curl` and `git`. Mount your repository at `/workspace`:
-
-```sh
-docker run --rm ghcr.io/zozo123/boatfactory version
 docker run --rm -v "$PWD:/workspace" -e BOAT_API_KEY ghcr.io/zozo123/boatfactory run "fix a bug" --verify-cmd "npm test" --dry
 ```
 
-### mise
-
-```sh
-mise use -g github:zozo123/boat-factory
-```
-
-mise holds back releases published in the last 24 hours by default. To get a brand-new release right away, pin it, for example `mise use -g github:zozo123/boat-factory@12.4.0`.
-
-### GitHub Actions
+In GitHub Actions:
 
 ```yaml
 - uses: zozo123/setup-boatfactory@v1
   with:
-    version: latest # or a release such as v12.4.0
+    version: latest # or a release such as v12.5.1
 - run: boatfactory version
 ```
-
-### aqua
-
-A package for [aqua](https://aquaproj.github.io/) is proposed in [aqua-registry#67302](https://github.com/aquaproj/aqua-registry/pull/67302). After it is merged, add `zozo123/boat-factory` to `aqua.yaml`.
-
-winget is pending Microsoft review. The AUR package is prepared and not published yet.
 
 ## Check your setup and estimate cost
 
@@ -188,7 +155,7 @@ boatfactory apply <run-id> --human-ok
 
 ## Manual download
 
-The one-line installer picks the right file for your system, checks it against `checksums.txt` (a list of file fingerprints that detect damaged or changed downloads), and installs it to `~/.local/bin` on macOS and Linux or `%LOCALAPPDATA%\boatfactory` on Windows, where it also adds that folder to your user `PATH`. It needs no administrator rights. On macOS and Linux, it tells you how to add `~/.local/bin` to your `PATH` if needed.
+The one-line installer picks the right file for your system, checks it against `checksums.txt` (a list of file fingerprints that detect damaged or changed downloads), and installs it to ``/.local/bin` on macOS and Linux or `%LOCALAPPDATA%\boatfactory` on Windows, where it also adds that folder to your user `PATH`. It needs no administrator rights. On macOS and Linux, it tells you how to add ``/.local/bin` to your `PATH` if needed.
 
 To install manually, download one binary from the [latest release](https://github.com/zozo123/boat-factory/releases/latest), check it against `checksums.txt`, rename it to `boatfactory` (`boatfactory.exe` on Windows), and put it on your `PATH`.
 
@@ -200,6 +167,20 @@ To install manually, download one binary from the [latest release](https://githu
 | Windows ARM64 | `boatfactory-windows-arm64.exe` |
 | Linux x86_64 | `boatfactory-linux-amd64` |
 | Linux ARM64 | `boatfactory-linux-arm64` |
+
+## Verify a download
+
+Each release is built by GitHub Actions from its Git tag, and each binary gets a build provenance attestation: a signed statement from GitHub that names the workflow, commit, and tag that built the file.
+
+```sh
+# Check the checksum (a SHA-256 fingerprint of the file) against the release list
+sha256sum -c checksums.txt --ignore-missing      # macOS: shasum -a 256 -c checksums.txt
+
+# Check that GitHub built this exact file from this repository
+gh attestation verify boatfactory-linux-amd64 --repo zozo123/boat-factory
+```
+
+`checksums.txt` and `SHA256SUMS` hold the same list. The installers, npm, Homebrew, Scoop, and the GitHub Action already check `checksums.txt` before installing. On Windows, the `.exe` file properties show Product name "Boat factory" and the release version. The Windows binaries are not code-signed, so a few antivirus engines on VirusTotal (a site that scans files with many antivirus engines) may flag them by guesswork. The checksum and attestation show the file is the one this repository built.
 
 ## Commands
 
@@ -220,7 +201,7 @@ To install manually, download one binary from the [latest release](https://githu
 | `crystalfab` | Same as `engine`: show the pinned CrystalFab commit, or clone it with `crystalfab install`. It does not run CrystalFab. |
 | `version` | Print the Boatfactory version (`v12.5.0`), or the version and tagline with `--json`. |
 
-Inspired by [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) (MIT, unproven here), a successful `promote <run-id> --human-ok` appends one lesson line to `~/.boatfactory/brain/<repo-key>.md`, and later writer prompts for that repo include the newest lessons up to 1,500 characters, fenced as untrusted notes; the oldest lines drop off past the cap, and deleting the file clears the saved lessons.
+Inspired by [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) (MIT, unproven here), a successful `promote <run-id> --human-ok` appends one lesson line to ``/.boatfactory/brain/<repo-key>.md`, and later writer prompts for that repo include the newest lessons up to 1,500 characters, fenced as untrusted notes; the oldest lines drop off past the cap, and deleting the file clears the saved lessons.
 
 ## Benchmark (15 real Python bug-fix commits)
 
@@ -253,7 +234,7 @@ Earlier comparison, v10.1.0 against v12.0.0:
 | Diverse agent ensemble (Multi-Agent Debate) | `--harnesses codex,claude,...` rotates harnesses across parallel slots and across width-1 rounds; unavailable harnesses count as infra errors, not task failures. |
 | Separate secret-free verification (Hermetic CI, Google TAP) | Mandatory 2-checker `noEnv=true` final gate, zero-test guard, and git-level protected-file guard (blocks edits to tests and CI). |
 | Speculative execution (Apache Spark speculative tasks) | One backup writer per writer, started on a fresh Boat after 840 seconds or --stall-seconds (default 480s) of silence. The first to pass checks wins; the other is stopped and its Boats are deleted. |
-| Action cache (Bazel) | Initial checks are cached in ~/.boatfactory/cache, keyed by base commit, patch, verify command, and engine pin. Evidence marks reused results as cached; both final checkers always run fresh. |
+| Action cache (Bazel) | Initial checks are cached in `/.boatfactory/cache, keyed by base commit, patch, verify command, and engine pin. Evidence marks reused results as cached; both final checkers always run fresh. |
 | Hermetic inputs (Bazel) | Each receipt records the base commit, verify command, engine pin, harness, and model under inputs. |
 | Cooling stop on flat progress (Simulated Annealing / early stopping) | Stops early when two consecutive rounds show no test-score improvement and no new passing candidate. |
 

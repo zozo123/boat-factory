@@ -2,13 +2,14 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
     <id>boatfactory</id>
-    <version>12.4.0</version>
+    <version>12.5.0</version>
     <title>Boat factory</title>
     <authors>Yossi Eliaz</authors>
     <owners>Yossi Eliaz</owners>
     <projectUrl>https://github.com/zozo123/boat-factory</projectUrl>
-    <projectSourceUrl>https://github.com/zozo123/boat-factory</projectSourceUrl>
+    <packageSourceUrl>https://github.com/zozo123/boat-factory/tree/main/packaging/chocolatey</packageSourceUrl>
     <docsUrl>https://zozo123.github.io/boat-factory/</docsUrl>
+    <iconUrl>https://zozo123.github.io/boat-factory/img/social-card.png</iconUrl>
     <licenseUrl>https://github.com/zozo123/boat-factory/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <description>Boat factory is your low-maintenance, affordable BFF

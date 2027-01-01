@@ -245,6 +245,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           blood build --release --target windows-arm64 -o ..\boatfactory-windows-arm64.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Write Boat factory Windows version resource
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/set-windows-version.ps1 boatfactory-windows-amd64.exe boatfactory-windows-arm64.exe
       - name: Smoke-test standalone Windows x64 binary (no Boat CLI, no Blood, no Python)
         run: |
           $pkg = Get-Content boatfactory/package.blood -Raw
