@@ -22,11 +22,11 @@ function New-Node([string]$key, [byte[]]$value, [int]$valueLen, [int]$type, $chi
   $body = New-Object System.Collections.Generic.List[byte]
   $body.AddRange([byte[]](Utf16Z $key))
   if ($null -ne $value) {
-    while ($body.Count % 4) { $body.Add(0) }
+    while ((6 + $body.Count) % 4) { $body.Add(0) }
     $body.AddRange($value)
   }
   foreach ($c in $children) {
-    while ($body.Count % 4) { $body.Add(0) }
+    while ((6 + $body.Count) % 4) { $body.Add(0) }
     $body.AddRange([byte[]]$c)
   }
   $out = New-Object System.Collections.Generic.List[byte]
@@ -130,9 +130,14 @@ foreach ($p in $Path) {
   SetU32 $out ($dd + 4) ([uint32]$newVsize)
   [IO.File]::WriteAllBytes($full, $out)
 
-  $info = (Get-Item $full).VersionInfo
-  if ($info.ProductName -ne 'Boat factory' -or $info.ProductVersion -ne $version) {
-    throw "$p version resource not updated: ProductName=$($info.ProductName) ProductVersion=$($info.ProductVersion)"
+  # Read the resource back from the file bytes (works on Windows and on Linux PowerShell).
+  $hex = [Convert]::ToHexString([IO.File]::ReadAllBytes($full))
+  $product = [Convert]::ToHexString([Text.Encoding]::Unicode.GetBytes('Boat factory'))
+  $blood = [Convert]::ToHexString([Text.Encoding]::Unicode.GetBytes('Blood'))
+  $ver = [Convert]::ToHexString([Text.Encoding]::Unicode.GetBytes($version))
+  if (-not $hex.Contains($product) -or -not $hex.Contains($ver) -or $hex.Contains($blood)) {
+    throw "$p version resource not updated"
   }
-  Write-Host "$p : $($info.ProductName) $($info.ProductVersion), company $($info.CompanyName), $($res.Length) bytes"
+  if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($full)).IndexOf('<assembly') -lt 0) { throw "$p lost its application manifest" }
+  Write-Host "$p : Boat factory $version version resource written ($($res.Length) bytes)"
 }
