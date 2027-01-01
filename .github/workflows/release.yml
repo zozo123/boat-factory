@@ -447,6 +447,38 @@ jobs:
           fi
           rm -f "$t/key"
 
+  chocolatey:
+    name: Publish Chocolatey package
+    needs: [publish]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag != ''
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pack and push the Chocolatey package
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $latest = gh api repos/zozo123/boat-factory/releases/latest --jq .tag_name
+          if ($latest -ne $env:RELEASE_TAG) { Write-Host "Skipping $env:RELEASE_TAG; latest is $latest"; exit 0 }
+          $out = Join-Path $env:RUNNER_TEMP 'choco'
+          pwsh -NoProfile -File scripts/pack-chocolatey.ps1 $env:RELEASE_TAG $out
+          if ($LASTEXITCODE -ne 0) { throw "pack failed: $LASTEXITCODE" }
+          $pkg = Join-Path $out "boatfactory.$($env:RELEASE_TAG.TrimStart('v')).nupkg"
+          if (-not (Test-Path $pkg)) { throw "Missing $pkg" }
+          if ([string]::IsNullOrWhiteSpace($env:CHOCOLATEY_API_KEY)) {
+            Write-Host "::notice::CHOCOLATEY_API_KEY is not set; packed $pkg but skipped the Chocolatey push."
+            exit 0
+          }
+          choco push $pkg --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY
+          if ($LASTEXITCODE -ne 0) { throw "choco push failed: $LASTEXITCODE" }
+
   docker:
     name: Publish Docker image to GHCR
     needs: [publish]

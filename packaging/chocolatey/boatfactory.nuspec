@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>boatfactory</id>
+    <version>12.4.0</version>
+    <title>Boat factory</title>
+    <authors>Yossi Eliaz</authors>
+    <owners>Yossi Eliaz</owners>
+    <projectUrl>https://github.com/zozo123/boat-factory</projectUrl>
+    <projectSourceUrl>https://github.com/zozo123/boat-factory</projectSourceUrl>
+    <docsUrl>https://zozo123.github.io/boat-factory/</docsUrl>
+    <licenseUrl>https://github.com/zozo123/boat-factory/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <description>Boat factory is your low-maintenance, affordable BFF
+
+boatfactory runs coding tasks in disposable Boat sandboxes (temporary Linux VMs on boat.dev). A writer proposes a patch, separate checkers test it, and two fresh final checkers must pass before the patch waits for a person to review it.</description>
+    <summary>Fix coding tasks in disposable Boat sandboxes</summary>
+    <releaseNotes>https://github.com/zozo123/boat-factory/releases</releaseNotes>
+    <tags>boatfactory ai agents cli sandbox</tags>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>

@@ -35,6 +35,7 @@ cat > "$out/boatfactory.rb" <<EOF
 class Boatfactory < Formula
   desc "Fix coding tasks in disposable Boat sandboxes"
   homepage "https://github.com/zozo123/boat-factory"
+  license "MIT"
   version "$version"
 
   on_macos do
@@ -74,6 +75,7 @@ cat > "$out/boatfactory.json" <<EOF
   "version": "$version",
   "description": "Fix coding tasks in disposable Boat sandboxes",
   "homepage": "https://github.com/zozo123/boat-factory",
+  "license": "MIT",
   "architecture": {
     "64bit": {
       "url": "$base/boatfactory-windows-amd64.exe",
@@ -146,7 +148,7 @@ Publisher: zozo123
 PublisherUrl: https://github.com/zozo123
 PackageName: Boatfactory
 PackageUrl: https://github.com/zozo123/boat-factory
-License: Proprietary
+License: MIT
 ShortDescription: Fix coding tasks in disposable Boat sandboxes.
 Moniker: boatfactory
 Tags:
@@ -164,7 +166,7 @@ pkgrel=1
 pkgdesc="Fix coding tasks in disposable Boat sandboxes"
 arch=('x86_64' 'aarch64')
 url="https://github.com/zozo123/boat-factory"
-license=('custom')
+license=('MIT')
 depends=('glibc' 'curl' 'git')
 provides=('boatfactory')
 conflicts=('boatfactory')

@@ -533,3 +533,34 @@ jobs:
           } else {
             Write-Host "WinGet package is awaiting Microsoft review; manifests validated."
           }
+
+  chocolatey:
+    name: Chocolatey (windows-latest)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pack the Chocolatey package for the latest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api repos/zozo123/boat-factory/releases/latest --jq .tag_name)
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          pwsh -NoProfile -File scripts/pack-chocolatey.ps1 "$tag" "$RUNNER_TEMP/choco"
+          ls -l "$RUNNER_TEMP/choco"
+          test -f "$RUNNER_TEMP/choco/boatfactory.${tag#v}.nupkg"
+      - name: Install the local package and run boatfactory
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'choco'
+          choco install boatfactory --source $out --version $env:TAG.TrimStart('v') -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install failed: $LASTEXITCODE" }
+          $env:Path = "$env:ChocolateyInstall\bin;$env:Path"
+          $v = "$(boatfactory version)".Trim()
+          if ($LASTEXITCODE -ne 0 -or $v -ne "boatfactory $env:TAG") { throw "boatfactory version failed: $v" }
+          Write-Host "Installed from local Chocolatey package: $v"
+          boatfactory doctor --offline | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "doctor --offline failed" }

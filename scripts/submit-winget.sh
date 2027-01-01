@@ -63,7 +63,7 @@ sh "$(dirname "$0")/bump-packages.sh" "$tag" "$tmp/out"
 if [ "$initial" = 0 ]; then
   set -- update Zozo123.Boatfactory --version "$version" --urls "$x64" "$arm" --submit
 else
-  set -- new Zozo123.Boatfactory --version "$version" --urls "$x64" "$arm" --package-name Boatfactory --short-description "Fix coding tasks in disposable Boat sandboxes." --publisher zozo123 --publisher-url https://github.com/zozo123 --package-url https://github.com/zozo123/boat-factory --license Proprietary --moniker boatfactory --submit
+  set -- new Zozo123.Boatfactory --version "$version" --urls "$x64" "$arm" --package-name Boatfactory --short-description "Fix coding tasks in disposable Boat sandboxes." --publisher zozo123 --publisher-url https://github.com/zozo123 --package-url https://github.com/zozo123/boat-factory --license MIT --moniker boatfactory --submit
 fi
 
 # Some komac versions require a terminal even with --submit.

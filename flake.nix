@@ -33,6 +33,7 @@
               description = "Fix coding tasks in disposable Boat sandboxes";
               homepage = "https://github.com/zozo123/boat-factory";
               mainProgram = "boatfactory";
+              license = pkgs.lib.licenses.mit;
               platforms = builtins.attrNames release.assets;
             };
           };
