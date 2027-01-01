@@ -25,6 +25,8 @@ boatfactory run "Fix the parser" --workspace . --verify-cmd "npm test" --dry
 
 A **Boat** is a temporary Linux virtual machine on [boat.dev](https://boat.dev). A **writer** proposes a **patch**, a set of file changes. A **checker** tests that patch on a different Boat. Two fresh final checkers must pass before the patch is **held** for a person to review.
 
+Boat factory runs work on boat.dev sandboxes, which need a boat.dev account; boat.dev offers a 7-day free trial, then paid plans (see https://boat.dev/pricing).
+
 ## Install
 
 | Channel | Command |

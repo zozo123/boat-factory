@@ -14,7 +14,9 @@
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <description>Boat factory is your low-maintenance, affordable BFF
 
-boatfactory runs coding tasks in disposable Boat sandboxes (temporary Linux VMs on boat.dev). A writer proposes a patch, separate checkers test it, and two fresh final checkers must pass before the patch waits for a person to review it.</description>
+boatfactory runs coding tasks in disposable Boat sandboxes (temporary Linux VMs on boat.dev). A writer proposes a patch, separate checkers test it, and two fresh final checkers must pass before the patch waits for a person to review it.
+
+Boat factory runs work on boat.dev sandboxes, which need a boat.dev account; boat.dev offers a 7-day free trial, then paid plans (see https://boat.dev/pricing).</description>
     <summary>Fix coding tasks in disposable Boat sandboxes</summary>
     <releaseNotes>https://github.com/zozo123/boat-factory/releases</releaseNotes>
     <tags>boatfactory ai agents cli sandbox</tags>

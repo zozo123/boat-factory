@@ -1,0 +1,60 @@
+name: chocolatey
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing release version to pack and push to Chocolatey (for example 12.5.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    name: Pack and push Chocolatey package
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pack and push the Chocolatey package
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:VERSION.Trim()
+          if ($version.StartsWith('v')) { $version = $version.Substring(1) }
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "Expected a version like 12.5.0, got $($env:VERSION)" }
+          $tag = "v$version"
+          gh release view $tag --repo zozo123/boat-factory --json tagName | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "GitHub release $tag was not found" }
+          $out = Join-Path $env:RUNNER_TEMP 'choco'
+          pwsh -NoProfile -File scripts/pack-chocolatey.ps1 $tag $out
+          if ($LASTEXITCODE -ne 0) { throw "pack failed: $LASTEXITCODE" }
+          $pkg = Join-Path $out "boatfactory.$version.nupkg"
+          if (-not (Test-Path $pkg)) { throw "Missing $pkg" }
+          $src = Join-Path $out "src-$version"
+          $nuspec = Get-Content (Join-Path $src 'boatfactory.nuspec') -Raw
+          if ($nuspec -notmatch 'Boat factory is your low-maintenance, affordable BFF') { throw "Packed nuspec is missing the tagline" }
+          if ($nuspec -notmatch '7-day free trial') { throw "Packed nuspec is missing the boat.dev trial disclosure" }
+          $install = Get-Content (Join-Path $src 'tools/chocolateyinstall.ps1') -Raw
+          $wantUrl = "https://github.com/zozo123/boat-factory/releases/download/$tag/boatfactory-windows-amd64.exe"
+          if ($install -notmatch [regex]::Escape($wantUrl)) { throw "Install script does not point at $wantUrl" }
+          $sums = (Invoke-WebRequest -UseBasicParsing "https://github.com/zozo123/boat-factory/releases/download/$tag/checksums.txt").Content
+          if ($sums -is [byte[]]) { $sums = [System.Text.Encoding]::UTF8.GetString($sums) }
+          $line = $sums -split "\r?\n" | Where-Object { $_ -match '\s\*?boatfactory-windows-amd64\.exe$' } | Select-Object -First 1
+          if (-not $line) { throw "checksums.txt for $tag has no boatfactory-windows-amd64.exe entry" }
+          $hash = ($line -split '\s+')[0].ToLower()
+          if ($install -notmatch [regex]::Escape($hash)) { throw "Install script checksum $hash does not match the original $tag release" }
+          if ($version -eq '12.5.0' -and $hash -ne 'a863332dc825aca5d43ef4b0c45bff771b470196dbb6182b50a1d3ac11e3662a') {
+            throw "v12.5.0 Windows x64 checksum changed: $hash"
+          }
+          if ([string]::IsNullOrWhiteSpace($env:CHOCOLATEY_API_KEY)) {
+            throw "CHOCOLATEY_API_KEY is not set."
+          }
+          choco push $pkg --source https://push.chocolatey.org/ --api-key $env:CHOCOLATEY_API_KEY
+          if ($LASTEXITCODE -ne 0) { throw "choco push failed: $LASTEXITCODE" }
