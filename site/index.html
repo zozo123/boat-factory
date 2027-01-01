@@ -94,10 +94,10 @@
           </div>
         </div>
         <figure class="demo" id="demo">
-          <video autoplay muted loop playsinline poster="img/demos/launch-demo-poster.jpg" width="1056" height="694">
+          <img class="poster" src="img/demos/launch-demo-poster.jpg" width="1056" height="694" alt="Terminal recording of a Boat factory run: install, doctor, dry run, then a live run that holds a patch.">
+          <video autoplay muted loop playsinline preload="metadata" poster="img/demos/launch-demo-poster.jpg" width="1056" height="694">
             <source src="img/demos/launch-demo.mp4" type="video/mp4">
           </video>
-          <img class="fallback" src="img/demos/launch-demo.gif" width="1056" height="694" alt="Terminal recording of a Boat factory run: install, doctor, dry run, then a live run that holds a patch.">
           <figcaption>A recorded run: install, check the setup, preview the cost, then hold a patch for review. That run used 4 Boats in 41 seconds for $0.000195 of machine time.</figcaption>
         </figure>
       </div>
@@ -137,7 +137,7 @@
           </article>
           <article class="card">
             <h3>Cleanup is part of the run</h3>
-            <p>The run deletes only the Boats it created. A Boat labelled <code>job=followups-3225</code> is never deleted.</p>
+            <p>The run deletes only the Boats it created.</p>
           </article>
         </div>
       </div>
