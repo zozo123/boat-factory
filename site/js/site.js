@@ -60,34 +60,26 @@
     show(guess);
   }
 
-  const demo = document.querySelector(".demo");
-  const demoVideo = demo && demo.querySelector("video");
+  const termScreen = document.getElementById("term-screen");
+  const termFull = document.getElementById("term-full");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  function syncDemo() {
-    if (!demo || !demoVideo) return;
+  if (termScreen && termFull) {
+    const lines = termFull.textContent.replace(/\n$/, "").split("\n");
+    const paint = count => { termScreen.textContent = lines.slice(0, count).join("\n"); };
     if (reducedMotion.matches) {
-      demoVideo.pause();
-      demo.classList.remove("is-playing");
-      return;
+      paint(lines.length);
+    } else {
+      let shown = 0;
+      paint(0);
+      termScreen.setAttribute("aria-live", "off");
+      const tick = () => {
+        shown += 1;
+        paint(shown);
+        if (shown < lines.length) setTimeout(tick, lines[shown - 1].startsWith("$ ") ? 280 : 70);
+      };
+      setTimeout(tick, 350);
     }
-    demoVideo.muted = true;
-    const play = demoVideo.play();
-    if (play && play.catch) play.catch(() => { demo.classList.remove("is-playing"); });
-  }
-  if (demoVideo) {
-    const showVideo = () => {
-      if (!reducedMotion.matches && demoVideo.currentTime >= 4) demo.classList.add("is-playing");
-    };
-    demoVideo.addEventListener("playing", showVideo);
-    demoVideo.addEventListener("seeked", showVideo);
-    demoVideo.addEventListener("timeupdate", () => {
-      if (demoVideo.currentTime < 4) demo.classList.remove("is-playing");
-    });
-    demoVideo.addEventListener("loadeddata", () => {
-      if (demoVideo.currentTime < 5) demoVideo.currentTime = 5;
-    });
-    reducedMotion.addEventListener("change", syncDemo);
-    syncDemo();
+    reducedMotion.addEventListener("change", () => { if (reducedMotion.matches) paint(lines.length); });
   }
 
   function showRelease(tag) {

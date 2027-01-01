@@ -13,7 +13,7 @@
 
 A command-line tool that writes a code change in a temporary Linux machine, tests that change on other machines, and waits for you to approve it.
 
-![Boat factory terminal run: install, doctor, dry run, then a live run that holds a patch](docs/launch/demo.gif)
+![Boat factory v12.6.1 terminal: install, version, doctor, and a swarm dry run](docs/launch/demo.gif)
 
 ## Quickstart
 

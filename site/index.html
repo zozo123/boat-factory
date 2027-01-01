@@ -94,11 +94,88 @@
           </div>
         </div>
         <figure class="demo" id="demo">
-          <img class="poster" src="img/demos/launch-demo-poster.jpg" width="1056" height="694" alt="Terminal recording of a Boat factory run: install, doctor, dry run, then a live run that holds a patch.">
-          <video autoplay muted loop playsinline preload="metadata" poster="img/demos/launch-demo-poster.jpg" width="1056" height="694">
-            <source src="img/demos/launch-demo.mp4" type="video/mp4">
-          </video>
-          <figcaption>A recorded run: install, check the setup, preview the cost, then hold a patch for review. That run used 4 Boats in 41 seconds for $0.000195 of machine time.</figcaption>
+          <div class="term" data-terminal>
+            <div class="term-bar" aria-hidden="true"><span></span><span></span><span></span><b>boatfactory</b></div>
+            <pre class="term-screen" id="term-screen" aria-live="polite">$ curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh
+Installed /home/ubuntu/.local/bin/boatfactory
+Next, in your git repository run:
+  boatfactory doctor
+  boatfactory run "fix a bug" --verify-cmd "pytest -q" --dry
+
+$ boatfactory version
+boatfactory v12.6.1
+
+$ boatfactory doctor --offline
+Boatfactory v12.6.1 — Doctor (preflight check, 0 Boats created)
+
+  [PASS] tool:curl: curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0 OpenSSL/3.0.13 zlib/1.3 brotli/1.
+  [PASS] tool:git: git version 2.43.0
+  [PASS] ledger:writable: Run records in /home/ubuntu/.boatfactory
+  [PASS] engine:crystalfab: Fixed version ce48e61502e5
+  [PASS] wallet-floor: $0.00
+  [PASS] env:BOAT_API_KEY: Unset (optional offline)
+
+Result: READY (6/6 checks passed)
+
+$ boatfactory run "Fix add, mul, and greet" --swarm --workspace . --verify-cmd "python3 -m pytest -q" --dry
+Boatfactory v12.6.1 — Dry Run Plan | 0 Boats created
+  Workspace: /tmp/boatfactory-demo-site at commit 58e46d5efb5e
+  Tasks: 1 | Parallelism: 2 | Boat size: small
+  1. Fix add, mul, and greet
+  Writer tool: codex | Effort: normal | Writers per round: [1]
+  Each change needs two independent final checks and human approval.
+
+Cost &amp; Budget Estimate
+  Boats (min/max planned): 9/9 | Up to 13 with final retries
+  Estimated Boat-seconds: 540 to 7800 (time across all Boats)
+  Estimated VM cost: $0.0027 to $0.039 at $0.018/hr for small
+  Assumes a first pass at up to 60s per Boat through all retries at 600s per Boat.
+  Wallet: balance unchecked (offline) | floor $0.00
+  Verify command: python3 -m pytest -q
+  Preflight: verify-cmd shell syntax OK
+  Swarm: split into independent subtasks, merge the patches, then run the independent check.
+  Swarm first-pass Boats (estimate): 9 (cap 20)</pre>
+            <pre class="term-full" id="term-full" aria-hidden="true">$ curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh
+Installed /home/ubuntu/.local/bin/boatfactory
+Next, in your git repository run:
+  boatfactory doctor
+  boatfactory run "fix a bug" --verify-cmd "pytest -q" --dry
+
+$ boatfactory version
+boatfactory v12.6.1
+
+$ boatfactory doctor --offline
+Boatfactory v12.6.1 — Doctor (preflight check, 0 Boats created)
+
+  [PASS] tool:curl: curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0 OpenSSL/3.0.13 zlib/1.3 brotli/1.
+  [PASS] tool:git: git version 2.43.0
+  [PASS] ledger:writable: Run records in /home/ubuntu/.boatfactory
+  [PASS] engine:crystalfab: Fixed version ce48e61502e5
+  [PASS] wallet-floor: $0.00
+  [PASS] env:BOAT_API_KEY: Unset (optional offline)
+
+Result: READY (6/6 checks passed)
+
+$ boatfactory run "Fix add, mul, and greet" --swarm --workspace . --verify-cmd "python3 -m pytest -q" --dry
+Boatfactory v12.6.1 — Dry Run Plan | 0 Boats created
+  Workspace: /tmp/boatfactory-demo-site at commit 58e46d5efb5e
+  Tasks: 1 | Parallelism: 2 | Boat size: small
+  1. Fix add, mul, and greet
+  Writer tool: codex | Effort: normal | Writers per round: [1]
+  Each change needs two independent final checks and human approval.
+
+Cost &amp; Budget Estimate
+  Boats (min/max planned): 9/9 | Up to 13 with final retries
+  Estimated Boat-seconds: 540 to 7800 (time across all Boats)
+  Estimated VM cost: $0.0027 to $0.039 at $0.018/hr for small
+  Assumes a first pass at up to 60s per Boat through all retries at 600s per Boat.
+  Wallet: balance unchecked (offline) | floor $0.00
+  Verify command: python3 -m pytest -q
+  Preflight: verify-cmd shell syntax OK
+  Swarm: split into independent subtasks, merge the patches, then run the independent check.
+  Swarm first-pass Boats (estimate): 9 (cap 20)</pre>
+          </div>
+          <figcaption>Real v12.6.1 output: install, version, doctor, and a swarm dry run. The dry run starts no Boats.</figcaption>
         </figure>
       </div>
     </section>
