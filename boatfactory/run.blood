@@ -175,6 +175,7 @@ pub fn detect_verify_cmd(ws_path: str) -> (str, str) needs { std.sys.Fs } {
     } else if exists(std.path.join(ws_path, "pyproject.toml")) || exists(std.path.join(ws_path, "setup.cfg")) {
         found.push("PYTHONPATH=. python3 -m unittest discover")
     }
+    if found.len() == 0 && exists(std.path.join(ws_path, "test.sh")) { return (DEMO_VERIFY, "") }
     if found.len() == 1 { return (found[0].clone(), "") }
     if found.len() == 0 { return ("", "could not auto-detect --verify-cmd (no known test runner found); pass --verify-cmd \"<cmd>\"") }
     ("", "multiple test runners found (${std.text.join(found, ", ")}); pass --verify-cmd \"<cmd>\" explicitly")
@@ -1121,9 +1122,11 @@ fn build_single_task_args(args: Vec<str>, task_text: str, child_run_id: str) -> 
 }
 
 
-fn run_error(as_json: bool, msg: str, fix: str) -> u8 needs { std.sys.Stdio } {
-    let detail = "${msg}\nNext: ${fix}"
-    if as_json { out("{\"ok\":false,\"error\":${json_quote(detail)}}\n") } else { err("run: ${detail}") }
+fn run_error(as_json: bool, msg: str, fix: str) -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    if as_json {
+        let detail = "${msg}\nNext: ${fix}"
+        out("{\"ok\":false,\"error\":${json_quote(detail)}}\n")
+    } else { err("${c_red("run:")} ${msg}\n${c_cyan("Next:")} ${fix}") }
     2
 }
 
@@ -1262,7 +1265,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
         out("  --dry                   Show the plan and estimated VM cost with zero Boats\n")
         out("  --json                  Print a structured report for scripts\n")
         examples()
-        if args.len() == 0 { err("Next: Pass a quoted task or use --tasks jobs.txt.") }
+        if args.len() == 0 { err("${c_cyan("Next:")} Pass a quoted task or use --tasks jobs.txt.") }
         return if args.len() == 0 { 2 } else { 0 }
     }
     let as_json = args.contains("--json")
@@ -1351,7 +1354,11 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
         out(plan)
         return 0
     }
-    if !detach && boat_key() == "" { return run_error(as_json, "BOAT_API_KEY is not set.", "Export BOAT_API_KEY from boat.dev or use --dry.") }
+    if boat_key() == "" {
+        let fix = "${BOAT_KEY_FIX} (or use --dry to preview cost)."
+        if !detach { return run_error(as_json, BOAT_KEY_MISSING_ERR, fix) }
+        run_log(as_json, "[run] ${BOAT_KEY_MISSING_ERR} ${fix}\n")
+    }
     if all_tasks.len() > 1 { return run_grid(args, all_tasks, par, size, as_json) }
     let task_text = all_tasks[0].clone()
     if detach {
@@ -1720,12 +1727,17 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     meta.updated_at = meta.finished_at.clone()
     let _ = save_run_meta(meta)
 
-    let summary = "\nRun ID | Decision | Created | Deleted | Wall | Boat-seconds | Est. VM cost\n"
-    summary.push("${run_id} | ${decision} | ${all_created.len()} | ${all_stopped.len()} | ${elapsed}s | ${total_boat_s}s | ${vm_cost(size, total_boat_s)}\n")
-    if run_err != "" { summary.push("Reason: ${short(run_err, 300)}\n") }
-    summary.push("Next: ${next_command(run_id, decision)}\n")
-    if !exists(ledger_log_path(run_id)) { let _ = write_text_file(ledger_log_path(run_id), "${ev_md}${summary}") }
-    if as_json { out(rj) } else { out(summary) }
+    let header = "\nRun ID | Decision | Created | Deleted | Wall | Boat-seconds | Est. VM cost\n${run_id} | "
+    let metrics = " | ${all_created.len()} | ${all_stopped.len()} | ${elapsed}s | ${total_boat_s}s | ${vm_cost(size, total_boat_s)}\n"
+    if run_err != "" { metrics.push("Reason: ${short(run_err, 300)}\n") }
+    let next = next_command(run_id, decision)
+    if !exists(ledger_log_path(run_id)) {
+        let _ = write_text_file(ledger_log_path(run_id), "${ev_md}${header}${decision}${metrics}Next: ${next}\n")
+    }
+    if as_json { out(rj) } else {
+        let status = if ready { c_yellow(decision) } else { c_red(decision) }
+        out("${header}${status}${metrics}${c_cyan("Next:")} ${next}\n")
+    }
     if ready { 0 } else { 1 }
 }
 

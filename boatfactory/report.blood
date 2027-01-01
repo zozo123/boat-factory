@@ -98,7 +98,7 @@ pub fn dry_plan(tasks: Vec<str>, rid: str, ws: WorkspaceInfo, verify: str, harne
         let extra = if grid != "" { ",\"grid\":${grid}" } else { "" }
         return "{\"ok\":true,\"dry\":true,\"run_id\":${json_quote(rid)},\"workspace\":${json_quote(ws.path)},\"base_sha\":${json_quote(ws.base_sha)},\"verify_cmd\":${json_quote(verify)},\"harness\":${json_quote(harness)},\"effort\":${json_quote(effort)},\"schedule\":${schedule},\"tasks\":[${str_list_json(tasks)}],\"task_count\":${n},\"parallel\":${par},\"size\":${json_quote(size)},\"ttl\":${ttl},\"first_pass_boats\":${budget.first},\"max_boats\":${budget.scheduled},\"max_with_retries\":${budget.maximum},\"min_boat_s\":${budget.low_s},\"max_boat_s\":${budget.high_s},\"min_vm_cost\":${json_quote(low)},\"max_vm_cost\":${json_quote(high)},\"wallet\":${json_quote(wallet)},\"preflight\":${json_quote(preflight)},\"boats_created\":0${extra}}\n"
     }
-    let s = "Boatfactory ${VERSION} — Dry Run Plan | 0 Boats created\n"
+    let s = "Boatfactory ${VERSION} — ${c_cyan("Dry Run Plan")} | 0 Boats created\n"
     s.push("  Workspace: ${ws.path} at commit ${short(ws.base_sha, 12)}\n")
     s.push("  Tasks: ${n} | Parallelism: ${par} | Boat size: ${size}\n")
     for i in 0..n { s.push("  ${i + 1}. ${tasks[i]}\n") }

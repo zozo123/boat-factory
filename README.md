@@ -15,7 +15,7 @@
 
 Website: [https://zozo123.github.io/boat-factory/](https://zozo123.github.io/boat-factory/)
 
-Boat factory v12.4.0 runs coding tasks from your terminal. A **Boat** is a temporary Linux virtual machine (VM) on [boat.dev](https://boat.dev). A **writer** proposes a patch, a set of changes to your files. A **checker** tests the patch in a separate Boat. Two fresh final checkers must pass before the patch is **held**, meaning it waits for a person to review and approve it.
+Boat factory v12.5.0 runs coding tasks from your terminal. A **Boat** is a temporary Linux virtual machine (VM) on [boat.dev](https://boat.dev). A **writer** proposes a patch, a set of changes to your files. A **checker** tests the patch in a separate Boat. Two fresh final checkers must pass before the patch is **held**, meaning it waits for a person to review and approve it.
 
 A **grid** runs independent tasks in parallel using the same `boatfactory run` command. **Shift-left preflight** means checking your setup before starting a Boat. See the [changelog](CHANGELOG.md) for release notes.
 
@@ -103,6 +103,8 @@ A package for [aqua](https://aquaproj.github.io/) is proposed in [aqua-registry#
 winget is pending Microsoft review. The AUR package is prepared and not published yet.
 
 ## Check your setup and estimate cost
+
+Run `boatfactory` for the three-step quickstart. To try it without a project or API key, run `boatfactory init`, then `boatfactory run --workspace ./boatfactory-demo --dry "Fix add in math.sh"`. The demo's `sh test.sh` fails on purpose. The preview starts no Boats and spends nothing.
 
 Use a Git project with at least one commit (a saved version of the project). Install Git, `curl` for contacting Boat, and `sh` for checking shell syntax. On Windows, use Git Bash. Replace `npm test` with the project's test command or omit `--verify-cmd` if there is one clear test runner.
 
@@ -200,9 +202,10 @@ To install manually, download one binary from the [latest release](https://githu
 | Command | What it does |
 | --- | --- |
 | `help` | Print command list and usage. |
+| `init` | Create a tiny Git demo in `./boatfactory-demo` or an empty directory selected with `--dir`. Use `--json` to get the preview and live commands. |
 | `run` | Fix a task in Boats. Writers and checkers run in separate Boats, and a person approves the result. |
 | `diff` | Print the held patch and evidence summary for a run. |
-| `promote` | Mark a held receipt as human-approved (requires `--human-ok`). |
+| `promote` | Mark a held receipt as human-approved (requires `--human-ok`). Use `--json` for approval status and suggested fixes. |
 | `apply` | Apply an approved patch cleanly to the workspace without committing (requires `--human-ok`). |
 | `ps` | List recent runs and their states. |
 | `logs` | Show logs and round handoffs for a run. |
@@ -211,7 +214,7 @@ To install manually, download one binary from the [latest release](https://githu
 | `doctor` | Check local tools, Boat API reachability, and wallet balance (`--offline` skips API checks). |
 | `engine` | Inspect or install the pinned CrystalFab engine (`engine.lock.json`). |
 | `crystalfab` | Same as `engine`: show the pinned CrystalFab commit, or clone it with `crystalfab install`. It does not run CrystalFab. |
-| `version` | Print the Boatfactory version (`v12.4.0`). |
+| `version` | Print the Boatfactory version (`v12.5.0`), or the version and tagline with `--json`. |
 
 Inspired by [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) (MIT, unproven here), a successful `promote <run-id> --human-ok` appends one lesson line to `~/.boatfactory/brain/<repo-key>.md`, and later writer prompts for that repo include the newest lessons up to 1,500 characters, fenced as untrusted notes; the oldest lines drop off past the cap, and deleting the file clears the saved lessons.
 

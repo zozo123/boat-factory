@@ -12,7 +12,8 @@ pub const PRIME_PROVIDER: str = "prime"
 pub const MISTRAL_PROVIDER: str = "mistral"
 pub const ANTIGRAVITY_PROVIDER: str = "antigravity"
 pub const SUPPORTED_HARNESSES: str = "auto, claude, codex, pi, opencode, prime, kimi, mistral, antigravity"
-pub const BOAT_KEY_MISSING_ERR: str = "BOAT_API_KEY is not set. Create an API key on https://boat.dev and export BOAT_API_KEY before running live commands."
+pub const BOAT_KEY_MISSING_ERR: str = "BOAT_API_KEY is not set."
+pub const BOAT_KEY_FIX: str = "Get a key at https://boat.dev, then run: export BOAT_API_KEY=<your-key>"
 pub const MANAGED_LABEL_KEY: str = "managed-by"
 pub const MANAGED_LABEL_VAL: str = "boatfactory"
 
@@ -80,7 +81,7 @@ pub fn curl_with_stdin(c: std.sys.Command, input: str) -> Reply needs { std.sys.
 
 pub fn boat_call_headers(method: str, path: str, body: str, extra_headers: Vec<str>) -> Reply needs { std.sys.Process, std.sys.Env } {
     let key = boat_key()
-    if key == "" { return Reply { status: 0, body: "", error: BOAT_KEY_MISSING_ERR.clone() } }
+    if key == "" { return Reply { status: 0, body: "", error: "${BOAT_KEY_MISSING_ERR} ${BOAT_KEY_FIX}" } }
     let base = boat_base(); let url = "${base}${path}"
     let cfg = "header = \"Authorization: Bearer ${key}\"\nheader = \"Accept: application/json\"\n"
     if body != "" { cfg.push("header = \"Content-Type: application/json\"\n") }

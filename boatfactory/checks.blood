@@ -953,7 +953,7 @@ pub fn doctor_checks(args: Vec<str>) -> Vec<CheckItem> needs { std.sys.Host } {
     items.push(doctor_item("wallet-floor", floor >= 0, if floor >= 0 { dollars(floor) } else { "Invalid amount" }, FLOOR_FIX))
     let key_set = boat_key() != ""
     let key_info = if key_set { "Set" } else if offline { "Unset (optional offline)" } else { "Missing" }
-    items.push(doctor_item("env:BOAT_API_KEY", key_set || offline, key_info, "Export BOAT_API_KEY from boat.dev or use --offline."))
+    items.push(doctor_item("env:BOAT_API_KEY", key_set || offline, key_info, "${BOAT_KEY_FIX} (or use --offline)."))
 
     let max_conc: i64 = 0
     if !offline && key_set && floor >= 0 {
