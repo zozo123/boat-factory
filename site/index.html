@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Boat factory | low-maintenance CLI for checked coding patches</title>
-  <meta name="description" content="Boat factory is a Blood CLI that has a coding agent write a patch in one Boat sandbox and checks it in separate sandboxes. A person approves the version that passed.">
+  <meta name="description" content="Run coding tasks in parallel with Boat factory. Separate machines test each proposed change before you decide whether to approve it.">
   <meta name="author" content="Yossi Eliaz">
   <link rel="canonical" href="https://zozo123.github.io/boat-factory/">
   <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
@@ -35,22 +35,26 @@
     "url": "https://zozo123.github.io/boat-factory/",
     "downloadUrl": "https://github.com/zozo123/boat-factory/releases/latest",
     "codeRepository": "https://github.com/zozo123/boat-factory",
-    "softwareVersion": "12.3.0",
+    "softwareVersion": "12.4.0",
     "author": { "@type": "Person", "name": "Yossi Eliaz", "url": "https://github.com/zozo123" },
-    "description": "A Blood CLI that has AI coding agents write a patch in one Boat sandbox and checks it in separate sandboxes, so the agent cannot grade its own work."
+    "description": "A command-line tool that runs independent coding tasks in parallel, checks changes on separate machines and waits for human approval."
   }
   </script>
   <link rel="stylesheet" href="css/site.css">
 </head>
-<body>
+<body id="top">
   <a class="skip" href="#main">Skip to content</a>
   <header class="site">
     <div class="wrap bar">
       <a class="brand" href="./">
-        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#f0b429"/><path d="M10 40h44l-6 12H16z" fill="#0b3a4a"/><path d="M32 12v24" stroke="#0b3a4a" stroke-width="3"/><path d="M34 14l16 10H34z" fill="#0b3a4a"/></svg>
+        <svg viewBox="0 0 44 44" aria-hidden="true" fill="#f0b429">
+          <path d="M22 2 4 25l18-1zM25 8v16l13 1zM2 28l40-1-6 8H9z"/>
+          <path d="M3 39q5-4 10 0t10 0 10 0q4 3 8 0" fill="none" stroke="#fff" stroke-width="2.7" stroke-linecap="round"/>
+        </svg>
         Boat factory
       </a>
-      <nav class="primary" aria-label="Primary">
+      <button type="button" class="menu-btn" aria-controls="primary" aria-expanded="false" hidden>Menu</button>
+      <nav id="primary" class="primary" aria-label="Primary">
         <a href="./" aria-current="page">Home</a>
         <a href="demos/">Demos</a>
         <a href="how-it-works/">How it works</a>
@@ -59,9 +63,17 @@
         <a href="compare/">Compare</a>
         <a href="paradigms/">Paradigms</a>
         <a href="grid/">Grid</a>
-        <a href="why/">Why it is worth it</a>
-        <button class="theme-btn" type="button" data-theme-toggle hidden>Dark mode</button>
+        <a href="why/">Why</a>
       </nav>
+      <div class="actions">
+        <a class="github" href="https://github.com/zozo123/boat-factory" aria-label="Boat factory on GitHub"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M12 1C5.9 1 1 6 1 12.1c0 4.9 3.2 9.1 7.6 10.6.6.1.8-.2.8-.6v-2.2c-3.1.7-3.8-1.3-3.8-1.3-.5-1.3-1.2-1.6-1.2-1.6-1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1 1.7 2.6 1.2 3.2.9.1-.7.4-1.2.7-1.5-2.4-.3-5-1.3-5-5.5 0-1.2.4-2.2 1.1-3-.1-.3-.5-1.4.1-3 0 0 .9-.3 3.1 1.1 1.8-.5 3.6-.5 5.4 0 2.1-1.4 3.1-1.1 3.1-1.1.6 1.6.2 2.7.1 3 .7.8 1.1 1.8 1.1 3 0 4.2-2.6 5.2-5 5.5.4.4.7 1.1.7 2.1v3.1c0 .4.2.7.8.6A11.1 11.1 0 0 0 23 12.1C23 6 18.1 1 12 1Z"/></svg><span>GitHub</span></a>
+        <button class="theme-btn" type="button" data-theme-toggle aria-label="Dark mode" hidden>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path class="moon" d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>
+            <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></g>
+          </svg>
+        </button>
+      </div>
     </div>
   </header>
   <section class="hero">
@@ -70,91 +82,111 @@
       <img class="hero-photo" src="img/banner.jpg" width="1280" height="720" alt="A wooden boat workshop on a dock at sunset, with a small boat and a lantern." fetchpriority="high">
     </picture>
     <div class="hero-copy">
-      <h1>Boat factory</h1>
-      <p class="tagline"><strong>Boat factory is your low-maintenance, affordable BFF</strong></p>
-      <p class="why-line">Why: a coding agent writes a patch, separate Boats check it, and you approve the exact version that passed.</p>
-      <p class="lede">Boat factory is a CLI, written in Blood, that has AI coding agents write a patch in one boat.dev sandbox (a Boat) and checks it in separate sandboxes, so the agent cannot grade its own work, and a person approves the exact version that passed.</p>
+      <a class="release" href="grid/"><span>v12.4.0</span> Parallel grid is here <b aria-hidden="true">→</b></a>
+      <h1>Boat <span>factory<svg viewBox="0 0 300 18" preserveAspectRatio="none" aria-hidden="true"><path fill="#f0b429" d="M1 14Q118 -6 290 5Q310 7 284 11Q150 6 6 18Z"/></svg></span></h1>
+      <p class="tagline">Boat factory is your low-maintenance, affordable BFF</p>
+      <p class="lede">An AI coding agent writes code in a Boat, a temporary Linux machine. Other Boats test it. You approve the version that passed.</p>
       <div class="cta-row">
-        <a class="btn" href="#install">Install</a>
-        <a class="btn secondary" href="https://github.com/zozo123/boat-factory">Star on GitHub</a>
-        <a class="btn secondary" href="demos/">Watch demos</a>
+        <a class="btn" href="#install"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg> Install Boat factory</a>
+        <a class="btn secondary" href="demos/"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v16l13-8z"/></svg> Watch demos</a>
       </div>
     </div>
   </section>
-  <svg class="wave" viewBox="0 0 1440 42" aria-hidden="true" preserveAspectRatio="none"><path d="M0 18c120 18 240 18 360 0s240-18 360 0 240 18 360 0 240-18 360 0v24H0z"/></svg>
+  <svg class="wave" viewBox="0 0 1440 42" aria-hidden="true" preserveAspectRatio="none"><path d="M0 19Q180 42 360 22T720 20T1080 19T1440 15V42H0Z"/></svg>
   <main id="main" class="wrap">
-    <div class="scoreboard" aria-label="v12.3.0 benchmark">
-      <div><b>14 / 15</b><span>passed on v12.3.0</span></div>
-      <div><b>14</b><span>passed on the first try</span></div>
-      <div><b>58</b><span>Boats created and cleaned</span></div>
-      <div><b>1,042 s</b><span>total elapsed time</span></div>
+    <div class="scoreboard" role="group" aria-label="v12.3.0 benchmark">
+      <div><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><b>14 / 15</b><span>Passed · v12.3.0</span></div>
+      <div><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg><b>14</b><span>First-try passes</span></div>
+      <div><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19q2 3 6 0 3 3 6 0 4 3 6 0M5 16l-2-5 9-3 9 3-2 5M6 10V5h12v5M10 5V2h4v3M12 8v7"/></svg><b>58</b><span>Boats deleted</span></div>
+      <div><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8.5"/><path d="M12 8v5l3 2M10 1h4m-2 0v3m6 3 2-2"/></svg><b>1,042 s</b><span>Elapsed time</span></div>
     </div>
 
-
-    <section>
-      <h2>The run loop</h2>
-      <figure class="figure">
-        <picture data-diagram="core-loop">
-        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="diagrams/svg/core-loop-mobile-dark.svg">
-        <source media="(max-width: 720px)" srcset="diagrams/svg/core-loop-mobile-light.svg">
-        <source media="(prefers-color-scheme: dark)" srcset="diagrams/svg/core-loop-desktop-dark.svg">
-        <img src="diagrams/svg/core-loop-desktop-light.svg" alt="Task, then a writer Boat, then a separate checker Boat, then two final checks, then a person approves.">
-      </picture>
-        <figcaption>A writer Boat, then separate checker Boats, then a person approves the exact version that passed.</figcaption>
-      </figure>
+    <section class="shift" id="preflight">
+      <span class="badge shipped">Shipped in v12.4.0</span>
+      <h2>Shift left: catch mistakes before spending a Boat</h2>
+      <p>Move checks earlier with a <strong>preflight</strong>, a quick check before launch. If something fails, the error includes a <code>Next:</code> hint that tells you how to fix it.</p>
+      <div class="steps">
+        <article>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7a6 6 0 0 1-7.5 6L6 20.5a2 2 0 0 1-3-3L10.5 10A6 6 0 0 1 17 2.5L13 7l4 4 4-4z"/></svg>
+          <h3>Check your setup</h3>
+          <p>Doctor checks your tools, your Git project and shell syntax (how you write the command). It checks your API key (your secret for Boat access), account limits at <code>/limits</code> and a $10 wallet minimum. It creates 0 Boats.</p>
+          <div class="command">
+            <code id="doctor">boatfactory doctor --workspace . --verify-cmd "pytest -q" --wallet-floor 10</code>
+            <button type="button" class="copy-btn" data-copy-target="doctor" aria-label="Copy doctor command" hidden>Copy</button>
+          </div>
+        </article>
+        <article>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="3"/><path d="M8 7h8M8 12h.2m3.8 0h.2m3.8 0h.2M8 17h.2m3.8 0h.2m3.8 0h.2"/></svg>
+          <h3>Preview the cost</h3>
+          <p>List one task per line in <code>jobs.txt</code>. A dry run prints the exact Boat budget and the estimated cost of virtual machine (VM) time. You can adjust the plan before any Boats start.</p>
+          <div class="command">
+            <code id="dry">boatfactory run --tasks jobs.txt --workspace . --verify-cmd "pytest -q" --dry</code>
+            <button type="button" class="copy-btn" data-copy-target="dry" aria-label="Copy dry run command" hidden>Copy</button>
+          </div>
+        </article>
+        <article>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>
+          <h3>Try the test command</h3>
+          <p>A smoke test briefly runs your test command locally. Here, <code>pytest -q</code> runs Python tests with a short report. If the test program is missing or you mistype its name, the run stops with zero Boats spent. A successful check lets the live run proceed.</p>
+          <div class="command">
+            <code id="smoke">boatfactory run --tasks jobs.txt --workspace . --verify-cmd "pytest -q" --smoke</code>
+            <button type="button" class="copy-btn" data-copy-target="smoke" aria-label="Copy smoke test command" hidden>Copy</button>
+          </div>
+        </article>
+      </div>
     </section>
 
     <section>
-      <h2>Install channels</h2>
+      <h2>How a change reaches you</h2>
       <figure class="figure">
-        <picture data-diagram="install">
-        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="diagrams/svg/install-mobile-dark.svg">
-        <source media="(max-width: 720px)" srcset="diagrams/svg/install-mobile-light.svg">
-        <source media="(prefers-color-scheme: dark)" srcset="diagrams/svg/install-desktop-dark.svg">
-        <img src="diagrams/svg/install-desktop-light.svg" alt="Install channels: brew, npx, scoop, nix, and curl or irm.">
+        <picture data-diagram="core-loop">
+        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="diagrams/svg/core-loop-mobile-dark.svg" width="320" height="452">
+        <source media="(max-width: 720px)" srcset="diagrams/svg/core-loop-mobile-light.svg" width="320" height="452">
+        <source media="(prefers-color-scheme: dark)" srcset="diagrams/svg/core-loop-desktop-dark.svg" width="1210" height="146">
+        <img src="diagrams/svg/core-loop-desktop-light.svg" width="1210" height="146" loading="lazy" alt="Task, then a writer Boat, then a separate checker Boat, then two final checks, then a person approves.">
       </picture>
-        <figcaption>brew, npx, scoop, nix, and the one-line installers. winget is pending. AUR is coming.</figcaption>
+        <figcaption>A patch is a proposed change to your code. <a href="how-it-works/">See how each Boat checks a patch</a>.</figcaption>
       </figure>
     </section>
 
     <section id="install">
-      <h2>Install</h2>
-      <p>Channels below were checked on 1 January 2027. A channel is listed as ready only if that check worked and installed or ran the newest release, v12.3.0. Live runs need <code>git</code> and a <code>BOAT_API_KEY</code> from <a href="https://boat.dev">boat.dev</a>.</p>
+      <h2>Install Boat factory</h2>
+      <p>Choose one way to install the command-line tool. Live runs need Git to track changes and a <code>BOAT_API_KEY</code> from <a href="https://boat.dev">boat.dev</a>. Use <code>boatfactory version</code> to check that you have v12.4.0.</p>
       <div class="install-list">
         <div class="install-row">
-          <strong>curl | sh</strong>
+          <strong>macOS / Linux</strong>
           <code>curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh</code>
-          <button class="copy-btn" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh" hidden>Copy</button>
+          <button class="copy-btn" type="button" hidden>Copy</button>
         </div>
         <div class="install-row">
-          <strong>irm | iex</strong>
+          <strong>PowerShell</strong>
           <code>irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex</code>
-          <button class="copy-btn" type="button" data-copy="irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex" hidden>Copy</button>
+          <button class="copy-btn" type="button" hidden>Copy</button>
         </div>
         <div class="install-row">
           <strong>Homebrew</strong>
           <code>brew install zozo123/tap/boatfactory</code>
-          <button class="copy-btn" type="button" data-copy="brew install zozo123/tap/boatfactory" hidden>Copy</button>
+          <button class="copy-btn" type="button" hidden>Copy</button>
         </div>
         <div class="install-row">
           <strong>npm</strong>
           <code>npx boatfactory</code>
-          <button class="copy-btn" type="button" data-copy="npx boatfactory" hidden>Copy</button>
+          <button class="copy-btn" type="button" hidden>Copy</button>
         </div>
         <div class="install-row">
           <strong>Scoop</strong>
           <code>scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket; scoop install boatfactory</code>
-          <button class="copy-btn" type="button" data-copy="scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket; scoop install boatfactory" hidden>Copy</button>
+          <button class="copy-btn" type="button" hidden>Copy</button>
         </div>
         <div class="install-row">
           <strong>Nix</strong>
           <code>nix run --no-write-lock-file github:zozo123/boat-factory -- version</code>
-          <button class="copy-btn" type="button" data-copy="nix run --no-write-lock-file github:zozo123/boat-factory -- version" hidden>Copy</button>
+          <button class="copy-btn" type="button" hidden>Copy</button>
         </div>
         <div class="install-row">
           <strong>GitHub release</strong>
           <code>curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-amd64</code>
-          <button class="copy-btn" type="button" data-copy="curl -fsSL -o boatfactory https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-amd64" hidden>Copy</button>
+          <button class="copy-btn" type="button" hidden>Copy</button>
         </div>
         <div class="install-row">
           <strong>winget</strong>
@@ -167,20 +199,20 @@
           <span class="badge coming">Coming</span>
         </div>
       </div>
-      <p>Live on 1 January 2027: Homebrew, npm (<code>npx boatfactory</code>), Scoop, Nix, and the one-line installers. winget is pending. AUR is coming. After a manual download, rename the binary to <code>boatfactory</code> and check it against <code>checksums.txt</code>.</p>
-      <p>Download one binary from the <a data-latest-release href="https://github.com/zozo123/boat-factory/releases/latest">latest GitHub release</a> (<span data-release-label>v12.3.0</span>), rename it to <code>boatfactory</code> (<code>boatfactory.exe</code> on Windows), and put it on your <code>PATH</code>.</p>
-      <div class="table-scroll">
-        <table data-install-table>
+      <h3>Manual downloads</h3>
+      <p>Pick a file from the <a href="https://github.com/zozo123/boat-factory/releases/latest">latest GitHub release</a>. Verify it against <code>checksums.txt</code>, rename it to <code>boatfactory</code> (<code>boatfactory.exe</code> on Windows), and put it on your <code>PATH</code>, the folders your terminal searches for commands.</p>
+      <div class="table-scroll" tabindex="0">
+        <table>
           <thead>
             <tr><th>System</th><th>File</th></tr>
           </thead>
           <tbody>
-            <tr><td>Windows x64</td><td data-asset="boatfactory-windows-amd64.exe"><a href="https://github.com/zozo123/boat-factory/releases/download/v12.3.0/boatfactory-windows-amd64.exe">boatfactory-windows-amd64.exe</a></td></tr>
-            <tr><td>Windows ARM64</td><td data-asset="boatfactory-windows-arm64.exe"><a href="https://github.com/zozo123/boat-factory/releases/download/v12.3.0/boatfactory-windows-arm64.exe">boatfactory-windows-arm64.exe</a></td></tr>
-            <tr><td>macOS, Apple Silicon</td><td data-asset="boatfactory-darwin-arm64"><a href="https://github.com/zozo123/boat-factory/releases/download/v12.3.0/boatfactory-darwin-arm64">boatfactory-darwin-arm64</a></td></tr>
-            <tr><td>macOS, Intel</td><td data-asset="boatfactory-darwin-amd64"><a href="https://github.com/zozo123/boat-factory/releases/download/v12.3.0/boatfactory-darwin-amd64">boatfactory-darwin-amd64</a></td></tr>
-            <tr><td>Linux x86_64</td><td data-asset="boatfactory-linux-amd64"><a href="https://github.com/zozo123/boat-factory/releases/download/v12.3.0/boatfactory-linux-amd64">boatfactory-linux-amd64</a></td></tr>
-            <tr><td>Linux ARM64</td><td data-asset="boatfactory-linux-arm64"><a href="https://github.com/zozo123/boat-factory/releases/download/v12.3.0/boatfactory-linux-arm64">boatfactory-linux-arm64</a></td></tr>
+            <tr><td>Windows x64</td><td><a href="https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-windows-amd64.exe">boatfactory-windows-amd64.exe</a></td></tr>
+            <tr><td>Windows ARM64</td><td><a href="https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-windows-arm64.exe">boatfactory-windows-arm64.exe</a></td></tr>
+            <tr><td>macOS, Apple Silicon</td><td><a href="https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-darwin-arm64">boatfactory-darwin-arm64</a></td></tr>
+            <tr><td>macOS, Intel</td><td><a href="https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-darwin-amd64">boatfactory-darwin-amd64</a></td></tr>
+            <tr><td>Linux x86_64</td><td><a href="https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-amd64">boatfactory-linux-amd64</a></td></tr>
+            <tr><td>Linux ARM64</td><td><a href="https://github.com/zozo123/boat-factory/releases/latest/download/boatfactory-linux-arm64">boatfactory-linux-arm64</a></td></tr>
           </tbody>
         </table>
       </div>
@@ -190,7 +222,7 @@ boatfactory doctor</code></pre>
 
     <section>
       <h2>Demos</h2>
-      <p>These GIFs were recorded with charmbracelet/vhs from the real v12.0.0 Linux binary. The held-run clip is a labeled replay of README table rows. The repository does not include a full evidence-summary transcript, so none is invented here.</p>
+      <p>Watch the v12.0.0 Linux release in a terminal, or <a href="demos/">try the v12.4.0 commands</a>.</p>
       <div class="demo-grid">
         <figure class="figure">
           <img src="img/demos/install.gif" width="1100" height="520" loading="lazy" alt="Terminal recording: download the Linux binary from the latest GitHub release and print boatfactory v12.0.0.">
@@ -205,14 +237,15 @@ boatfactory doctor</code></pre>
     </section>
 
     <nav class="voyage" aria-label="More pages">
-      <a href="how-it-works/"><strong>How it works</strong><span>One run loop: write, check, two final checks, then a person.</span></a>
-      <a href="results/"><strong>Results</strong><span>v12.3.0 held 14 of 15 real bug-fix tasks. One real failure remains.</span></a>
-      <a href="cost/"><strong>Cost</strong><span>Estimate Boat VM time from public boat.dev prices. Labeled as an estimate.</span></a>
+      <a href="how-it-works/"><strong>How it works</strong><span>Follow a patch from the first edit to your approval.</span></a>
+      <a href="results/"><strong>Results</strong><span>See which 14 fixes passed on v12.3.0 and why one failed.</span></a>
+      <a href="cost/"><strong>Cost</strong><span>Plan your next run and compare parallel and sequential times.</span></a>
     </nav>
   </main>
   <footer class="site">
-    <div class="wrap">
-      <p>By Yossi Eliaz. Source: <a href="https://github.com/zozo123/boat-factory">github.com/zozo123/boat-factory</a>.</p>
+    <div class="wrap"><span>Boat factory by Yossi Eliaz</span>
+      <a href="https://github.com/zozo123/boat-factory">Source on GitHub ↗</a>
+      <a href="#top">Back to top ↑</a>
     </div>
   </footer>
   <script src="js/site.js"></script>

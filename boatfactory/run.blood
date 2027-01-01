@@ -163,7 +163,8 @@ pub fn patch_added_paths(patch_text: str) -> Vec<str> {
 
 pub fn detect_verify_cmd(ws_path: str) -> (str, str) needs { std.sys.Fs } {
     let found: Vec<str> = []
-    if exists(std.path.join(ws_path, "boatfactory/package.blood")) || exists(std.path.join(ws_path, "package.blood")) { found.push("blood test") }
+    if exists(std.path.join(ws_path, "package.blood")) { found.push("blood test") }
+    else if exists(std.path.join(ws_path, "boatfactory/package.blood")) { found.push("cd boatfactory && blood test") }
     if exists(std.path.join(ws_path, "Cargo.toml")) { found.push("cargo test") }
     if exists(std.path.join(ws_path, "go.mod")) { found.push("go test ./...") }
     if exists(std.path.join(ws_path, "package.json")) { found.push("npm test") }
@@ -227,7 +228,8 @@ pub fn parse_harnesses_list(raw: str, fallback: str, model: str) -> (Vec<str>, V
     if raw.trim() != "" {
         for part in raw.split(",") {
             let t = part.trim().clone()
-            if t != "" { items.push(t) }
+            if t == "" { return ([], [], [], "empty name in --harnesses") }
+            items.push(t)
         }
     }
     if items.len() == 0 { items.push(if fallback.trim() != "" { fallback.trim().clone() } else { "codex".clone() }) }
@@ -439,6 +441,20 @@ fn cached_check(key: str) -> (bool, CheckerOutcome) needs { std.sys.Env, std.sys
     (true, ck)
 }
 
+fn boat_progress(run_id: str, aid: str, id: str, phase: str) needs { std.sys.Host, std.os.Libc } {
+    let line = "[Boat ${id}] ${phase}"
+    let _ = append_text_file(std.path.join(ledger_run_dir(run_id), "progress.log"), "${line}\n")
+    // Final checkers run in this process. Attempt workers report via the round loop.
+    if aid == "" { err(line) }
+}
+
+fn finish_boat(run_id: str, aid: str, id: str) -> str needs { std.sys.Host, std.os.Libc } {
+    let status = boat_stop_and_delete(id)
+    let detail = if status == "deleted" { "deleted and verified" } else { "deletion unconfirmed (${status})" }
+    boat_progress(run_id, aid, id, detail)
+    status
+}
+
 pub fn run_checker_once(
     ws_b64: str,
     base_sha: str,
@@ -449,8 +465,8 @@ pub fn run_checker_once(
     run_id: str,
     writer_id: str,
     idem_key: str,
-    attempt_id: str,
-) -> CheckerOutcome needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    attempt_id: str, floor: i64,
+) -> CheckerOutcome needs { std.sys.Host, std.os.Libc } {
     let res = CheckerOutcome {
         sandbox_id: "", patch_applied: false, exit_code: -1, stdout: "", stderr: "",
         no_credentials: false, compute_ok: false, infra_error: false, error: "", cleanup: "",
@@ -461,46 +477,48 @@ pub fn run_checker_once(
     opts.ttl = ttl
     opts.run_id = run_id.clone()
     opts.idempotency_key = idem_key.clone()
-    let c = boat_create_opts(opts)
+    let c = boat_create_opts(opts, floor)
     if c.error != "" { res.error = c.error.clone(); res.infra_error = true; return res }
     let id = c.body.clone()
     res.sandbox_id = id.clone()
+    boat_progress(run_id, attempt_id, id, "created checker")
     ledger_record_boat_id(run_id, id)
     record_attempt_boat(run_id, attempt_id, id)
     if writer_id != "" && id == writer_id {
         res.error = "checker isolation violated: checker sandbox id matched writer sandbox id"
         res.infra_error = true
-        res.cleanup = boat_stop_and_delete(id)
+        res.cleanup = finish_boat(run_id, attempt_id, id)
         return res
     }
     let ready = boat_wait_ready(id)
-    if ready != "" { res.error = ready; res.infra_error = true; res.cleanup = boat_stop_and_delete(id); return res }
+    if ready != "" { res.error = ready; res.infra_error = true; res.cleanup = finish_boat(run_id, attempt_id, id); return res }
     let (uok, uerr, uinfra) = upload_workspace_to_boat(id, ws_b64, base_sha, false)
-    if !uok { res.error = uerr; res.infra_error = uinfra; res.cleanup = boat_stop_and_delete(id); return res }
+    if !uok { res.error = uerr; res.infra_error = uinfra; res.cleanup = finish_boat(run_id, attempt_id, id); return res }
     let pb64 = std.enc.base64_str(std.bytes.of_str(clean_patch), std.enc.Base64.Standard)
     let (up_ok, up_err, up_infra) = upload_b64_to_boat(id, "/tmp/bf_patch.b64", pb64)
-    if !up_ok { res.error = "patch upload failed: ${up_err}"; res.infra_error = up_infra; res.cleanup = boat_stop_and_delete(id); return res }
+    if !up_ok { res.error = "patch upload failed: ${up_err}"; res.infra_error = up_infra; res.cleanup = finish_boat(run_id, attempt_id, id); return res }
     let apply_cmd = "base64 -d /tmp/bf_patch.b64 > /tmp/bf_candidate.patch && rm -f /tmp/bf_patch.b64 && cd /home/user/bf-repo && git apply --check /tmp/bf_candidate.patch && git apply /tmp/bf_candidate.patch"
     let ap = boat_command_retry(id, apply_cmd, 60, 2)
-    if ap.error != "" { res.error = "patch apply command error: ${ap.error}"; res.infra_error = ap.infra_error; res.cleanup = boat_stop_and_delete(id); return res }
-    if ap.exit_code != 0 { res.error = "git apply failed (exit ${ap.exit_code}): ${ap.stderr.trim()}"; res.stderr = ap.stderr.clone(); res.exit_code = ap.exit_code; res.cleanup = boat_stop_and_delete(id); return res }
+    if ap.error != "" { res.error = "patch apply command error: ${ap.error}"; res.infra_error = ap.infra_error; res.cleanup = finish_boat(run_id, attempt_id, id); return res }
+    if ap.exit_code != 0 { res.error = "git apply failed (exit ${ap.exit_code}): ${ap.stderr.trim()}"; res.stderr = ap.stderr.clone(); res.exit_code = ap.exit_code; res.cleanup = finish_boat(run_id, attempt_id, id); return res }
     res.patch_applied = true
     let creds = boat_command_retry(id, CRED_CHECK, 40, 2)
     res.no_credentials = creds.error == "" && creds.exit_code == 0 && creds.stdout.trim() == "no-credentials"
     if !res.no_credentials {
         res.error = if creds.error != "" { "checker credential isolation probe failed: ${creds.error}" } else { "checker credential isolation check failed (noEnv=true not confirmed)" }
         res.infra_error = true
-        res.cleanup = boat_stop_and_delete(id)
+        res.cleanup = finish_boat(run_id, attempt_id, id)
         return res
     }
+    boat_progress(run_id, attempt_id, id, "checking the change")
     let wrapped = "cd /home/user/bf-repo && bash -o pipefail -c ${shell_quote(verify_cmd)}"
     let v = boat_command_retry(id, wrapped, 300, 1)
-    if v.error != "" { res.error = "verify command transport error: ${v.error}"; res.infra_error = true; res.cleanup = boat_stop_and_delete(id); return res }
+    if v.error != "" { res.error = "verify command transport error: ${v.error}"; res.infra_error = true; res.cleanup = finish_boat(run_id, attempt_id, id); return res }
     res.exit_code = v.exit_code
     res.stdout = v.stdout.clone()
     res.stderr = v.stderr.clone()
     res.compute_ok = res.patch_applied && res.no_credentials && id != "" && id != writer_id && res.exit_code == 0
-    res.cleanup = boat_stop_and_delete(id)
+    res.cleanup = finish_boat(run_id, attempt_id, id)
     res
 }
 
@@ -555,7 +573,7 @@ pub fn run_one_attempt(
     size: str,
     ttl: i64,
     stall_s: i64,
-    start_patch: str,
+    start_patch: str, floor: i64,
 ) -> AttemptResult needs { std.sys.Host, std.os.Libc } {
     let att_t0 = now_unix_s()
     let res = empty_attempt(attempt_id)
@@ -568,11 +586,12 @@ pub fn run_one_attempt(
     wopts.ttl = ttl
     wopts.run_id = run_id.clone()
     wopts.idempotency_key = run_boat_key(run_id, "w-${attempt_id}")
-    let wc = boat_create_opts(wopts)
+    let wc = boat_create_opts(wopts, floor)
     if wc.error != "" { res.failure_reason = "writer create failed: ${wc.error}"; res.infra_error = true; return res }
     let wid = wc.body.clone()
     let wb_t0 = now_unix_s()
     res.writer_boat = wid.clone()
+    boat_progress(run_id, attempt_id, wid, "created writer")
     res.boats_created.push(wid.clone())
     ledger_record_boat_id(run_id, wid)
     record_attempt_boat(run_id, attempt_id, wid)
@@ -580,14 +599,16 @@ pub fn run_one_attempt(
     if wready != "" {
         res.failure_reason = "writer wait ready failed: ${wready}"
         res.infra_error = true
-        if boat_stop_and_delete(wid) == "deleted" { res.boats_stopped.push(wid.clone()) }
+        if finish_boat(run_id, attempt_id, wid) == "deleted" { res.boats_stopped.push(wid.clone()) }
+        res.boat_s = now_unix_s() - wb_t0
         return res
     }
     let (uok, uerr, _) = upload_workspace_to_boat(wid, ws_b64, base_sha, false)
     if !uok {
         res.failure_reason = "writer upload failed: ${uerr}"
         res.infra_error = true
-        if boat_stop_and_delete(wid) == "deleted" { res.boats_stopped.push(wid.clone()) }
+        if finish_boat(run_id, attempt_id, wid) == "deleted" { res.boats_stopped.push(wid.clone()) }
+        res.boat_s = now_unix_s() - wb_t0
         return res
     }
     if start_patch.trim() != "" {
@@ -609,6 +630,7 @@ pub fn run_one_attempt(
     while retry <= INFRA_MAX_RETRIES {
         if progress_path != "" { let _ = write_text_file(progress_path, "${now_unix_s()}") }
         set_attempt_phase(run_id, attempt_id, "writing")
+        boat_progress(run_id, attempt_id, wid, "writing changes")
         let turn = boat_prompt_turn(wid, cur_prompt, provider, resolved_model, use_new, stall_s, DEFAULT_WRITER_WALL_S, progress_path)
         res.tokens_in += turn.tokens_in
         res.tokens_out += turn.tokens_out
@@ -645,7 +667,7 @@ pub fn run_one_attempt(
         res.failure_kind = w_kind.clone()
         res.failure_reason = "writer ${w_kind}: ${short(w_err, 220)}"
         res.infra_error = true
-        if boat_stop_and_delete(wid) == "deleted" { res.boats_stopped.push(wid.clone()) }
+        if finish_boat(run_id, attempt_id, wid) == "deleted" { res.boats_stopped.push(wid.clone()) }
         res.boat_s += now_unix_s() - wb_t0
         res.wall_s = now_unix_s() - att_t0
         return res
@@ -669,7 +691,7 @@ pub fn run_one_attempt(
         res.failure_kind = "crash"
         res.failure_reason = "patch extract failed: ${xerr}"
         res.infra_error = true
-        if boat_stop_and_delete(wid) == "deleted" { res.boats_stopped.push(wid.clone()) }
+        if finish_boat(run_id, attempt_id, wid) == "deleted" { res.boats_stopped.push(wid.clone()) }
         res.boat_s += now_unix_s() - wb_t0
         res.wall_s = now_unix_s() - att_t0
         return res
@@ -680,7 +702,7 @@ pub fn run_one_attempt(
         if nr.error == "" && nr.exit_code == 0 { note = sanitize_handoff_note(nr.stdout) }
     }
     res.handoff_note = note.clone()
-    if boat_stop_and_delete(wid) == "deleted" { res.boats_stopped.push(wid.clone()) }
+    if finish_boat(run_id, attempt_id, wid) == "deleted" { res.boats_stopped.push(wid.clone()) }
     res.boat_s += now_unix_s() - wb_t0
 
     let (clean_p, _) = strip_scratch_from_patch(raw_p)
@@ -697,7 +719,7 @@ pub fn run_one_attempt(
     let ck_t0 = now_unix_s()
     let cache_key = check_cache_key(base_sha, clean_p, verify_cmd, engine_commit())
     let (cache_hit, cached) = cached_check(cache_key)
-    let ck = if cache_hit { cached } else { run_checker_once(ws_b64, base_sha, clean_p, verify_cmd, size, ttl, run_id, wid, run_boat_key(run_id, "c-${attempt_id}"), attempt_id) }
+    let ck = if cache_hit { cached } else { run_checker_once(ws_b64, base_sha, clean_p, verify_cmd, size, ttl, run_id, wid, run_boat_key(run_id, "c-${attempt_id}"), attempt_id, floor) }
     if !cache_hit { res.boat_s += now_unix_s() - ck_t0 }
     if !cache_hit && ck.error == "" && !ck.infra_error && ck.exit_code >= 0 && ck.patch_applied && ck.no_credentials && !output_ran_zero_tests(ck.stdout, ck.stderr) {
         let cache_result = if checker_passed(ck) { "pass" } else { "fail" }
@@ -807,6 +829,8 @@ pub fn cmd_run_attempt(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc }
     let harness = json_str(text, "harness")
     let size = json_str(text, "size")
     let ttl = parse_i64_or(json_str(text, "ttl"), 600)
+    let floor = parse_i64_or(json_str(text, "floor"), -1)
+    if floor < 0 { return 2 }
     let stall_s = parse_i64_or(json_str(text, "stall_s"), DEFAULT_STALL_SECONDS)
     let start_patch = json_str(text, "start_patch")
     let protect_globs: Vec<str> = []
@@ -815,7 +839,7 @@ pub fn cmd_run_attempt(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc }
         protect_globs = parse_str_array(c, "protect_globs")?
     } catch { std.json.Bad { .. } => () }
     let actual_id = if args.contains("--backup") { "${attempt_id}-backup".clone() } else { attempt_id.clone() }
-    let res = run_one_attempt(run_id, actual_id, ws_path, base_sha, ws_b64, prompt_text, verify_cmd, protect_globs, provider, resolved_model, harness, size, ttl, stall_s, start_patch)
+    let res = run_one_attempt(run_id, actual_id, ws_path, base_sha, ws_b64, prompt_text, verify_cmd, protect_globs, provider, resolved_model, harness, size, ttl, stall_s, start_patch, floor)
     let _ = write_text_file(out_p, attempt_to_json(res))
     0
 }
@@ -888,7 +912,7 @@ fn run_round_parallel(
     run_dir: str, ws_b64_path: str, run_id: str, round_idx: u64, prompts: Vec<str>,
     ws_path: str, base_sha: str, verify_cmd: str, protect_globs: Vec<str>,
     providers: Vec<str>, models: Vec<str>, harnesses: Vec<str>, size: str, ttl: i64, stall_s: i64, start_patch: str,
-    backup_slots: i64, as_json: bool,
+    backup_slots: i64, as_json: bool, floor: i64,
 ) -> Vec<AttemptResult> needs { std.sys.Host, std.os.Libc } {
     let self_bin = resolve_self_bin()
     let pids: Vec<i64> = []
@@ -898,6 +922,7 @@ fn run_round_parallel(
     let backup_started: Vec<i64> = []
     let settled: Vec<bool> = []
     let round_start = now_unix_s()
+    let offset = read_or(std.path.join(run_dir, "progress.log"), "").len()
     let s: u64 = 0
     while s < prompts.len() {
         let aid = "r${round_idx + 1}-${s + 1}"
@@ -905,7 +930,7 @@ fn run_round_parallel(
         let sp = std.path.join(run_dir, "spec-${aid}.json")
         let op = std.path.join(run_dir, "out-${aid}.json")
         let lp = std.path.join(run_dir, "log-${aid}.log")
-        let j = "{\"run_id\":${json_quote(run_id)},\"attempt_id\":${json_quote(aid)},\"ws_path\":${json_quote(ws_path)},\"base_sha\":${json_quote(base_sha)},\"ws_b64_path\":${json_quote(ws_b64_path)},\"prompt\":${json_quote(prompts[s])},\"verify_cmd\":${json_quote(verify_cmd)},\"protect_globs\":[${str_list_json(protect_globs)}],\"provider\":${json_quote(providers[hi % providers.len()])},\"resolved_model\":${json_quote(models[hi % models.len()])},\"harness\":${json_quote(harnesses[hi % harnesses.len()])},\"size\":${json_quote(size)},\"ttl\":\"${ttl}\",\"stall_s\":\"${stall_s}\",\"start_patch\":${json_quote(start_patch)}}\n"
+        let j = "{\"run_id\":${json_quote(run_id)},\"attempt_id\":${json_quote(aid)},\"ws_path\":${json_quote(ws_path)},\"base_sha\":${json_quote(base_sha)},\"ws_b64_path\":${json_quote(ws_b64_path)},\"prompt\":${json_quote(prompts[s])},\"verify_cmd\":${json_quote(verify_cmd)},\"protect_globs\":[${str_list_json(protect_globs)}],\"provider\":${json_quote(providers[hi % providers.len()])},\"resolved_model\":${json_quote(models[hi % models.len()])},\"harness\":${json_quote(harnesses[hi % harnesses.len()])},\"size\":${json_quote(size)},\"ttl\":\"${ttl}\",\"floor\":\"${floor}\",\"stall_s\":\"${stall_s}\",\"start_patch\":${json_quote(start_patch)}}\n"
         let _ = write_text_file(sp, j)
         ids.push(aid.clone())
         out_paths.push(op.clone())
@@ -945,25 +970,21 @@ fn run_round_parallel(
                     let last = parse_i64_or(read_or(attempt_file(run_id, "progress", aid), ""), now)
                     let phase = read_or(attempt_file(run_id, "phase", aid), "")
                     if needs_backup(now - round_start, now - last, stall_s, phase) {
-                        let (wallet_ok, _) = check_wallet_ok_for_launch()
-                        if wallet_ok {
-                            let sp = std.path.join(run_dir, "spec-${aid}.json")
-                            let lp = std.path.join(run_dir, "log-${bid}.log")
-                            let spawned = spawn_detached(self_bin, ["__run-attempt", "--spec", sp, "--out", bp, "--backup"], lp, false)
-                            backup_started[i] = now
-                            backup_pids[i] = if spawned.ok { spawned.pid } else { 0 }
-                            if spawned.ok { ledger_record_child_pid(run_id, spawned.pid) }
-                            backups_left -= 1
-                            run_log(as_json, "[run] ${aid} is slow or quiet; started backup ${bid}\n")
-                        } else {
-                            backups_left = 0
-                        }
+                        let sp = std.path.join(run_dir, "spec-${aid}.json")
+                        let lp = std.path.join(run_dir, "log-${bid}.log")
+                        let spawned = spawn_detached(self_bin, ["__run-attempt", "--spec", sp, "--out", bp, "--backup"], lp, false)
+                        backup_started[i] = now
+                        backup_pids[i] = if spawned.ok { spawned.pid } else { 0 }
+                        if spawned.ok { ledger_record_child_pid(run_id, spawned.pid) }
+                        backups_left -= 1
+                        run_log(as_json, "[run] ${aid} is slow or quiet; started backup ${bid}\n")
                     }
                 }
                 if !settled[i] { done = false }
             }
             i += 1
         }
+        offset = read_progress(run_id, offset, "", as_json)
         if done { break }
         sleep_s(1)
     }
@@ -1054,10 +1075,10 @@ pub fn extract_positional_tasks(args: Vec<str>) -> Vec<str> {
     while i < args.len() {
         let a = args[i].clone()
         if a.starts_with("--") {
-            if a == "--dry" || a == "--json" || a == "--detach" || a == "--help" || a == "-h" { i += 1 } else { i += 2 }
+            if a == "--smoke" || a == "--dry" || a == "--json" || a == "--detach" || a == "--help" || a == "-h" { i += 1 } else { i += 2 }
             continue
         }
-        if a.trim() != "" { out_t.push(a.trim().clone()) }
+        out_t.push(a.trim().clone())
         i += 1
     }
     out_t
@@ -1074,7 +1095,7 @@ pub fn parse_tasks_file_text(text: str) -> Vec<str> {
 
 pub fn clamp_parallel(n: i64) -> i64 {
     if n < 1 { return 1 }
-    if n > 4 { return 4 }
+    if n > 20 { return 20 }
     n
 }
 
@@ -1084,7 +1105,7 @@ fn build_single_task_args(args: Vec<str>, task_text: str, child_run_id: str) -> 
     while i < args.len() {
         let a = args[i].clone()
         if a == "--tasks" || a == "--parallel" || a == "--run-id" || a == "--prompt" { i += 2; continue }
-        if a == "--detach" || a == "--json" { i += 1; continue }
+        if a == "--smoke" || a == "--detach" || a == "--json" { i += 1; continue }
         if a.starts_with("-") {
             if a == "--dry" || a == "--help" || a == "-h" { out_a.push(a); i += 1 }
             else {
@@ -1099,50 +1120,105 @@ fn build_single_task_args(args: Vec<str>, task_text: str, child_run_id: str) -> 
     out_a
 }
 
-pub fn multi_task_summary(tasks: Vec<str>, rids: Vec<str>, decisions: Vec<str>, receipts: Vec<str>) -> str {
-    let s = "Boatfactory ${VERSION} — Multi-Task Summary\n\n"
-    s.push("| # | Run ID | Decision | Task | Next command |\n")
-    s.push("| --- | --- | --- | --- | --- |\n")
-    let i: u64 = 0
-    while i < rids.len() {
-        let dec = decisions[i].clone()
-        let next_cmd = if dec == "held" { "boatfactory promote ${rids[i]} --human-ok" } else { "boatfactory logs ${rids[i]}" }
-        s.push("| ${i + 1} | ${rids[i]} | ${dec} | ${short(tasks[i], 48)} | ${next_cmd} |\n")
-        i += 1
-    }
-    s
+
+fn run_error(as_json: bool, msg: str, fix: str) -> u8 needs { std.sys.Stdio } {
+    let detail = "${msg}\nNext: ${fix}"
+    if as_json { out("{\"ok\":false,\"error\":${json_quote(detail)}}\n") } else { err("run: ${detail}") }
+    2
 }
 
-fn check_wallet_ok_for_launch() -> (bool, str) needs { std.sys.Process, std.sys.Env } {
-    if boat_key() == "" { return (true, "") }
-    let r = boat_call("GET", "/limits", "")
-    if r.error != "" { return (true, "") }
-    let lim = parse_limits_json(r.body)
-    if !lim.can_start { return (false, "boat.dev GET /limits reports canStart=false") }
-    let floor_s = env_var("BOATFACTORY_WALLET_FLOOR").trim().clone()
-    let floor_cents: i64 = if floor_s != "" { parse_i64_or(floor_s, 0) * 100 } else { 0 }
-    if floor_cents > 0 {
-        try {
-            let c = std.json.Cursor.new(std.bytes.of_str(r.body))
-            if c.get_field("wallet")? is .Some(w) {
-                if w.get_field("balanceDollars")? is .Some(bv) {
-                    if bv.kind()? is std.json.Kind.Number {
-                        let bal_cents = (bv.as_f64()? * 100.0).to_i64()
-                        if bal_cents < floor_cents {
-                            return (false, "wallet balance below floor (${floor_s} USD)")
-                        }
-                    }
-                }
-            }
-        } catch { std.json.Bad { .. } => () }
+fn read_progress(run_id: str, offset: u64, prefix: str, as_json: bool) -> u64 needs { std.sys.Host } {
+    let log = read_or(std.path.join(ledger_run_dir(run_id), "progress.log"), "")
+    if log.len() > offset && log.ends_with("\n") {
+        for line in log[offset..log.len()].clone().split("\n") {
+            if line != "" { run_log(as_json, "${prefix}${line}\n") }
+        }
+        return log.len()
     }
-    (true, "")
+    offset
+}
+
+fn run_grid(args: Vec<str>, tasks: Vec<str>, par: i64, size: str, as_json: bool) -> u8 needs { std.sys.Host, std.os.Libc } {
+    let start = now_unix_s()
+    let batch_id = new_run_id("batch")
+    let batch = empty_run_meta(batch_id)
+    batch.pid = std.sys.Process.pid().to_i64()
+    batch.status = "running"
+    batch.started_at = now_utc()
+    if !save_run_meta(batch) { return run_error(as_json, "Cannot save grid records.", "Set BOATFACTORY_HOME to a writable directory.") }
+    run_log(as_json, "[grid] ${tasks.len()} tasks | up to ${par} at once | stop with boatfactory stop ${batch_id}\n")
+    let self_bin = resolve_self_bin()
+    let rids: Vec<str> = []
+    let pids: Vec<i64> = []
+    let rows: Vec<TaskMetrics> = []
+    let offsets: Vec<u64> = []
+    let active: Vec<u64> = []
+    let any_ok = false
+    while rids.len() < tasks.len() || active.len() > 0 {
+        while rids.len() < tasks.len() && active.len().to_i64() < par {
+            let i = rids.len()
+            let rid = new_run_id("run-t${i + 1}")
+            ensure_dir(ledger_run_dir(rid))
+            ledger_record_child_run(batch_id, rid)
+            run_log(as_json, "[grid ${i + 1}/${tasks.len()}] starting: ${task_label(tasks[i])}\n")
+            let sp = spawn_detached(self_bin, build_single_task_args(args, tasks[i], rid), ledger_log_path(rid), false)
+            if sp.ok {
+                ledger_record_child_pid(batch_id, sp.pid)
+                ledger_record_child_pid(rid, sp.pid)
+            } else {
+                let _ = write_text_file(ledger_log_path(rid), "Could not start task. ${sp.error}\n")
+            }
+            rids.push(rid)
+            pids.push(if sp.ok { sp.pid } else { 0 })
+            rows.push(task_metrics(""))
+            offsets.push(0)
+            active.push(i)
+        }
+        sleep_s(1)
+        let still: Vec<u64> = []
+        for i in active {
+            let rid = rids[i].clone()
+            let prefix = "[grid ${i + 1}/${tasks.len()}]"
+            let path = ledger_receipt_json_path(rid)
+            let done = attempt_finished(path, pids[i])
+            offsets[i] = read_progress(rid, offsets[i], "${prefix} ", as_json)
+            if !done { still.push(i); continue }
+            let text = read_or(path, "")
+            let m = task_metrics(if text == "" { read_or(ledger_meta_path(rid), "") } else { text.clone() })
+            if m.decision == "held" { any_ok = true }
+            run_log(as_json, "${prefix} ${m.decision} | ${rid} | ${m.created} Boats (${m.deleted} deleted) | ${m.wall}s | ~${vm_cost(size, m.seconds)}\n")
+            rows[i] = m
+        }
+        active = still
+    }
+    batch.status = "done"
+    batch.updated_at = now_utc()
+    batch.finished_at = batch.updated_at.clone()
+    let _ = save_run_meta(batch)
+    out("${multi_task_summary(tasks, rids, rows, size, now_unix_s() - start, as_json)}\n")
+    if any_ok { 0 } else { 1 }
 }
 
 pub fn validate_run_flags(args: Vec<str>) -> str {
-    let value_flags: Vec<str> = ["--workspace", "--prompt", "--tasks", "--parallel", "--verify-cmd", "--protect", "--effort", "--harness", "--harnesses", "--model", "--size", "--ttl", "--stall-seconds", "--max-minutes", "--run-id"]
-    let bool_flags: Vec<str> = ["--dry", "--json", "--detach", "--help", "-h"]
-    validate_flags("run", args, bool_flags, value_flags)
+    let value_flags: Vec<str> = ["--workspace", "--prompt", "--tasks", "--parallel", "--verify-cmd", "--protect", "--effort", "--harness", "--harnesses", "--model", "--size", "--ttl", "--stall-seconds", "--max-minutes", "--run-id", "--wallet-floor"]
+    let bool_flags: Vec<str> = ["--dry", "--json", "--detach", "--smoke", "--help", "-h"]
+    let problem = validate_flags("run", args, bool_flags, value_flags)
+    if problem != "" { return problem }
+    for flag in value_flags {
+        if args.contains(flag) {
+            let value = flag_value(args, flag).trim().clone()
+            if value == "" || value.starts_with("--") { return "Missing value for ${flag}" }
+        }
+    }
+    for flag in ["--ttl", "--stall-seconds", "--max-minutes"] {
+        if args.contains(flag) {
+            let n = parse_i64_or(flag_value(args, flag), 0)
+            if n <= 0 || n > 2147483647 { return "${flag} needs a positive whole number up to 2147483647" }
+        }
+    }
+    if args.contains("--parallel") && !valid_integer(flag_value(args, "--parallel")) { return "--parallel needs a whole number" }
+    if args.contains("--harness") { return harness_adapter(flag_value(args, "--harness")).error }
+    ""
 }
 
 pub fn run_detach_args(run_id: str, args: Vec<str>) -> Vec<str> {
@@ -1150,7 +1226,7 @@ pub fn run_detach_args(run_id: str, args: Vec<str>) -> Vec<str> {
     let i: u64 = 0
     while i < args.len() {
         let a = args[i].clone()
-        if a == "--detach" || a == "--json" { i += 1; continue }
+        if a == "--smoke" || a == "--detach" || a == "--json" { i += 1; continue }
         if a == "--run-id" { i += 2; continue }
         out_args.push(a)
         i += 1
@@ -1159,152 +1235,69 @@ pub fn run_detach_args(run_id: str, args: Vec<str>) -> Vec<str> {
 }
 
 fn run_log(as_json: bool, msg: str) needs { std.sys.Stdio } {
-    if as_json { err(msg) } else { out(msg) }
+    if as_json { err(msg.trim_end()) } else { out(msg) }
 }
 
 pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     if args.contains("--help") || args.contains("-h") || args.len() == 0 {
-        out("boatfactory run \"<task>\" --workspace <dir> [options]\n  Fix a task in Boats. Writers and checkers run in separate Boats, and a person approves the result.\n")
-        out("  --workspace <dir>       Local git repo or worktree (default: .)\n")
-        out("  --prompt <file>         Read task text from a file instead of positional arg\n")
-        out("  --tasks <file>          Run multiple tasks (one per line) as independent runs\n")
-        out("  --parallel <N>          Max concurrent tasks for multi-task run (default: 2, max: 4)\n")
-        out("  --verify-cmd \"<cmd>\"   Verification command (auto-detected if unambiguous)\n")
-        out("  --protect <glob>        Extra protected path glob (repeatable)\n")
-        out("  --effort <level>        How many attempts to make: low, normal (default), or max (experimental)\n")
-        out("  --harness <name>        Writer harness (default: codex)\n")
-        out("  --harnesses <a,b,...>   Rotate writer harnesses across parallel slots\n")
-        out("  --model <model>         Model override for writer\n")
-        out("  --size <size>           Boat size (default: small)\n")
-        out("  --ttl <sec>             Boat TTL in seconds (default: 600)\n")
-        out("  --stall-seconds <sec>   Kill writer after N silent seconds (default: 180)\n")
-        out("  --max-minutes <m>       Hard run timeout in minutes (default: 15)\n")
-        out("  --detach                Run in background (manage with ps/logs/stop)\n")
-        out("  --dry                   Print plan without starting Boats\n")
-        out("  --json                  Machine-readable JSON output\n")
+        out("boatfactory run \"task\" [\"another task\"] [options]\nboatfactory run --tasks jobs.txt --parallel 8 [options]\n\n")
+        explain_run()
+        out("\n  --workspace <dir>       Git project (default: current directory)\n")
+        out("  --prompt <file>         Read one task from a file\n")
+        out("  --tasks <file>          One task per line, ignoring blank lines and # comments\n")
+        out("  --parallel <N>          Tasks at once (default 2, range 1 to 20, subject to account limits)\n")
+        out("  --verify-cmd \"<cmd>\"    Test command (detected if there is one clear choice)\n")
+        out("  --smoke                 Run it locally once for up to 30s, even with --dry\n")
+        out("  --wallet-floor <usd>    Minimum balance (or BOATFACTORY_WALLET_FLOOR)\n")
+        out("  --protect <pattern>     Block changes to matching paths (repeatable)\n")
+        out("  --effort <level>        Writers per round. low and normal (default) use 1, max uses 1,4,2,1\n")
+        out("  --harness <name>        Writer tool (default codex)\n")
+        out("  --harnesses <a,b>       Rotate writer tools. Choices include ${SUPPORTED_HARNESSES}\n")
+        out("  --model <model>         Choose the writer's model\n")
+        out("  --size <size>           small (standard choice), default, large or xlarge\n")
+        out("  --ttl <seconds>         Boat lifetime in seconds (default 600)\n")
+        out("  --stall-seconds <N>     Start a backup after this much silence (default 480s)\n")
+        out("  --max-minutes <N>       Time window for starting rounds (default 15 minutes)\n")
+        out("  --detach                Run one task in the background\n")
+        out("  --dry                   Show the plan and estimated VM cost with zero Boats\n")
+        out("  --json                  Print a structured report for scripts\n")
+        examples()
+        if args.len() == 0 { err("Next: Pass a quoted task or use --tasks jobs.txt.") }
         return if args.len() == 0 { 2 } else { 0 }
     }
     let as_json = args.contains("--json")
     let dry = args.contains("--dry")
     let detach = args.contains("--detach")
     let flag_err = validate_run_flags(args)
-    if flag_err != "" {
-        if as_json { out("{\"ok\": false, \"error\": ${json_quote(flag_err)}}\n") } else { err("run: ${flag_err}\n") }
-        return 2
-    }
+    if flag_err != "" { return run_error(as_json, flag_err, "Check the options with boatfactory run --help.") }
     let ws_in = flag_value(args, "--workspace").trim().clone()
     let ws_dir = if ws_in != "" { ws_in } else { ".".clone() }
     let tasks_file = flag_value(args, "--tasks").trim().clone()
     let prompt_file = flag_value(args, "--prompt").trim().clone()
-    let pos_tasks = extract_positional_tasks(args)
-    let all_tasks: Vec<str> = []
-    if tasks_file != "" {
-        for t in parse_tasks_file_text(read_or(tasks_file, "")) { all_tasks.push(t.clone()) }
-    } else if prompt_file != "" {
-        let pt = read_or(prompt_file, "").trim().clone()
-        if pt != "" { all_tasks.push(pt) }
-    } else {
-        for t in pos_tasks { all_tasks.push(t.clone()) }
+    let all_tasks = extract_positional_tasks(args)
+    if (tasks_file != "" && prompt_file != "") || ((tasks_file != "" || prompt_file != "") && all_tasks.len() > 0) {
+        return run_error(as_json, "Mixed task sources.", "Use quoted tasks, --tasks or --prompt separately.")
     }
-    if all_tasks.len() == 0 {
-        let msg = "missing task (pass \"<task>\", multiple tasks, --prompt <file>, or --tasks <file>)"
-        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("run: ${msg}\n") }
-        return 2
+    if tasks_file != "" { all_tasks = parse_tasks_file_text(read_or(tasks_file, "")) }
+    if prompt_file != "" { all_tasks = [read_or(prompt_file, "").trim().clone()] }
+    if all_tasks.len() == 0 || all_tasks.contains("") {
+        return run_error(as_json, "Missing or empty task.", "Supply non-empty task text or a readable file with one task per line.")
     }
-    if all_tasks.len() > 1 {
-        if detach {
-            let msg = "--detach is not supported with multiple tasks; run the multi-task command in the foreground, or detach each task separately"
-            if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("run: ${msg}\n") }
-            return 2
-        }
-        let par = clamp_parallel(parse_i64_or(flag_value(args, "--parallel"), 2))
-        let batch_id = new_run_id("batch")
-        let batch_meta = empty_run_meta(batch_id)
-        batch_meta.pid = std.sys.Process.pid().to_i64()
-        batch_meta.status = "running"
-        batch_meta.started_at = now_utc()
-        let _ = save_run_meta(batch_meta)
-        let self_bin = resolve_self_bin()
-        let rids: Vec<str> = []
-        let pids: Vec<i64> = []
-        let receipts: Vec<str> = []
-        let decisions: Vec<str> = []
-        let next_i: u64 = 0
-        let active: Vec<u64> = []
-        while next_i < all_tasks.len() || active.len() > 0 {
-            while next_i < all_tasks.len() && active.len().to_i64() < par {
-                let (wok, werr) = check_wallet_ok_for_launch()
-                let rid = new_run_id("run-t${next_i + 1}")
-                let rdir = ledger_run_dir(rid)
-                ensure_dir(rdir)
-                let rec_p = std.path.join(rdir, "receipt.json")
-                let log_p = std.path.join(rdir, "run.log")
-                rids.push(rid.clone())
-                receipts.push(rec_p.clone())
-                ledger_record_child_run(batch_id, rid)
-                if !wok {
-                    let _ = write_text_file(log_p, "skipped: ${werr}\n")
-                    pids.push(0)
-                    decisions.push("rejected")
-                    next_i += 1
-                    continue
-                }
-                let cargs = build_single_task_args(args, all_tasks[next_i], rid)
-                let sp = spawn_detached(self_bin, cargs, log_p, false)
-                if sp.ok {
-                    ledger_record_child_pid(batch_id, sp.pid)
-                    ledger_record_child_pid(rid, sp.pid)
-                }
-                pids.push(if sp.ok { sp.pid } else { 0 })
-                decisions.push(if sp.ok { "running" } else { "rejected" })
-                if sp.ok { active.push(next_i) }
-                next_i += 1
-            }
-            if active.len() > 0 {
-                sleep_s(1)
-                let still: Vec<u64> = []
-                for idx in active {
-                    let done = exists(receipts[idx]) || pids[idx] <= 0 || !is_pid_alive(pids[idx])
-                    if done {
-                        let dec = if exists(receipts[idx]) { json_str(read_or(receipts[idx], ""), "decision") } else { "rejected".clone() }
-                        decisions[idx] = if dec != "" { dec } else if dry { "dry".clone() } else { "rejected".clone() }
-                    } else {
-                        still.push(idx)
-                    }
-                }
-                active = still
-            }
-        }
-        batch_meta.status = "done"
-        batch_meta.updated_at = now_utc()
-        let _ = save_run_meta(batch_meta)
-        let table = multi_task_summary(all_tasks, rids, decisions, receipts)
-        out(table)
-        if !as_json { out("\nBatch ${batch_id}: boatfactory stop ${batch_id} stops every task in this batch.\n") }
-        let any_ok = false
-        for d in decisions { if d == "held" || d == "dry" { any_ok = true } }
-        return if any_ok { 0 } else { 1 }
+    for task in all_tasks {
+        if task.starts_with("-") { return run_error(as_json, "A task starts with a dash.", "Start each task with a word such as Fix.") }
     }
-    let task_text = all_tasks[0].clone()
+    if all_tasks.len() > 1 && detach {
+        return run_error(as_json, "--detach is not supported with multiple tasks", "Remove --detach or run one task at a time.")
+    }
     let ws = inspect_workspace(ws_dir)
-    if !ws.ok {
-        if as_json { out("{\"ok\": false, \"error\": ${json_quote(ws.error)}}\n") } else { err("run: ${ws.error}\n") }
-        return 2
-    }
-    let verify_cmd = flag_value(args, "--verify-cmd").trim().clone()
-    if verify_cmd == "" {
-        let (det, derr) = detect_verify_cmd(ws.path)
-        if derr != "" {
-            if as_json { out("{\"ok\": false, \"error\": ${json_quote(derr)}}\n") } else { err("run: ${derr}\n") }
-            return 2
-        }
-        verify_cmd = det
-        run_log(as_json, "[run] auto-detected --verify-cmd: ${verify_cmd}\n")
-    }
+    if !ws.ok { return run_error(as_json, ws.error, WORKSPACE_FIX) }
+    let (verify_cmd, problem) = verify_input(args, ws.path)
+    if problem != "" { return run_error(as_json, problem, VERIFY_FIX) }
     let v_err = validate_verify_cmd(verify_cmd)
+    let preflight = "verify-cmd shell syntax OK"
     if v_err != "" {
-        if as_json { out("{\"ok\": false, \"error\": ${json_quote(v_err)}}\n") } else { err("run: ${v_err}\n") }
-        return 2
+        if !dry || !v_err.contains("trivial no-op") { return run_error(as_json, v_err, "Pass a test command that reports failures.") }
+        preflight.push(". Preview only. Use a real test command for a live run.")
     }
     let protect_globs: Vec<str> = []
     let pi: u64 = 0
@@ -1315,21 +1308,14 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     let effort_in = flag_value(args, "--effort").trim().clone()
     let effort = if effort_in != "" { effort_in.lower() } else { "normal".clone() }
     let (sched, e_err) = effort_schedule(effort)
-    if e_err != "" {
-        if as_json { out("{\"ok\": false, \"error\": ${json_quote(e_err)}}\n") } else { err("run: ${e_err}\n") }
-        return 2
-    }
+    if e_err != "" { return run_error(as_json, e_err, "Choose --effort low, normal or max.") }
     let boat_budget = schedule_boat_budget(sched)
     let harness_in = flag_value(args, "--harness").trim().clone()
     let harnesses_in = flag_value(args, "--harnesses").trim().clone()
     let model = flag_value(args, "--model").trim().clone()
     let (h_names, h_providers, h_models, herr) = parse_harnesses_list(harnesses_in, harness_in, model)
-    if herr != "" {
-        if as_json { out("{\"ok\": false, \"error\": ${json_quote(herr)}}\n") } else { err("run: ${herr}\n") }
-        return 2
-    }
+    if herr != "" { return run_error(as_json, herr, "Choose a supported writer tool such as --harness codex.") }
     let harness = std.text.join(h_names, ",")
-    let provider = h_providers[0].clone()
     let resolved_model = h_models[0].clone()
     let size_in = flag_value(args, "--size").trim().clone()
     let size = if size_in != "" { size_in } else { "small".clone() }
@@ -1339,20 +1325,35 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     let run_id_in = flag_value(args, "--run-id").trim().clone()
     let run_id = if run_id_in != "" { sanitize_id(run_id_in) } else { new_run_id("run") }
 
-    if dry {
-        if as_json {
-            out("{\"ok\": true, \"dry\": true, \"run_id\": ${json_quote(run_id)}, \"workspace\": ${json_quote(ws.path)}, \"base_sha\": ${json_quote(ws.base_sha)}, \"verify_cmd\": ${json_quote(verify_cmd)}, \"harness\": ${json_quote(harness)}, \"effort\": ${json_quote(effort)}, \"first_pass_boats\": 4, \"max_boats\": ${boat_budget}}\n")
-        } else {
-            out("Boatfactory ${VERSION} — Dry Run Plan (${run_id})\n")
-            out("  workspace:  ${ws.path} (base ${short(ws.base_sha, 12)})\n")
-            out("  verify_cmd: ${verify_cmd}\n")
-            out("  harness:    ${harness}${if resolved_model != "" { " (${resolved_model})" } else { "" }}\n")
-            out("  effort:     ${effort} (budget ${boat_budget} Boats; 4 on first pass, 2 reserved for final gate)\n")
-            out("  flow:       goal -> write -> check -> pass? -> 2 noEnv checks -> human OK; fail -> back to plan -> next round\n")
+    if vm_cost_micros(size, 1) == 0 { return run_error(as_json, "Unknown Boat size '${size}'.", SIZE_FIX) }
+    let floor = wallet_floor(args)
+    if floor < 0 { return run_error(as_json, "Invalid wallet floor.", FLOOR_FIX) }
+    let par = clamp_parallel(parse_i64_or(flag_value(args, "--parallel"), 2))
+    let wallet = "balance unchecked (offline) | floor ${dollars(floor)}"
+    if boat_key() != "" {
+        let account = account_check(floor)
+        if account.error != "" { return run_error(as_json, "${account.error}. ${account.detail}", account.fix) }
+        wallet = "${account.detail} | OK"
+        if all_tasks.len() > 1 && account.max_conc > 0 && account.max_conc < par {
+            run_log(as_json, "[grid] Reducing parallelism from ${par} to ${account.max_conc}. GET /limits allows ${account.max_conc} active Boats.\n")
+            par = parallel_limit(par, account.max_conc)
         }
+    }
+    if args.contains("--smoke") {
+        let (ok, baseline) = smoke_verify(ws_dir, verify_cmd, 30000000000)
+        if !ok { return run_error(as_json, baseline, "Install the test tool and check execute permissions in --workspace.") }
+        preflight.push(" | local smoke baseline: ${baseline}")
+        if !dry { run_log(as_json, "[run] Local smoke baseline: ${baseline}\n") }
+    }
+    if dry {
+        let plan = dry_plan(all_tasks, run_id, ws, verify_cmd, harness, effort, sched, size, ttl, par, wallet, preflight, as_json)
+        if plan == "" { return run_error(as_json, "Cannot save task plans.", "Set BOATFACTORY_HOME to a writable directory.") }
+        out(plan)
         return 0
     }
-
+    if !detach && boat_key() == "" { return run_error(as_json, "BOAT_API_KEY is not set.", "Export BOAT_API_KEY from boat.dev or use --dry.") }
+    if all_tasks.len() > 1 { return run_grid(args, all_tasks, par, size, as_json) }
+    let task_text = all_tasks[0].clone()
     if detach {
         let run_dir = ledger_run_dir(run_id)
         ensure_dir(run_dir)
@@ -1391,14 +1392,8 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
         return 0
     }
 
-    if boat_key() == "" {
-        let msg = "BOAT_API_KEY is not set"
-        if as_json { out("{\"ok\": false, \"error\": ${json_quote(msg)}}\n") } else { err("run: ${msg}\n") }
-        return 1
-    }
-
     let start_s = now_unix_s()
-    let deadline = start_s + (if max_minutes > 1 { max_minutes * 60 } else { 300 })
+    let deadline = start_s + max_minutes * 60
     let run_dir = ledger_run_dir(run_id)
     ensure_dir(run_dir)
     let patch_path = std.path.join(run_dir, "patch.diff")
@@ -1487,7 +1482,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             prompts.push(build_run_prompt(task_text, verify_cmd, ws.base_sha, r_idx, slot, start_from_leader, other, last_failure, board_notes, lessons_used))
             slot += 1
         }
-        let round_res = run_round_parallel(run_dir, ws_b64_path, run_id, r_idx, prompts, ws.path, ws.base_sha, verify_cmd, protect_globs, h_providers, h_models, h_names, size, ttl, stall_s, start_patch, (rem_boats - 2 * w) / 2, as_json)
+        let round_res = run_round_parallel(run_dir, ws_b64_path, run_id, r_idx, prompts, ws.path, ws.base_sha, verify_cmd, protect_globs, h_providers, h_models, h_names, size, ttl, stall_s, start_patch, (rem_boats - 2 * w) / 2, as_json, floor)
 
         let bs: u64 = 0
         while bs < round_res.len() {
@@ -1597,15 +1592,15 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             let base_prot = list_base_protected_paths(ws.path, [verify_cmd.clone()], protect_globs)
             let fcmd = final_checker_cmd(verify_cmd, ws.base_sha, base_prot)
             let fc1_t0 = now_unix_s()
-            let fc1 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-1"), "")
+            let fc1 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-1"), "", floor)
             total_boat_s += now_unix_s() - fc1_t0
             if fc1.sandbox_id != "" { boats_created.push(fc1.sandbox_id.clone()); if fc1.cleanup == "deleted" { boats_stopped.push(fc1.sandbox_id.clone()) } }
             let fc1_try: i64 = 1
-            while fc1.infra_error && fc1.exit_code == -1 && fc1_try <= 2 {
+            while fc1.infra_error && fc1.exit_code == -1 && fc1_try <= FINAL_RETRIES {
                 total_infra_retries += 1
                 sleep_s(3 * fc1_try)
                 let rt0 = now_unix_s()
-                fc1 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-1-r${fc1_try}"), "")
+                fc1 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-1-r${fc1_try}"), "", floor)
                 total_boat_s += now_unix_s() - rt0
                 if fc1.sandbox_id != "" { boats_created.push(fc1.sandbox_id.clone()); if fc1.cleanup == "deleted" { boats_stopped.push(fc1.sandbox_id.clone()) } }
                 fc1_try += 1
@@ -1614,15 +1609,15 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             fc1_code = fc1.exit_code
             checks_run.push("final-checker-1 (noEnv=true) on ${fc1_id}: exit=${fc1_code} (${if checker_passed(fc1) { "PASS" } else { "FAIL" }})")
             let fc2_t0 = now_unix_s()
-            let fc2 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-2"), "")
+            let fc2 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-2"), "", floor)
             total_boat_s += now_unix_s() - fc2_t0
             if fc2.sandbox_id != "" { boats_created.push(fc2.sandbox_id.clone()); if fc2.cleanup == "deleted" { boats_stopped.push(fc2.sandbox_id.clone()) } }
             let fc2_try: i64 = 1
-            while fc2.infra_error && fc2.exit_code == -1 && fc2_try <= 2 {
+            while fc2.infra_error && fc2.exit_code == -1 && fc2_try <= FINAL_RETRIES {
                 total_infra_retries += 1
                 sleep_s(3 * fc2_try)
                 let rt0 = now_unix_s()
-                fc2 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-2-r${fc2_try}"), "")
+                fc2 = run_checker_once(ws_b64, ws.base_sha, win_patch, fcmd, size, ttl, run_id, win_writer, run_boat_key(run_id, "final-2-r${fc2_try}"), "", floor)
                 total_boat_s += now_unix_s() - rt0
                 if fc2.sandbox_id != "" { boats_created.push(fc2.sandbox_id.clone()); if fc2.cleanup == "deleted" { boats_stopped.push(fc2.sandbox_id.clone()) } }
                 fc2_try += 1
@@ -1704,6 +1699,8 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     rj.push("  \"infra_retries\": ${total_infra_retries},\n")
     rj.push("  \"tokens_in\": ${total_tokens_in},\n")
     rj.push("  \"tokens_out\": ${total_tokens_out},\n")
+    rj.push("  \"size\": ${json_quote(size)},\n")
+    rj.push("  \"vm_cost\": ${json_quote(vm_cost(size, total_boat_s))},\n")
     rj.push("  \"wall_s\": ${elapsed},\n")
     rj.push("  \"boat_s\": ${total_boat_s},\n")
     rj.push("  \"elapsed_s\": ${elapsed},\n")
@@ -1723,7 +1720,12 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     meta.updated_at = meta.finished_at.clone()
     let _ = save_run_meta(meta)
 
-    if as_json { out(rj) } else { out("\n${ev_md}") }
+    let summary = "\nRun ID | Decision | Created | Deleted | Wall | Boat-seconds | Est. VM cost\n"
+    summary.push("${run_id} | ${decision} | ${all_created.len()} | ${all_stopped.len()} | ${elapsed}s | ${total_boat_s}s | ${vm_cost(size, total_boat_s)}\n")
+    if run_err != "" { summary.push("Reason: ${short(run_err, 300)}\n") }
+    summary.push("Next: ${next_command(run_id, decision)}\n")
+    if !exists(ledger_log_path(run_id)) { let _ = write_text_file(ledger_log_path(run_id), "${ev_md}${summary}") }
+    if as_json { out(rj) } else { out(summary) }
     if ready { 0 } else { 1 }
 }
 
@@ -1897,9 +1899,9 @@ test "multi-task run parses positional/file tasks, clamps --parallel, and isolat
     assert pos.len() == 2 && pos[0] == "fix A" && pos[1] == "fix B"
     let from_f = parse_tasks_file_text("# comment\nfix A\n\nfix B\n")
     assert from_f.len() == 2 && from_f[0] == "fix A" && from_f[1] == "fix B"
-    assert clamp_parallel(0) == 1 && clamp_parallel(2) == 2 && clamp_parallel(9) == 4
-    let tbl = multi_task_summary(["fix A", "fix B"], ["run-1", "run-2"], ["held", "rejected"], ["/tmp/r1.json", "/tmp/r2.json"])
-    assert tbl.contains("run-1") && tbl.contains("promote run-1 --human-ok")
+    assert clamp_parallel(0) == 1 && clamp_parallel(2) == 2 && clamp_parallel(9) == 9
+    let tbl = multi_task_summary(["fix A", "fix B"], ["run-1", "run-2"], [task_metrics("{\"decision\":\"held\"}"), task_metrics("")], "small", 5, false)
+    assert tbl.contains("run-1") && tbl.contains("boatfactory diff run-1")
     assert tbl.contains("run-2") && tbl.contains("boatfactory logs run-2") && !tbl.contains("promote run-2")
 }
 
@@ -1946,4 +1948,29 @@ test "check_cache_key is deterministic and sensitive to every input" {
     assert k1 != check_cache_key("sha1", "diff2", "pytest", "eng1")
     assert k1 != check_cache_key("sha1", "diff1", "pytest -k a", "eng1")
     assert k1 != check_cache_key("sha1", "diff1", "pytest", "eng2")
+}
+
+test "preflight rejects bad task and options before dispatching grid children" {
+    provide { std.sys.Host, std.os.Libc } {
+        for flag in ["--ttl", "--stall-seconds", "--max-minutes"] {
+            for number in ["-1", "0", "0.5", "one", "999999999999999999999999"] {
+                assert validate_run_flags(["Fix", flag.clone(), number.clone()]).contains(flag)
+            }
+        }
+        assert validate_run_flags(["--smoke", "Fix", "--ttl", "1", "--wallet-floor", ".50", "--parallel", "-3"]) == ""
+        assert cmd_run(["Fix", " ", "--dry"]) == 2
+        assert cmd_run(["Fix", "B", "--workspace", "bf-no-such-project-995", "--dry"]) == 2
+        assert cmd_run(["Fix", "B", "--verify-cmd", "git status |", "--dry"]) == 2
+        assert cmd_run(["Fix", "B", "--verify-cmd", "echo ok"]) == 2
+        for flag in ["--size", "--effort", "--harness", "--harnesses", "--wallet-floor", "--parallel"] {
+            assert cmd_run(["Fix", "B", "--dry", "--verify-cmd", "git status", flag.clone(), "bogus"]) == 2
+        }
+        let (_, _, _, problem) = parse_harnesses_list("codex,,claude", "", "")
+        assert problem != ""
+        let args: Vec<str> = ["--smoke", "A", "B", "--wallet-floor", "0.29", "--parallel", "8", "--verify-cmd", "git status"]
+        let child = build_single_task_args(args, "B", "r")
+        assert !child.contains("--smoke") && !child.contains("--parallel") && !child.contains("A")
+        assert flag_value(child, "--wallet-floor") == "0.29" && flag_value(child, "--verify-cmd") == "git status"
+        assert extract_positional_tasks(args).len() == 2
+    }
 }

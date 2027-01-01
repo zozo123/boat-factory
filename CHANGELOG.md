@@ -1,0 +1,22 @@
+# Changelog
+
+## v12.4.0
+
+- Measured live grid proof: 6 independent Python tasks with `--parallel 6 --size small --effort low --smoke` held 6/6 patches for human review in 52s wall time (264 Boat-seconds, 24 Boats created and 24 deleted with 404 verification, est. $0.00132 VM cost at $0.018/hr).
+
+- Run a grid of independent coding tasks with `boatfactory run --tasks jobs.txt --parallel 8` or several quoted tasks. The default is two tasks at once. The upper limit is 20 or a smaller account limit.
+- Check Git, the test command, writer tool, Boat size, and wallet before starting a Boat, a temporary Linux machine. Use `doctor --workspace .` for suggested fixes. Use `run --smoke` to try the test command locally for up to 30 seconds.
+- Preview a single task or a grid with `--dry`. The plan estimates virtual machine costs and starts zero Boats. Set a minimum wallet balance with `--wallet-floor` or `BOATFACTORY_WALLET_FLOOR`.
+- Follow each start, check, and confirmed deletion. The summary shows elapsed time, Boat-seconds (time added across all Boats), cost, and the next command for each task.
+- CrystalFab remains the default engine. Two fresh, independent final checkers must pass. A person reviews the patch and supplies `--human-ok` to approve it.
+
+## v12.3.0
+
+- The recorded 15-task benchmark held 14 patches for human review, all on the first try. It used 58 Boats over 1,042 seconds. One task still failed.
+- Initial checks could reuse a saved result for matching inputs. Both final checks still ran on fresh Boats.
+
+## v12.0.0
+
+- Classified writer failures as limits, stalls, crashes, or timeouts. Added retries on the same Boat for temporary service failures.
+- Recorded elapsed time, Boat-seconds, and retries in each receipt, the saved record of a run. Added a short writer summary for review.
+- Held 14 of 15 benchmark tasks for human review, up from 11 of 15 in v10.1.0.

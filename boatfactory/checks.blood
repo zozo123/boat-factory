@@ -902,64 +902,101 @@ pub fn doctor_check_tool(bin: str, flag: str) -> (bool, str) needs { std.sys.Pro
     (false, "not found on PATH (exit ${p.code})")
 }
 
-pub fn cmd_doctor(args: Vec<str>) -> u8 needs { std.sys.Host } {
-    let as_json = args.contains("--json")
-    let ferr = validate_flags("doctor", args, ["--offline", "--json"], [])
-    if ferr != "" {
-        if as_json { out("{\"ok\": false, \"error\": ${json_quote(ferr)}}\n") } else { err("doctor: ${ferr}\n") }
-        return 2
-    }
+fn doctor_item(name: str, ok: bool, detail: str, fix: str) -> CheckItem {
+    CheckItem { name: name.clone(), passed: ok, detail: if ok { detail.clone() } else { "${detail} Fix: ${fix}" } }
+}
+
+pub fn doctor_checks(args: Vec<str>) -> Vec<CheckItem> needs { std.sys.Host } {
     let offline = args.contains("--offline")
     let items: Vec<CheckItem> = []
-
-    let (curl_ok, curl_det) = doctor_check_tool("curl", "--version")
-    items.push(CheckItem { name: "tool:curl", passed: curl_ok, detail: curl_det })
-
-    let (git_ok, git_det) = doctor_check_tool("git", "--version")
-    items.push(CheckItem { name: "tool:git", passed: git_ok, detail: git_det })
-
-    let lroot = ledger_root()
-    ensure_dir(lroot)
-    let probe = std.path.join(lroot, ".doctor-probe-${std.sys.Process.pid()}")
-    let ledger_ok = write_text_file(probe, "ok")
-    if ledger_ok { remove_file_quiet(probe) }
-    items.push(CheckItem {
-        name: "ledger:writable",
-        passed: ledger_ok,
-        detail: if ledger_ok { lroot.clone() } else { "cannot write to ${lroot}" },
-    })
+    for tool in ["curl", "git"] {
+        let (ok, info) = doctor_check_tool(tool, "--version")
+        items.push(doctor_item("tool:${tool}", ok, info, "Install ${tool} and add it to PATH."))
+    }
+    let root = ledger_root()
+    let probe = std.path.join(root, ".doctor-probe-${std.sys.Process.pid()}")
+    let writable = write_text_file(probe, "ok")
+    if writable { remove_file_quiet(probe) }
+    items.push(doctor_item("ledger:writable", writable, "Run records in ${root}", "Set BOATFACTORY_HOME to a writable directory."))
 
     let pin = engine_commit()
-    items.push(CheckItem {
-        name: "engine:crystalfab",
-        passed: pin != "",
-        detail: if pin != "" { "pinned ${short(pin, 12)}" } else { "missing engine pin" },
-    })
+    let factory = find_root()
+    let pinned = pin.len() == 40 && (factory == "" || json_str(read_or(std.path.join(factory, "engine.lock.json"), ""), "commit") == pin)
+    items.push(doctor_item("engine:crystalfab", pinned, "Fixed version ${short(pin, 12)}", "Install the release matching engine.lock.json."))
 
-    let key_set = boat_key() != ""
-    items.push(CheckItem {
-        name: "env:BOAT_API_KEY",
-        passed: key_set || offline,
-        detail: if key_set {
-            "set (value redacted)".clone()
-        } else if offline {
-            "not set (--offline mode; offline commands work, live runs need BOAT_API_KEY)".clone()
-        } else {
-            "not set; get a key at https://boat.dev and export BOAT_API_KEY".clone()
-        },
-    })
-
-    if !offline && key_set {
-        let r = boat_call("GET", "/limits?include=features", "")
-        if r.error != "" {
-            items.push(CheckItem { name: "boat:limits", passed: false, detail: short(r.error, 140) })
-        } else {
-            let lim = parse_limits_json(r.body)
-            let det = "canStart=${yes_no(lim.can_start)}, active=${lim.active}/${lim.max_conc}, remaining=${lim.min_rem}/min"
-            items.push(CheckItem { name: "boat:limits", passed: lim.can_start, detail: det })
-        }
+    if args.contains("--task") {
+        let valid = flag_value(args, "--task").trim() != ""
+        items.push(doctor_item("task", valid, if valid { "Task supplied" } else { "Empty task" }, "Pass --task \"Fix the parser\"."))
     }
+    let ws = flag_value(args, "--workspace").trim().clone()
+    if args.contains("--workspace") {
+        let info = inspect_workspace(ws)
+        let detail = if info.ok { "${info.path} at commit ${short(info.base_sha, 12)}" } else { info.error.clone() }
+        items.push(doctor_item("workspace", info.ok, detail, WORKSPACE_FIX))
+        ws = if info.ok { info.path.clone() } else { "" }
+    }
+    if ws != "" || args.contains("--verify-cmd") {
+        let (cmd, problem) = verify_input(args, ws)
+        let detail = if problem == "" { "Shell syntax OK for ${cmd}" } else { problem.clone() }
+        items.push(doctor_item("verify-cmd", problem == "", detail, VERIFY_FIX))
+    }
+    if args.contains("--harness") {
+        let name = flag_value(args, "--harness").trim().clone()
+        let valid = name != "" && harness_adapter(name).error == ""
+        items.push(doctor_item("harness", valid, "Writer tool '${name}'", "Select a supported harness with --harness codex."))
+    }
+    if args.contains("--size") {
+        let size = flag_value(args, "--size").trim().clone()
+        items.push(doctor_item("size", vm_cost_micros(size, 1) > 0, "Boat size '${size}'", SIZE_FIX))
+    }
+    let floor = wallet_floor(args)
+    items.push(doctor_item("wallet-floor", floor >= 0, if floor >= 0 { dollars(floor) } else { "Invalid amount" }, FLOOR_FIX))
+    let key_set = boat_key() != ""
+    let key_info = if key_set { "Set" } else if offline { "Unset (optional offline)" } else { "Missing" }
+    items.push(doctor_item("env:BOAT_API_KEY", key_set || offline, key_info, "Export BOAT_API_KEY from boat.dev or use --offline."))
 
+    let max_conc: i64 = 0
+    if !offline && key_set && floor >= 0 {
+        let account = account_check(floor)
+        max_conc = account.max_conc
+        let detail = if account.error == "" { account.detail.clone() } else { "${account.error}. ${account.detail}" }
+        items.push(doctor_item("boat:limits", account.error == "", detail, account.fix))
+    }
+    if args.contains("--parallel") {
+        let raw = flag_value(args, "--parallel")
+        let valid = valid_integer(raw)
+        let par = parallel_limit(parse_i64_or(raw, 2), max_conc)
+        items.push(doctor_item("parallel", valid, if valid { "Up to ${par} tasks at once" } else { "Invalid task count" }, "Use a whole number such as --parallel 8."))
+    }
+    items
+}
+
+pub fn cmd_doctor(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let as_json = args.contains("--json")
+    let ferr = validate_flags("doctor", args, ["--offline", "--json", "--help", "-h"],
+        ["--workspace", "--task", "--verify-cmd", "--harness", "--size", "--parallel", "--wallet-floor"])
+    if ferr != "" {
+        let msg = "${ferr}. Fix: Check the options with boatfactory doctor --help."
+        if as_json { out("{\"ok\":false,\"error\":${json_quote(msg)}}\n") } else { err("doctor: ${msg}") }
+        return 2
+    }
+    if args.contains("--help") || args.contains("-h") {
+        out("boatfactory doctor [options]   Check your setup without starting Boats.\n\n")
+        explain_run()
+        out("\n  --workspace <dir>     Check the Git project and its current commit\n")
+        out("  --task \"<text>\"       Check that the task has text\n")
+        out("  --verify-cmd \"<cmd>\"  Check shell syntax only (auto-detected with --workspace)\n")
+        out("  --harness <name>      Check the writer tool, such as codex or claude\n")
+        out("  --size <size>         Check small, default, large or xlarge\n")
+        out("  --parallel <N>        Show how many tasks can run at once (1 to 20)\n")
+        out("  --wallet-floor <usd>  Minimum balance (or BOATFACTORY_WALLET_FLOOR)\n")
+        out("  --offline             Skip account checks and allow a missing BOAT_API_KEY\n")
+        out("  --json                Print a structured report for scripts\n")
+        examples()
+        return 0
+    }
+    let offline = args.contains("--offline")
+    let items = doctor_checks(args)
     let ok_all = true
     let passed_n: u64 = 0
     for it in items {

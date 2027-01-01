@@ -181,7 +181,7 @@ pub fn derived_idempotency_key(opts: BoatOpts) -> str {
     ""
 }
 
-pub fn boat_create_opts(opts: BoatOpts) -> Reply needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
+pub fn boat_create_opts(opts: BoatOpts, floor: i64) -> Reply needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
     let body = build_create_body(opts)
     let idem = derived_idempotency_key(opts)
     let hdrs: Vec<str> = []
@@ -192,6 +192,10 @@ pub fn boat_create_opts(opts: BoatOpts) -> Reply needs { std.sys.Process, std.sy
     let attempt: i64 = 0
     let last = Reply { status: 0, body: "", error: "create not attempted" }
     while attempt < max_tries {
+        let account = account_check(floor)
+        if account.error != "" {
+            return Reply { status: 0, body: "", error: "${account.error}. ${account.detail}. Next: ${account.fix}" }
+        }
         let r = boat_call_headers("POST", "/sandboxes", body, hdrs)
         if r.error == "" {
             let id = boat_id(r.body)
