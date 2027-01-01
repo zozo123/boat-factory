@@ -1,5 +1,11 @@
 # Changelog
 
+## v12.6.0
+
+- `--swarm` splits one task into independent subtasks, runs those writers on parallel Boats, merges the patches, and checks the merged result. Numbered or bulleted lines in the task are used as the split. Otherwise a planner Boat proposes 2 to 5 subtasks.
+- `--best-of N` runs N writers on the same task (N from 2 to 8) and keeps the candidate whose independent check scores highest. Losing patches are not grafted together.
+- Swarm and best-of-N stay flags of `boatfactory run`. A run starts at most 20 Boats and deletes only the Boats it created. Two fresh final checkers still must pass. A person still approves with `--human-ok`.
+
 ## v12.5.1
 
 - Windows binaries now show Product name "Boat factory" and the release version in their file properties.

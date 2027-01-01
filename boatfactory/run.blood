@@ -574,7 +574,7 @@ pub fn run_one_attempt(
     size: str,
     ttl: i64,
     stall_s: i64,
-    start_patch: str, floor: i64,
+    start_patch: str, floor: i64, skip_check: bool,
 ) -> AttemptResult needs { std.sys.Host, std.os.Libc } {
     let att_t0 = now_unix_s()
     let res = empty_attempt(attempt_id)
@@ -717,6 +717,14 @@ pub fn run_one_attempt(
     res.patch = clean_p.clone()
     res.patch_sha = sha256_text(clean_p)
 
+    if skip_check {
+        res.passed = true
+        res.has_score = true
+        res.score = 0
+        res.wall_s = now_unix_s() - att_t0
+        return res
+    }
+
     let ck_t0 = now_unix_s()
     let cache_key = check_cache_key(base_sha, clean_p, verify_cmd, engine_commit())
     let (cache_hit, cached) = cached_check(cache_key)
@@ -834,13 +842,14 @@ pub fn cmd_run_attempt(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc }
     if floor < 0 { return 2 }
     let stall_s = parse_i64_or(json_str(text, "stall_s"), DEFAULT_STALL_SECONDS)
     let start_patch = json_str(text, "start_patch")
+    let skip_check = json_str(text, "skip_check") == "true"
     let protect_globs: Vec<str> = []
     try {
         let c = std.json.Cursor.new(std.bytes.of_str(text))
         protect_globs = parse_str_array(c, "protect_globs")?
     } catch { std.json.Bad { .. } => () }
     let actual_id = if args.contains("--backup") { "${attempt_id}-backup".clone() } else { attempt_id.clone() }
-    let res = run_one_attempt(run_id, actual_id, ws_path, base_sha, ws_b64, prompt_text, verify_cmd, protect_globs, provider, resolved_model, harness, size, ttl, stall_s, start_patch, floor)
+    let res = run_one_attempt(run_id, actual_id, ws_path, base_sha, ws_b64, prompt_text, verify_cmd, protect_globs, provider, resolved_model, harness, size, ttl, stall_s, start_patch, floor, skip_check)
     let _ = write_text_file(out_p, attempt_to_json(res))
     0
 }
@@ -913,7 +922,7 @@ fn run_round_parallel(
     run_dir: str, ws_b64_path: str, run_id: str, round_idx: u64, prompts: Vec<str>,
     ws_path: str, base_sha: str, verify_cmd: str, protect_globs: Vec<str>,
     providers: Vec<str>, models: Vec<str>, harnesses: Vec<str>, size: str, ttl: i64, stall_s: i64, start_patch: str,
-    backup_slots: i64, as_json: bool, floor: i64,
+    backup_slots: i64, as_json: bool, floor: i64, skip_check: bool,
 ) -> Vec<AttemptResult> needs { std.sys.Host, std.os.Libc } {
     let self_bin = resolve_self_bin()
     let pids: Vec<i64> = []
@@ -931,7 +940,7 @@ fn run_round_parallel(
         let sp = std.path.join(run_dir, "spec-${aid}.json")
         let op = std.path.join(run_dir, "out-${aid}.json")
         let lp = std.path.join(run_dir, "log-${aid}.log")
-        let j = "{\"run_id\":${json_quote(run_id)},\"attempt_id\":${json_quote(aid)},\"ws_path\":${json_quote(ws_path)},\"base_sha\":${json_quote(base_sha)},\"ws_b64_path\":${json_quote(ws_b64_path)},\"prompt\":${json_quote(prompts[s])},\"verify_cmd\":${json_quote(verify_cmd)},\"protect_globs\":[${str_list_json(protect_globs)}],\"provider\":${json_quote(providers[hi % providers.len()])},\"resolved_model\":${json_quote(models[hi % models.len()])},\"harness\":${json_quote(harnesses[hi % harnesses.len()])},\"size\":${json_quote(size)},\"ttl\":\"${ttl}\",\"floor\":\"${floor}\",\"stall_s\":\"${stall_s}\",\"start_patch\":${json_quote(start_patch)}}\n"
+        let j = "{\"run_id\":${json_quote(run_id)},\"attempt_id\":${json_quote(aid)},\"ws_path\":${json_quote(ws_path)},\"base_sha\":${json_quote(base_sha)},\"ws_b64_path\":${json_quote(ws_b64_path)},\"prompt\":${json_quote(prompts[s])},\"verify_cmd\":${json_quote(verify_cmd)},\"protect_globs\":[${str_list_json(protect_globs)}],\"provider\":${json_quote(providers[hi % providers.len()])},\"resolved_model\":${json_quote(models[hi % models.len()])},\"harness\":${json_quote(harnesses[hi % harnesses.len()])},\"size\":${json_quote(size)},\"ttl\":\"${ttl}\",\"floor\":\"${floor}\",\"stall_s\":\"${stall_s}\",\"start_patch\":${json_quote(start_patch)},\"skip_check\":${json_quote(if skip_check { "true" } else { "false" })}}\n"
         let _ = write_text_file(sp, j)
         ids.push(aid.clone())
         out_paths.push(op.clone())
@@ -1076,7 +1085,7 @@ pub fn extract_positional_tasks(args: Vec<str>) -> Vec<str> {
     while i < args.len() {
         let a = args[i].clone()
         if a.starts_with("--") {
-            if a == "--smoke" || a == "--dry" || a == "--json" || a == "--detach" || a == "--help" || a == "-h" { i += 1 } else { i += 2 }
+            if a == "--smoke" || a == "--dry" || a == "--json" || a == "--detach" || a == "--help" || a == "-h" || a == "--swarm" { i += 1 } else { i += 2 }
             continue
         }
         out_t.push(a.trim().clone())
@@ -1203,8 +1212,8 @@ fn run_grid(args: Vec<str>, tasks: Vec<str>, par: i64, size: str, as_json: bool)
 }
 
 pub fn validate_run_flags(args: Vec<str>) -> str {
-    let value_flags: Vec<str> = ["--workspace", "--prompt", "--tasks", "--parallel", "--verify-cmd", "--protect", "--effort", "--harness", "--harnesses", "--model", "--size", "--ttl", "--stall-seconds", "--max-minutes", "--run-id", "--wallet-floor"]
-    let bool_flags: Vec<str> = ["--dry", "--json", "--detach", "--smoke", "--help", "-h"]
+    let value_flags: Vec<str> = ["--workspace", "--prompt", "--tasks", "--parallel", "--verify-cmd", "--protect", "--effort", "--harness", "--harnesses", "--model", "--size", "--ttl", "--stall-seconds", "--max-minutes", "--run-id", "--wallet-floor", "--best-of"]
+    let bool_flags: Vec<str> = ["--dry", "--json", "--detach", "--smoke", "--help", "-h", "--swarm"]
     let problem = validate_flags("run", args, bool_flags, value_flags)
     if problem != "" { return problem }
     for flag in value_flags {
@@ -1220,6 +1229,11 @@ pub fn validate_run_flags(args: Vec<str>) -> str {
         }
     }
     if args.contains("--parallel") && !valid_integer(flag_value(args, "--parallel")) { return "--parallel needs a whole number" }
+    if args.contains("--best-of") {
+        let (_, berr) = parse_best_of(flag_value(args, "--best-of"))
+        if berr != "" { return berr }
+    }
+    if args.contains("--swarm") && args.contains("--best-of") { return "use --swarm or --best-of, not both" }
     if args.contains("--harness") { return harness_adapter(flag_value(args, "--harness")).error }
     ""
 }
@@ -1254,6 +1268,8 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
         out("  --wallet-floor <usd>    Minimum balance (or BOATFACTORY_WALLET_FLOOR)\n")
         out("  --protect <pattern>     Block changes to matching paths (repeatable)\n")
         out("  --effort <level>        Writers per round. low and normal (default) use 1, max uses 1,4,2,1\n")
+        out("  --swarm                 Split one task into independent subtasks, merge, then check\n")
+        out("  --best-of <N>           Run N writers on the same task and keep the best checked patch (2 to 8)\n")
         out("  --harness <name>        Writer tool (default codex)\n")
         out("  --harnesses <a,b>       Rotate writer tools. Choices include ${SUPPORTED_HARNESSES}\n")
         out("  --model <model>         Choose the writer's model\n")
@@ -1286,11 +1302,27 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     if all_tasks.len() == 0 || all_tasks.contains("") {
         return run_error(as_json, "Missing or empty task.", "Supply non-empty task text or a readable file with one task per line.")
     }
+    let swarm = args.contains("--swarm")
+    let (best_of, best_err) = parse_best_of(flag_value(args, "--best-of"))
+    if best_err != "" { return run_error(as_json, best_err, "Pass --best-of with a whole number from 2 to 8.") }
     for task in all_tasks {
-        if task.starts_with("-") { return run_error(as_json, "A task starts with a dash.", "Start each task with a word such as Fix.") }
+        if task.starts_with("-") {
+            if swarm && parse_listed_subtasks(task).len() >= 2 { continue }
+            return run_error(as_json, "A task starts with a dash.", "Start each task with a word such as Fix.")
+        }
     }
     if all_tasks.len() > 1 && detach {
         return run_error(as_json, "--detach is not supported with multiple tasks", "Remove --detach or run one task at a time.")
+    }
+    if (swarm || best_of > 1) && all_tasks.len() > 1 {
+        return run_error(as_json, "--swarm and --best-of work on one task.", "Pass a single quoted task.")
+    }
+    if swarm {
+        let listed = parse_listed_subtasks(all_tasks[0])
+        if listed.len() >= 2 {
+            let (_, cerr) = cap_subtasks(listed)
+            if cerr != "" { return run_error(as_json, cerr, "List 2 to 5 numbered or bulleted subtasks.") }
+        }
     }
     let ws = inspect_workspace(ws_dir)
     if !ws.ok { return run_error(as_json, ws.error, WORKSPACE_FIX) }
@@ -1310,9 +1342,17 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     }
     let effort_in = flag_value(args, "--effort").trim().clone()
     let effort = if effort_in != "" { effort_in.lower() } else { "normal".clone() }
-    let (sched, e_err) = effort_schedule(effort)
+    let (sched0, e_err) = effort_schedule(effort)
     if e_err != "" { return run_error(as_json, e_err, "Choose --effort low, normal or max.") }
+    let sched = sched0
+    if best_of > 1 { sched = [best_of] }
     let boat_budget = schedule_boat_budget(sched)
+    if swarm || best_of > 1 {
+        if boat_budget > MAX_RUN_BOATS { boat_budget = MAX_RUN_BOATS }
+        if best_of > 1 && best_of_first_boats(best_of) > MAX_RUN_BOATS {
+            return run_error(as_json, "--best-of ${best_of} would exceed ${MAX_RUN_BOATS} Boats.", "Choose --best-of 8 or less.")
+        }
+    }
     let harness_in = flag_value(args, "--harness").trim().clone()
     let harnesses_in = flag_value(args, "--harnesses").trim().clone()
     let model = flag_value(args, "--model").trim().clone()
@@ -1349,8 +1389,38 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
         if !dry { run_log(as_json, "[run] Local smoke baseline: ${baseline}\n") }
     }
     if dry {
-        let plan = dry_plan(all_tasks, run_id, ws, verify_cmd, harness, effort, sched, size, ttl, par, wallet, preflight, as_json)
-        if plan == "" { return run_error(as_json, "Cannot save task plans.", "Set BOATFACTORY_HOME to a writable directory.") }
+        let swarm_boats = if swarm {
+            let listed = parse_listed_subtasks(all_tasks[0])
+            let n = if listed.len() >= 2 { listed.len().to_i64() } else { MAX_SWARM_SUBTASKS }
+            swarm_first_boats(n, listed.len() < 2)
+        } else { 0 }
+        let plan0 = dry_plan(all_tasks, run_id, ws, verify_cmd, harness, effort, sched, size, ttl, par, wallet, preflight, as_json, swarm_boats)
+        if plan0 == "" { return run_error(as_json, "Cannot save task plans.", "Set BOATFACTORY_HOME to a writable directory.") }
+        let plan = plan0
+        if swarm {
+            let listed = parse_listed_subtasks(all_tasks[0])
+            let n = if listed.len() >= 2 { listed.len().to_i64() } else { MAX_SWARM_SUBTASKS }
+            let boats = swarm_first_boats(n, listed.len() < 2)
+            if as_json {
+                plan = plan.trim_end()
+                if plan.ends_with("}") { plan = plan[0..plan.len() - 1].clone() }
+                plan.push(",\"swarm\":true,\"swarm_subtasks\":${n},\"first_pass_boats\":${boats}}\n")
+            } else {
+                plan.push("  Swarm: split into independent subtasks, merge the patches, then run the independent check.\n")
+                plan.push("  Swarm first-pass Boats (estimate): ${boats} (cap ${MAX_RUN_BOATS})\n")
+            }
+        }
+        if best_of > 1 {
+            let boats = best_of_first_boats(best_of)
+            if as_json {
+                plan = plan.trim_end()
+                if plan.ends_with("}") { plan = plan[0..plan.len() - 1].clone() }
+                plan.push(",\"best_of\":${best_of},\"first_pass_boats\":${boats}}\n")
+            } else {
+                plan.push("  Best-of-${best_of}: ${best_of} writers on the same task; keep the candidate whose independent check scores highest.\n")
+                plan.push("  Best-of first-pass Boats: ${boats} (cap ${MAX_RUN_BOATS})\n")
+            }
+        }
         out(plan)
         return 0
     }
@@ -1458,8 +1528,106 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     let rounds_run: i64 = 0
     let cool_reason = ""
 
+    if swarm {
+        let listed = parse_listed_subtasks(task_text)
+        let subtasks: Vec<str> = []
+        if listed.len() >= 2 {
+            let (capped, cerr) = cap_subtasks(listed)
+            if cerr != "" {
+                meta.status = "failed"; meta.error = cerr.clone(); meta.updated_at = now_utc(); let _ = save_run_meta(meta)
+                if as_json { out("{\"ok\": false, \"run_id\": ${json_quote(run_id)}, \"error\": ${json_quote(cerr)}}\n") } else { err("run: ${cerr}\n") }
+                return 1
+            }
+            subtasks = capped
+            run_log(as_json, "[swarm] ${subtasks.len()} listed subtasks\n")
+        } else {
+            run_log(as_json, "[swarm] no listed subtasks; asking a planner Boat to split the task\n")
+            let (planned, perr, pcreated, pstopped, ptin, ptout, pboat) = run_planner_split(run_id, ws_b64, ws.base_sha, task_text, h_providers[0], h_models[0], h_names[0], size, ttl, stall_s, floor)
+            total_tokens_in += ptin
+            total_tokens_out += ptout
+            total_boat_s += pboat
+            for b in pcreated { if !boats_created.contains(b) { boats_created.push(b.clone()) } }
+            for b in pstopped { if !boats_stopped.contains(b) { boats_stopped.push(b.clone()) } }
+            if perr != "" {
+                last_failure = perr.clone()
+                cool_reason = perr.clone()
+                run_log(as_json, "[swarm] ${perr}\n")
+            } else {
+                subtasks = planned
+                run_log(as_json, "[swarm] planner split the task into ${subtasks.len()} subtasks\n")
+            }
+        }
+        if subtasks.len() >= 2 {
+            let prompts: Vec<str> = []
+            let si: i64 = 0
+            while si < subtasks.len().to_i64() {
+                prompts.push(swarm_subtask_prompt(task_text, subtasks[si.to_u64()], si + 1, subtasks.len().to_i64(), verify_cmd, ws.base_sha, lessons_used))
+                si += 1
+            }
+            rounds_run = 1
+            let round_res = run_round_parallel(run_dir, ws_b64_path, run_id, 0, prompts, ws.path, ws.base_sha, verify_cmd, protect_globs, h_providers, h_models, h_names, size, ttl, stall_s, "", 0, as_json, floor, true)
+            let patches: Vec<str> = []
+            let missing = false
+            for a in round_res {
+                all_attempts.push(a.clone())
+                total_tokens_in += a.tokens_in
+                total_tokens_out += a.tokens_out
+                total_boat_s += a.boat_s
+                total_infra_retries += a.infra_retries
+                for b in a.boats_created { if !boats_created.contains(b) { boats_created.push(b.clone()) } }
+                for b in a.boats_stopped { if !boats_stopped.contains(b) { boats_stopped.push(b.clone()) } }
+                checks_run.push("${a.id} writer=${a.writer_boat}: ${if a.patch.trim() != "" { "PATCH" } else { "NO PATCH" }}")
+                if a.patch.trim() == "" {
+                    missing = true
+                    last_failure = if a.failure_reason != "" { a.failure_reason.clone() } else { "subtask ${a.id} produced no patch" }
+                    failures.push("${a.id}: ${short(last_failure, 200)}")
+                } else {
+                    patches.push(a.patch.clone())
+                }
+            }
+            if !missing {
+                let (merged, merr) = merge_patches(ws.path, patches)
+                if merr != "" {
+                    last_failure = merr.clone()
+                    failures.push(merr.clone())
+                    run_log(as_json, "[swarm] merge failed: ${merr}\n")
+                } else {
+                    run_log(as_json, "[swarm] merged ${patches.len()} patches; running the independent check\n")
+                    let ck_t0 = now_unix_s()
+                    let ck = run_checker_once(ws_b64, ws.base_sha, merged, verify_cmd, size, ttl, run_id, "", run_boat_key(run_id, "swarm-merge"), "swarm-merge", floor)
+                    total_boat_s += now_unix_s() - ck_t0
+                    if ck.sandbox_id != "" {
+                        boats_created.push(ck.sandbox_id.clone())
+                        if ck.cleanup == "deleted" { boats_stopped.push(ck.sandbox_id.clone()) }
+                    }
+                    let (hs, sc) = parse_test_score(ck.stdout, ck.stderr)
+                    checks_run.push("swarm-merge checker=${ck.sandbox_id}: ${if checker_passed(ck) { "PASS" } else { "FAIL" }}")
+                    if checker_passed(ck) {
+                        winner = empty_attempt("swarm-merge")
+                        winner.passed = true
+                        winner.has_score = true
+                        winner.score = 1000000
+                        winner.patch = merged.clone()
+                        winner.patch_sha = sha256_text(merged)
+                        winner.writer_boat = ""
+                        winner.checker_boat = ck.sandbox_id.clone()
+                        best = winner.clone()
+                        run_log(as_json, "[run] swarm merge -> check passed -> final gate\n")
+                    } else {
+                        last_failure = if ck.error != "" { ck.error.clone() } else { "merged check exit=${ck.exit_code}" }
+                        failures.push(last_failure.clone())
+                        best = empty_attempt("swarm-merge")
+                        best.patch = merged.clone()
+                        best.has_score = hs
+                        best.score = sc
+                    }
+                }
+            }
+        }
+    }
+
     let r_idx: u64 = 0
-    while r_idx < sched.len() {
+    while !swarm && r_idx < sched.len() {
         let rem_boats = boat_budget - FINAL_GATE_BOATS - boats_created.len().to_i64()
         let w = sched[r_idx]
         if rem_boats < 2 { cool_reason = "boat budget reached (final gate boats reserved)"; break }
@@ -1489,7 +1657,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             prompts.push(build_run_prompt(task_text, verify_cmd, ws.base_sha, r_idx, slot, start_from_leader, other, last_failure, board_notes, lessons_used))
             slot += 1
         }
-        let round_res = run_round_parallel(run_dir, ws_b64_path, run_id, r_idx, prompts, ws.path, ws.base_sha, verify_cmd, protect_globs, h_providers, h_models, h_names, size, ttl, stall_s, start_patch, (rem_boats - 2 * w) / 2, as_json, floor)
+        let round_res = run_round_parallel(run_dir, ws_b64_path, run_id, r_idx, prompts, ws.path, ws.base_sha, verify_cmd, protect_globs, h_providers, h_models, h_names, size, ttl, stall_s, start_patch, (rem_boats - 2 * w) / 2, as_json, floor, false)
 
         let bs: u64 = 0
         while bs < round_res.len() {
@@ -1536,6 +1704,15 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             if can_continue_after_failure(a) { any_continuable = true }
         }
 
+        if best_of > 1 {
+            winner = pick_best_attempt(round_res)
+            if winner.passed {
+                run_log(as_json, "[run] best-of-${best_of} picked ${winner.id} (score=${winner.score}) -> final gate\n")
+            } else {
+                run_log(as_json, "[run] best-of-${best_of} found no passing candidate\n")
+            }
+            break
+        }
         if winner.passed {
             run_log(as_json, "[run] write -> check passed (${winner.id}) -> final gate\n")
             break
@@ -1604,6 +1781,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             if fc1.sandbox_id != "" { boats_created.push(fc1.sandbox_id.clone()); if fc1.cleanup == "deleted" { boats_stopped.push(fc1.sandbox_id.clone()) } }
             let fc1_try: i64 = 1
             while fc1.infra_error && fc1.exit_code == -1 && fc1_try <= FINAL_RETRIES {
+                if (swarm || best_of > 1) && boats_created.len().to_i64() >= MAX_RUN_BOATS { break }
                 total_infra_retries += 1
                 sleep_s(3 * fc1_try)
                 let rt0 = now_unix_s()
@@ -1621,6 +1799,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             if fc2.sandbox_id != "" { boats_created.push(fc2.sandbox_id.clone()); if fc2.cleanup == "deleted" { boats_stopped.push(fc2.sandbox_id.clone()) } }
             let fc2_try: i64 = 1
             while fc2.infra_error && fc2.exit_code == -1 && fc2_try <= FINAL_RETRIES {
+                if (swarm || best_of > 1) && boats_created.len().to_i64() >= MAX_RUN_BOATS { break }
                 total_infra_retries += 1
                 sleep_s(3 * fc2_try)
                 let rt0 = now_unix_s()
@@ -1676,6 +1855,8 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     let rj = "{\n"
     rj.push("  \"kind\": \"run\",\n")
     rj.push("  \"run_id\": ${json_quote(run_id)},\n")
+    rj.push("  \"swarm\": ${swarm},\n")
+    rj.push("  \"best_of\": ${best_of},\n")
     rj.push("  \"dry\": false,\n")
     rj.push("  \"effort\": ${json_quote(effort)},\n")
     rj.push("  \"rounds_run\": ${rounds_run},\n")
@@ -1984,5 +2165,20 @@ test "preflight rejects bad task and options before dispatching grid children" {
         assert !child.contains("--smoke") && !child.contains("--parallel") && !child.contains("A")
         assert flag_value(child, "--wallet-floor") == "0.29" && flag_value(child, "--verify-cmd") == "git status"
         assert extract_positional_tasks(args).len() == 2
+        assert extract_positional_tasks(["Fix", "--swarm", "--best-of", "3"]).len() == 1
+        assert validate_run_flags(["Fix", "--swarm"]) == ""
+        assert validate_run_flags(["Fix", "--best-of", "3"]) == ""
+        assert validate_run_flags(["Fix", "--swarm", "--best-of", "3"]).contains("not both")
+        assert validate_run_flags(["Fix", "--best-of", "1"]) != ""
+        assert cmd_run(["Fix A", "Fix B", "--swarm", "--dry", "--verify-cmd", "git status"]) == 2
+        assert cmd_run(["Fix", "--best-of", "3", "--dry", "--verify-cmd", "git status --short", "--workspace", "."]) == 0
+        assert cmd_run(["Fix add\n1. one\n2. two\n3. three", "--swarm", "--dry", "--verify-cmd", "git status --short", "--workspace", "."]) == 0
+        assert cmd_run(["Fix\n1. a\n2. b\n3. c\n4. d\n5. e\n6. f", "--swarm", "--dry", "--verify-cmd", "git status --short", "--workspace", "."]) == 2
+        let prompt_dir = std.path.join(scratch_temp_dir(), "bf-swarm-prompt-${std.sys.Process.pid()}")
+        ensure_dir(prompt_dir)
+        let prompt_path = std.path.join(prompt_dir, "task.txt")
+        assert write_text_file(prompt_path, "- one\n- two\n")
+        assert cmd_run(["--prompt", prompt_path, "--swarm", "--dry", "--verify-cmd", "git status --short", "--workspace", "."]) == 0
+        remove_tree_quiet(prompt_dir)
     }
 }

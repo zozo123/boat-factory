@@ -236,8 +236,21 @@ pub fn boat_confirm_deleted(id: str) -> bool needs { std.sys.Process, std.sys.En
     st == "deleted" || st == "archived"
 }
 
+fn boat_followups_status(id: str) -> str needs { std.sys.Process, std.sys.Env } {
+    if id == "" { return "ok" }
+    let r = boat_call("GET", "/sandboxes/${id}", "")
+    if r.status == 404 { return "gone" }
+    if r.error != "" || r.body == "" { return "unknown" }
+    if boat_is_protected_followup(r.body) { return "protected" }
+    "ok"
+}
+
 pub fn boat_stop_and_delete(id: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Clock } {
     if id == "" { return "none" }
+    let guard = boat_followups_status(id)
+    if guard == "gone" { return "deleted" }
+    if guard == "protected" { return "protected" }
+    if guard == "unknown" { return "cleanup_failed" }
     let stopped = boat_stop(id)
     let attempt: i64 = 0
     while attempt < 4 {
@@ -282,13 +295,16 @@ pub fn parse_managed_sandboxes(body: str) -> Vec<ManagedBoat> {
                 let managed = ""
                 let role = ""
                 let run_id = ""
+                let job = ""
                 if sb.get_field("labels")? is .Some(lb) {
                     managed = lb.str_or("managed-by", "")?
                     role = lb.str_or("bf-role", "")?
                     run_id = lb.str_or("bf-run", "")?
+                    job = lb.str_or("job", "")?
                 }
                 // Safety invariant: NEVER include a Boat unless labels.managed-by == "boatfactory"
                 if managed != MANAGED_LABEL_VAL { continue }
+                if job == "followups-3225" { continue }
                 let id = sb.str_or("id", "")?
                 if id == "" { continue }
                 items.push(ManagedBoat {
@@ -877,7 +893,7 @@ test "build_create_body always attaches managed-by=boatfactory label and optiona
 }
 
 test "parse_managed_sandboxes strictly excludes Boats without managed-by=boatfactory" {
-    let sample = "{\"sandboxes\":[{\"id\":\"bx_mine\",\"name\":\"a\",\"state\":\"archived\",\"type\":\"small\",\"labels\":{\"managed-by\":\"boatfactory\",\"bf-role\":\"writer\",\"bf-run\":\"r1\"}},{\"id\":\"bx_other\",\"name\":\"b\",\"state\":\"idle\",\"type\":\"large\",\"labels\":{\"owner\":\"build-stuff-on-boat\"}},{\"id\":\"bx_nolabel\",\"name\":\"c\",\"state\":\"archived\",\"type\":\"small\"}]}"
+    let sample = "{\"sandboxes\":[{\"id\":\"bx_mine\",\"name\":\"a\",\"state\":\"archived\",\"type\":\"small\",\"labels\":{\"managed-by\":\"boatfactory\",\"bf-role\":\"writer\",\"bf-run\":\"r1\"}},{\"id\":\"bx_other\",\"name\":\"b\",\"state\":\"idle\",\"type\":\"large\",\"labels\":{\"owner\":\"build-stuff-on-boat\"}},{\"id\":\"bx_nolabel\",\"name\":\"c\",\"state\":\"archived\",\"type\":\"small\"},{\"id\":\"bx_follow\",\"name\":\"d\",\"state\":\"idle\",\"type\":\"small\",\"labels\":{\"managed-by\":\"boatfactory\",\"job\":\"followups-3225\"}}]}"
     let res = parse_managed_sandboxes(sample)
     assert res.len() == 1
     assert res[0].id == "bx_mine"

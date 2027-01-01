@@ -112,6 +112,19 @@ printf '%s\\n' 'Fix the parser' 'Handle empty input' > jobs.txt && boatfactory r
 
 `--parallel` sets how many tasks can run at once. It defaults to 2 and stays between 1 and 20. An online grid lowers this number when Boat reports a smaller positive limit through `GET /limits`, its account status request. Each task has its own run ID, log, checks, and decision. The grid prints each start and finish, then lists costs and next commands in task order. Use `--detach` to run a single task in the background.
 
+### Swarm and best-of-N
+
+A **swarm** splits one large task into independent subtasks, runs those writers on parallel Boats, merges the patches into one change, then runs the independent check on the merged result. Use `--swarm`. If the task already lists numbered or bulleted items, those lines are the subtasks. Otherwise a planner Boat proposes 2 to 5 subtasks. A swarm uses one task, not a grid.
+
+**Best-of-N** runs N candidate writers on the same task. Each candidate still gets a separate checker. Boat factory keeps a passing candidate, preferring the higher test score. If none pass, the run is rejected. It does not graft pieces from losing patches. Use `--best-of N` with N from 2 to 8.
+
+Both flags stay on `boatfactory run`. A single run starts at most 20 Boats. Cleanup deletes only the Boats that run created. Two fresh final checkers still have to pass, and a person still approves with `--human-ok`.
+
+```sh
+boatfactory run "Fix add, mul, and greet" --swarm --workspace . --verify-cmd "npm test" --dry
+boatfactory run "Fix the parser" --best-of 3 --workspace . --verify-cmd "npm test" --dry
+```
+
 Measured live grid proof (v12.4.0): 6 independent Python tasks with `--parallel 6 --size small --effort low --smoke` held 6/6 patches for human review in 52s wall time (264 Boat-seconds, 24 Boats created and 24 deleted, est. `$0.00132` VM cost at `$0.018/hr` for `small`; model charges separate).
 
 ### Read the estimate
@@ -200,7 +213,7 @@ gh attestation verify boatfactory-linux-amd64 --repo zozo123/boat-factory
 | `doctor` | Check local tools, Boat API reachability, and wallet balance (`--offline` skips API checks). |
 | `engine` | Inspect or install the pinned CrystalFab engine (`engine.lock.json`). |
 | `crystalfab` | Same as `engine`: show the pinned CrystalFab commit, or clone it with `crystalfab install`. It does not run CrystalFab. |
-| `version` | Print the Boatfactory version (`v12.5.0`), or the version and tagline with `--json`. |
+| `version` | Print the Boatfactory version (`v12.6.0`), or the version and tagline with `--json`. |
 
 Inspired by [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) (MIT, unproven here), a successful `promote <run-id> --human-ok` appends one lesson line to ``/.boatfactory/brain/<repo-key>.md`, and later writer prompts for that repo include the newest lessons up to 1,500 characters, fenced as untrusted notes; the oldest lines drop off past the cap, and deleting the file clears the saved lessons.
 
@@ -233,6 +246,8 @@ Earlier comparison, v10.1.0 against v12.0.0:
 | Width schedule and multi-round search (AlphaCode, Tree-of-Thoughts) | `--effort low` / `normal` (`[1]`); `--effort max` (`[1,4,2,1]`, unproven) in one unified loop. |
 | Cross-attempt handoff board (Reflexion, SWE-Search) | Capped, sanitized handoff notes shared across rounds inside the same run; treated as untrusted text. |
 | Diverse agent ensemble (Multi-Agent Debate) | `--harnesses codex,claude,...` rotates harnesses across parallel slots and across width-1 rounds; unavailable harnesses count as infra errors, not task failures. |
+| Swarm split-and-merge | `--swarm` splits one task into independent subtasks, runs them on parallel Boats, merges the patches, then checks the merged result. |
+| Best-of-N selection | `--best-of N` runs N writers on the same task and keeps the candidate chosen by the independent check (pass/fail plus a simple score). |
 | Separate secret-free verification (Hermetic CI, Google TAP) | Mandatory 2-checker `noEnv=true` final gate, zero-test guard, and git-level protected-file guard (blocks edits to tests and CI). |
 | Speculative execution (Apache Spark speculative tasks) | One backup writer per writer, started on a fresh Boat after 840 seconds or --stall-seconds (default 480s) of silence. The first to pass checks wins; the other is stopped and its Boats are deleted. |
 | Action cache (Bazel) | Initial checks are cached in `/.boatfactory/cache, keyed by base commit, patch, verify command, and engine pin. Evidence marks reused results as cached; both final checkers always run fresh. |

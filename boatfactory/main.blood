@@ -4,6 +4,8 @@ pub fn explain_run() needs { std.sys.Stdio } {
     out("A Boat is a temporary Linux virtual machine (VM). A writer proposes changes.\n")
     out("A checker tests them in a separate Boat. Two fresh final checkers must pass\n")
     out("before a person can approve. A grid runs independent tasks in parallel.\n")
+    out("A swarm splits one task into independent subtasks, then merges and checks.\n")
+    out("Best-of-N runs N writers on the same task and keeps the best checked patch.\n")
     out("Shift-left preflight means checking setup before starting any Boat.\n")
 }
 
@@ -13,6 +15,8 @@ pub fn examples() needs { std.sys.Stdio } {
     out("boatfactory run \"Fix the parser\" --workspace .\n")
     out("boatfactory run \"Fix the parser\" --verify-cmd \"npm test\" --dry\n")
     out("boatfactory run --tasks jobs.txt --parallel 8 --dry\n")
+    out("boatfactory run \"Fix add, mul, and greet\" --swarm --dry\n")
+    out("boatfactory run \"Fix the parser\" --best-of 3 --dry\n")
 }
 
 fn banner() needs { std.sys.Stdio, std.sys.Env } {
