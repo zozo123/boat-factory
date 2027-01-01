@@ -31,7 +31,7 @@ function Str([string]$key, [string]$val) { Node $key (Utf16Z $val) ($val.Length 
 
 $fixed = New-Object System.IO.MemoryStream
 $fw = New-Object System.IO.BinaryWriter($fixed)
-$fw.Write([uint32]0xFEEF04BD); $fw.Write([uint32]0x00010000)
+$fw.Write([uint32]4277077181); $fw.Write([uint32]0x00010000)
 $ms = [uint32](($parts[0] -shl 16) -bor $parts[1]); $ls = [uint32](($parts[2] -shl 16))
 foreach ($v in @($ms, $ls, $ms, $ls)) { $fw.Write([uint32]$v) }
 $fw.Write([uint32]0x3F); $fw.Write([uint32]0)            # flags mask, flags
