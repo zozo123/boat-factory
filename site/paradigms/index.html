@@ -3,202 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Paradigms | what Boat factory learns from build systems</title>
-  <meta name="description" content="How Boat factory borrows from Bazel hermetic builds and the action cache, remote execution, Spark speculative execution, Spark lineage and retries, and Google TAP-style presubmit.">
+  <title>Paradigms | Boat factory</title>
+  <meta name="description" content="This Boat factory page now lives on the home page.">
   <meta name="author" content="Yossi Eliaz">
   <link rel="canonical" href="https://zozo123.github.io/boat-factory/paradigms/">
   <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
+  <meta http-equiv="refresh" content="0; url=../#how">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Paradigms: what Boat factory learns from build systems">
-  <meta property="og:description" content="Bazel, Spark, and TAP ideas, marked as shipped in v12.0 through v12.4.0.">
+  <meta property="og:title" content="Paradigms | Boat factory">
+  <meta property="og:description" content="This Boat factory page now lives on the home page.">
   <meta property="og:url" content="https://zozo123.github.io/boat-factory/paradigms/">
   <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Paradigms: what Boat factory learns from build systems">
-  <meta name="twitter:description" content="Bazel, Spark, and TAP ideas, marked as shipped in v12.0 through v12.4.0.">
+  <meta name="twitter:title" content="Paradigms | Boat factory">
+  <meta name="twitter:description" content="This Boat factory page now lives on the home page.">
   <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
-  <link rel="preload" href="../fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="../fonts/atkinson-hyperlegible-400-latin.woff2" as="font" type="font/woff2" crossorigin>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "WebPage",
-    "name": "Boat factory paradigms",
+    "name": "Paradigms | Boat factory",
     "url": "https://zozo123.github.io/boat-factory/paradigms/",
-    "description": "Bazel, Spark, and TAP ideas used by Boat factory.",
-    "isPartOf": { "@type": "WebSite", "name": "Boat factory", "url": "https://zozo123.github.io/boat-factory/" },
-    "author": { "@type": "Person", "name": "Yossi Eliaz" }
+    "description": "This Boat factory page now lives on the home page."
   }
   </script>
   <link rel="stylesheet" href="../css/site.css">
 </head>
-<body id="top">
+<body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="site">
+  <header class="site-header">
     <div class="wrap bar">
-      <a class="brand" href="../">
-        <svg viewBox="0 0 44 44" aria-hidden="true" fill="#f0b429">
-          <path d="M22 2 4 25l18-1zM25 8v16l13 1zM2 28l40-1-6 8H9z"/>
-          <path d="M3 39q5-4 10 0t10 0 10 0q4 3 8 0" fill="none" stroke="#fff" stroke-width="2.7" stroke-linecap="round"/>
-        </svg>
-        Boat factory
-      </a>
-      <button type="button" class="menu-btn" aria-controls="primary" aria-expanded="false" hidden>Menu</button>
-      <nav id="primary" class="primary" aria-label="Primary">
-        <a href="../">Home</a>
-        <a href="../demos/">Demos</a>
-        <a href="../how-it-works/">How it works</a>
-        <a href="../results/">Results</a>
-        <a href="../cost/">Cost</a>
-        <a href="../compare/">Compare</a>
-        <a href="./" aria-current="page">Paradigms</a>
-        <a href="../grid/">Grid</a>
-        <a href="../why/">Why</a>
-        <a href="../blog/launch/">Blog</a>
-      </nav>
-      <div class="actions">
-        <a class="github" href="https://github.com/zozo123/boat-factory" aria-label="Boat factory on GitHub"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M12 1C5.9 1 1 6 1 12.1c0 4.9 3.2 9.1 7.6 10.6.6.1.8-.2.8-.6v-2.2c-3.1.7-3.8-1.3-3.8-1.3-.5-1.3-1.2-1.6-1.2-1.6-1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1 1.7 2.6 1.2 3.2.9.1-.7.4-1.2.7-1.5-2.4-.3-5-1.3-5-5.5 0-1.2.4-2.2 1.1-3-.1-.3-.5-1.4.1-3 0 0 .9-.3 3.1 1.1 1.8-.5 3.6-.5 5.4 0 2.1-1.4 3.1-1.1 3.1-1.1.6 1.6.2 2.7.1 3 .7.8 1.1 1.8 1.1 3 0 4.2-2.6 5.2-5 5.5.4.4.7 1.1.7 2.1v3.1c0 .4.2.7.8.6A11.1 11.1 0 0 0 23 12.1C23 6 18.1 1 12 1Z"/></svg><span>GitHub</span></a>
-        <button class="theme-btn" type="button" data-theme-toggle aria-label="Dark mode" hidden>
-          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-            <path class="moon" d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>
-            <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></g>
-          </svg>
-        </button>
-      </div>
+      <a class="brand" href="../">Boat factory</a>
     </div>
   </header>
-  <div class="page-hero"><div class="wrap">
-    <h1>Build system paradigms</h1>
-    <p class="lede">A build system takes named inputs, runs work on machines, retries failures, and keeps a record of how a result was made. Boat factory uses the same ideas for coding patches.</p>
-  </div></div>
-  <main id="main" class="wrap">
-    <h2>What shipped when</h2>
-    <p>A Boat is a temporary Linux machine. One Boat writes a patch (a proposed change). Other Boats check it. A receipt records how each change was made and tested.</p>
-    <div class="table-scroll" tabindex="0">
-      <table>
-        <thead>
-          <tr><th>Idea</th><th>Status</th></tr>
-        </thead>
-        <tbody>
-          <tr><td><a href="../grid/">Run up to 20 Boats in parallel</a></td><td><span class="badge shipped">Shipped in v12.4.0</span></td></tr>
-          <tr><td><a href="../how-it-works/#preflight">Check tools, budget and tests before launch</a></td><td><span class="badge shipped">Shipped in v12.4.0</span></td></tr>
-          <tr><td>Remote execution on Boats</td><td><span class="badge shipped">Shipped in v12.0.0</span></td></tr>
-          <tr><td>Independent tests before approval</td><td><span class="badge shipped">Shipped in v12.0.0</span></td></tr>
-          <tr><td>Run records and retries on the same Boat</td><td><span class="badge shipped">Shipped in v12.0.0</span></td></tr>
-          <tr><td>Tests on a fresh copy without secret keys</td><td><span class="badge shipped">Shipped in v12.0.0</span></td></tr>
-          <tr><td>One-line installers</td><td><span class="badge shipped">Shipped in v12.1.0</span></td></tr>
-          <tr><td>Backup for a slow writer</td><td><span class="badge shipped">Shipped in v12.2.0</span></td></tr>
-          <tr><td>Reuse checks when the inputs match</td><td><span class="badge shipped">Shipped in v12.2.0</span></td></tr>
-          <tr><td>Record of the exact inputs</td><td><span class="badge shipped">Shipped in v12.2.0</span></td></tr>
-        </tbody>
-      </table>
-    </div>
-
-
-    <h2>Bazel hermetic builds</h2>
-    <p><span class="badge shipped">Shipped in v12.2.0</span></p>
-    <p>A <strong>hermetic</strong> build uses named inputs and does not depend on leftover tools or files on the host. Bazel’s docs say that, given the same source and configuration, a hermetic build returns the same output because it is isolated from the host. See <a href="https://bazel.build/basics/hermeticity">Bazel: Hermeticity</a>.</p>
-    <p>Boat factory checks a patch on a fresh project copy in a Boat with no secrets. Each receipt records the starting project version, test command, engine version, coding tool and model under <code>inputs</code>. That is the <strong>hermetic input record</strong>: a stored list of the exact inputs that produced a check, so a later run can see whether those inputs are the same.</p>
-    <figure class="figure">
-      <picture data-diagram="hermetic">
-        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/hermetic-mobile-dark.svg" width="320" height="360">
-        <source media="(max-width: 720px)" srcset="../diagrams/svg/hermetic-mobile-light.svg" width="320" height="360">
-        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/hermetic-desktop-dark.svg" width="882" height="146">
-        <img src="../diagrams/svg/hermetic-desktop-light.svg" width="882" height="146" loading="lazy" alt="The commit, patch, and test command go into a checker Boat.">
-      </picture>
-      <figcaption>Hermetic inputs: name the commit, patch, and test command, and keep host leftovers out of the checker.</figcaption>
-    </figure>
-
-    <h2>Bazel action cache</h2>
-    <p><span class="badge shipped">Shipped in v12.2.0</span></p>
-    <p>Bazel’s <strong>action cache</strong> stores the result of a build step under a hash, a short fingerprint of that step’s inputs. If the inputs have not changed, the cached result can be reused. See <a href="https://bazel.build/remote/caching">Bazel: Remote Caching</a>.</p>
-    <p>For Boat factory, the same idea is a <strong>content-addressed check cache</strong>: hash the check inputs, and if that hash already has a recorded result, reuse it instead of booting another checker. Initial checks are cached in <code>~/.boatfactory/cache</code>, by starting version, patch, test command and engine version. Evidence marks reused results as cached. Both final checkers always run fresh.</p>
-    <figure class="figure">
-      <picture data-diagram="cache">
-        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/cache-mobile-dark.svg" width="320" height="360">
-        <source media="(max-width: 720px)" srcset="../diagrams/svg/cache-mobile-light.svg" width="320" height="360">
-        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/cache-desktop-dark.svg" width="885" height="146">
-        <img src="../diagrams/svg/cache-desktop-light.svg" width="885" height="146" loading="lazy" alt="Hash the check inputs. Reuse a cache hit, or run the check and store the result.">
-      </picture>
-      <figcaption>Same inputs give the same result, so reuse it.</figcaption>
-    </figure>
-
-    <h2>Remote execution</h2>
-    <p><span class="badge shipped">Shipped in v12.0.0</span></p>
-    <p><strong>Remote execution</strong> means the work runs on other machines, not on your laptop. Bazel can send build and test actions to many remote machines. See <a href="https://bazel.build/remote/rbe">Bazel: Remote Execution Overview</a>.</p>
-    <p>Boat factory already does this with Boats. You start the run from your terminal. The <a href="../grid/">parallel grid</a> runs up to 20 Boats at once within your account limits. Boats are deleted when the run finishes.</p>
-    <figure class="figure">
-      <picture data-diagram="remote">
-        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/remote-mobile-dark.svg" width="320" height="360">
-        <source media="(max-width: 720px)" srcset="../diagrams/svg/remote-mobile-light.svg" width="320" height="360">
-        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/remote-desktop-dark.svg" width="898" height="146">
-        <img src="../diagrams/svg/remote-desktop-light.svg" width="898" height="146" loading="lazy" alt="The CLI sends work to writer and checker Boats, then the Boats are deleted.">
-      </picture>
-      <figcaption>Remote execution: run work on many remote machines, here Boats.</figcaption>
-    </figure>
-
-    <h2>Spark speculative execution</h2>
-    <p><span class="badge shipped">Shipped in v12.2.0</span></p>
-    <p><strong>Speculative execution</strong> starts a backup copy of a slow task and keeps whichever copy finishes first. Spark documents this as <code>spark.speculation</code>: if tasks are running slowly, they can be re-launched. See <a href="https://spark.apache.org/docs/latest/configuration.html">Spark Configuration: spark.speculation</a>.</p>
-    <p>The <strong>speculative backup writer</strong> starts a second writer on a fresh Boat when the first writer is slow: after 840 seconds, or after <code>--stall-seconds</code> of silence (default 480 seconds on v12.3.0). The first writer to pass checks wins. The other is stopped and its Boats are deleted. Same-Boat infra retry is a different path: it retries the same writer after a limit, stall, crash, or timeout.</p>
-    <figure class="figure">
-      <picture data-diagram="speculate">
-        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/speculate-mobile-dark.svg" width="320" height="360">
-        <source media="(max-width: 720px)" srcset="../diagrams/svg/speculate-mobile-light.svg" width="320" height="360">
-        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/speculate-desktop-dark.svg" width="898" height="146">
-        <img src="../diagrams/svg/speculate-desktop-light.svg" width="898" height="146" loading="lazy" alt="A slow writer starts a backup Boat. The first pass wins and the other Boat is stopped.">
-      </picture>
-      <figcaption>Start a backup copy of a slow task and take whichever finishes first.</figcaption>
-    </figure>
-
-    <h2>Spark lineage and retries</h2>
-    <p><span class="badge shipped">Shipped in v12.0.0</span></p>
-    <p><strong>Lineage</strong> is the record of how a result was produced. Spark remembers the transformations that built a dataset, so a lost piece can be recomputed from that record. See <a href="https://spark.apache.org/docs/latest/rdd-programming-guide.html">Spark RDD Programming Guide</a>.</p>
-    <p>Boat factory already writes a receipt: the patch hash, the commit, the two checker verdicts, the test command, Boat-seconds, and infra retries. If a writer hits a limit, stall, crash, or timeout, v12.0.0 retries that writer on the same Boat up to 3 times. The receipt is the lineage you can audit. A full replay command is not a separate shipped feature beyond running the task again from the recorded inputs you still have.</p>
-    <figure class="figure">
-      <picture data-diagram="lineage">
-        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/lineage-mobile-dark.svg" width="320" height="360">
-        <source media="(max-width: 720px)" srcset="../diagrams/svg/lineage-mobile-light.svg" width="320" height="360">
-        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/lineage-desktop-dark.svg" width="850" height="146">
-        <img src="../diagrams/svg/lineage-desktop-light.svg" width="850" height="146" loading="lazy" alt="Commit, patch, two checks, and a receipt record how the result was made.">
-      </picture>
-      <figcaption>Record how a result was produced so it can be checked again.</figcaption>
-    </figure>
-
-    <h2>Google TAP-style presubmit</h2>
-    <p><span class="badge shipped">Shipped in v12.0.0</span></p>
-    <p>A <strong>presubmit</strong> is an independent check that runs before a change is kept. Google’s TAP runs tests on a proposed change and reports pass or fail before the change is allowed in. See <a href="https://abseil.io/resources/swe-book/html/ch23.html">Software Engineering at Google, chapter 23</a> and <a href="https://testing.googleblog.com/2018/09/efficacy-presubmit.html">Google Testing Blog: Efficacy Presubmit</a>.</p>
-    <p>Boat factory already uses this pattern. After the writer finishes, separate checker Boats run your test command. The README maps this to hermetic CI and Google TAP. A person still decides whether to promote and apply. Boat factory does not merge for you.</p>
-    <figure class="figure">
-      <picture data-diagram="tap">
-        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/tap-mobile-dark.svg" width="320" height="268">
-        <source media="(max-width: 720px)" srcset="../diagrams/svg/tap-mobile-light.svg" width="320" height="268">
-        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/tap-desktop-dark.svg" width="732" height="146">
-        <img src="../diagrams/svg/tap-desktop-light.svg" width="732" height="146" loading="lazy" alt="The writer patch goes to fresh checkers, then a person decides.">
-      </picture>
-      <figcaption>An independent check before merge. The writer does not grade the patch.</figcaption>
-    </figure>
-
-    <h2>One-line installers</h2>
-    <p><span class="badge shipped">Shipped in v12.1.0</span></p>
-    <p>The README documents one-line installers: <code>curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh</code> on macOS and Linux, and <code>irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex</code> on Windows. See <a href="../#install">all installation options</a>.</p>
-
-    <h2>Sources</h2>
-    <ul>
-      <li><a href="https://bazel.build/basics/hermeticity">Bazel hermeticity</a></li>
-      <li><a href="https://bazel.build/remote/caching">Bazel remote caching and the action cache</a></li>
-      <li><a href="https://bazel.build/remote/rbe">Bazel remote execution</a></li>
-      <li><a href="https://spark.apache.org/docs/latest/configuration.html">Spark configuration, including speculative execution</a></li>
-      <li><a href="https://spark.apache.org/docs/latest/rdd-programming-guide.html">Spark RDD programming guide, including lineage</a></li>
-      <li><a href="https://abseil.io/resources/swe-book/html/ch23.html">Software Engineering at Google, continuous integration and TAP</a></li>
-    </ul>
+  <main id="main" class="wrap redirect">
+    <h1>Paradigms</h1>
+    <p>This page moved to the home page. <a href="../#how">Continue to Boat factory</a>.</p>
   </main>
-  <footer class="site">
-    <div class="wrap"><span>Boat factory by Yossi Eliaz</span>
-      <a href="https://github.com/zozo123/boat-factory">Source on GitHub ↗</a>
-      <a href="#top">Back to top ↑</a>
-    </div>
-  </footer>
   <script src="../js/site.js"></script>
 </body>
 </html>

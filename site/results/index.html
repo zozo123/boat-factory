@@ -3,169 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Boat factory results | 14 of 15 real bug-fix tasks on v12.3.0</title>
-  <meta name="description" content="v12.3.0 held 14 of 15 real bug-fix tasks, 14 on the first try, with 58 Boats and 1,042 seconds elapsed. Compared with v12.0 and v12.2. One real failure remains.">
+  <title>Results | Boat factory</title>
+  <meta name="description" content="This Boat factory page now lives on the home page.">
   <meta name="author" content="Yossi Eliaz">
   <link rel="canonical" href="https://zozo123.github.io/boat-factory/results/">
   <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
+  <meta http-equiv="refresh" content="0; url=../#results">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Boat factory results: 14 of 15 tasks on v12.3.0">
-  <meta property="og:description" content="Real benchmark numbers from the repository. What passed, what failed, and what is still unproven.">
+  <meta property="og:title" content="Results | Boat factory">
+  <meta property="og:description" content="This Boat factory page now lives on the home page.">
   <meta property="og:url" content="https://zozo123.github.io/boat-factory/results/">
   <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Boat factory results: 14 of 15 tasks on v12.3.0">
-  <meta name="twitter:description" content="Real benchmark numbers from the repository. What passed, what failed, and what is still unproven.">
+  <meta name="twitter:title" content="Results | Boat factory">
+  <meta name="twitter:description" content="This Boat factory page now lives on the home page.">
   <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
-  <link rel="preload" href="../fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="../fonts/atkinson-hyperlegible-400-latin.woff2" as="font" type="font/woff2" crossorigin>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "WebPage",
-    "name": "Boat factory results",
+    "name": "Results | Boat factory",
     "url": "https://zozo123.github.io/boat-factory/results/",
-    "description": "v12.3.0 held 14 of 15 real bug-fix tasks, 14 on the first try, with 58 Boats and 1,042 seconds elapsed.",
-    "isPartOf": { "@type": "WebSite", "name": "Boat factory", "url": "https://zozo123.github.io/boat-factory/" },
-    "author": { "@type": "Person", "name": "Yossi Eliaz" }
+    "description": "This Boat factory page now lives on the home page."
   }
   </script>
   <link rel="stylesheet" href="../css/site.css">
 </head>
-<body id="top">
+<body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="site">
+  <header class="site-header">
     <div class="wrap bar">
-      <a class="brand" href="../">
-        <svg viewBox="0 0 44 44" aria-hidden="true" fill="#f0b429">
-          <path d="M22 2 4 25l18-1zM25 8v16l13 1zM2 28l40-1-6 8H9z"/>
-          <path d="M3 39q5-4 10 0t10 0 10 0q4 3 8 0" fill="none" stroke="#fff" stroke-width="2.7" stroke-linecap="round"/>
-        </svg>
-        Boat factory
-      </a>
-      <button type="button" class="menu-btn" aria-controls="primary" aria-expanded="false" hidden>Menu</button>
-      <nav id="primary" class="primary" aria-label="Primary">
-        <a href="../">Home</a>
-        <a href="../demos/">Demos</a>
-        <a href="../how-it-works/">How it works</a>
-        <a href="./" aria-current="page">Results</a>
-        <a href="../cost/">Cost</a>
-        <a href="../compare/">Compare</a>
-        <a href="../paradigms/">Paradigms</a>
-        <a href="../grid/">Grid</a>
-        <a href="../why/">Why</a>
-        <a href="../blog/launch/">Blog</a>
-      </nav>
-      <div class="actions">
-        <a class="github" href="https://github.com/zozo123/boat-factory" aria-label="Boat factory on GitHub"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M12 1C5.9 1 1 6 1 12.1c0 4.9 3.2 9.1 7.6 10.6.6.1.8-.2.8-.6v-2.2c-3.1.7-3.8-1.3-3.8-1.3-.5-1.3-1.2-1.6-1.2-1.6-1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1 1.7 2.6 1.2 3.2.9.1-.7.4-1.2.7-1.5-2.4-.3-5-1.3-5-5.5 0-1.2.4-2.2 1.1-3-.1-.3-.5-1.4.1-3 0 0 .9-.3 3.1 1.1 1.8-.5 3.6-.5 5.4 0 2.1-1.4 3.1-1.1 3.1-1.1.6 1.6.2 2.7.1 3 .7.8 1.1 1.8 1.1 3 0 4.2-2.6 5.2-5 5.5.4.4.7 1.1.7 2.1v3.1c0 .4.2.7.8.6A11.1 11.1 0 0 0 23 12.1C23 6 18.1 1 12 1Z"/></svg><span>GitHub</span></a>
-        <button class="theme-btn" type="button" data-theme-toggle aria-label="Dark mode" hidden>
-          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-            <path class="moon" d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>
-            <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></g>
-          </svg>
-        </button>
-      </div>
+      <a class="brand" href="../">Boat factory</a>
     </div>
   </header>
-  <div class="page-hero"><div class="wrap">
+  <main id="main" class="wrap redirect">
     <h1>Results</h1>
-    <p class="lede">We tested Boat factory on 15 real Python bug fixes. On v12.3.0, 14 changes passed both final checks on the first try and waited for human review.</p>
-  </div></div>
-  <main id="main" class="wrap">
-
-    <div class="scoreboard" role="group" aria-label="v12.3.0 benchmark">
-      <div><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><b>14 / 15</b><span>Passed on v12.3.0</span></div>
-      <div><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2 4 14h7l-1 8 10-12h-7z"/></svg><b>14</b><span>First-try passes</span></div>
-      <div><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19q2 3 6 0 3 3 6 0 4 3 6 0M5 16l-2-5 9-3 9 3-2 5M6 10V5h12v5M10 5V2h4v3M12 8v7"/></svg><b>58</b><span>Boats cleaned up</span></div>
-      <div><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8.5"/><path d="M12 8v5l3 2M10 1h4m-2 0v3m6 3 2-2"/></svg><b>1,042 s</b><span>Total elapsed time</span></div>
-    </div>
-
-    <h2>v12.3.0 compared with v12.2 and v12.0</h2>
-    <figure class="figure">
-      <picture data-diagram="results">
-        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/results-mobile-dark.svg" width="320" height="360">
-        <source media="(max-width: 720px)" srcset="../diagrams/svg/results-mobile-light.svg" width="320" height="360">
-        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/results-desktop-dark.svg" width="882" height="146">
-        <img src="../diagrams/svg/results-desktop-light.svg" width="882" height="146" loading="lazy" alt="v12.3.0 results: 14 of 15 passed, 14 on the first try, 58 Boats, 1042 seconds.">
-      </picture>
-      <figcaption>v12.3.0: 14/15 passed, 14 on the first try, 58 Boats, 1,042 seconds.</figcaption>
-    </figure>
-
-    <p class="note">The remaining failure was a text encoding bug in <code>bottle</code>. This benchmark measures one set of Python projects. <a href="../grid/">See v12.4.0 grid results separately</a>.</p>
-    <div class="table-scroll" tabindex="0">
-      <table>
-        <thead>
-          <tr><th>Metric</th><th>v12.0</th><th>v12.2</th><th>v12.3.0</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>Passed</td><td>14</td><td>13</td><td>14 / 15</td></tr>
-          <tr><td>First-try passes</td><td>4</td><td>13</td><td>14</td></tr>
-          <tr><td>Boats</td><td>58</td><td>70</td><td>58</td></tr>
-          <tr><td>Total elapsed</td><td>1,612 s</td><td>1,187 s</td><td>1,042 s</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <h2>v12.0.0 compared with v10.1</h2>
-    <div class="table-scroll" tabindex="0">
-      <table>
-        <thead>
-          <tr><th>Metric</th><th>v10.1.0</th><th>v12.0.0</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>Passed (held by the 2-checker gate)</td><td>11 / 15 (73.3%)</td><td>14 / 15 (93.3%)</td></tr>
-          <tr><td>First-try passes</td><td>11</td><td>4</td></tr>
-          <tr><td>Passes after retrying a stalled or interrupted writer</td><td>0</td><td>10 (rescued all 3 v10.1 720s timeouts)</td></tr>
-          <tr><td>Real failures</td><td>1 (<code>bottle</code> UTF-8) + 3 timeouts</td><td>1 (<code>bottle</code> UTF-8, <code>check_failed</code>)</td></tr>
-          <tr><td>Boats created / cleaned</td><td>53 / 53</td><td>58 / 58 (all returned 404, meaning gone)</td></tr>
-          <tr><td>Structured result captured</td><td>—</td><td>14 / 15 (100% of passes)</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p>The 15 tasks are real fixes from 7 open-source Python projects: <code>bottle</code>, <code>markdown</code>, <code>pyparsing</code>, <code>lark</code>, <code>dulwich</code>, <code>distlib</code>, and <code>simplejson</code>. Automatic same-Boat retries rescued the 3 tasks that used to time out. One real failure remains: <code>bottle</code> UTF-8.</p>
-    <p>The ROADMAP records that the v12.0.0 wallet stayed at $69.32. That is a wallet balance, not a published dollar cost per task. The benchmark write-up in the repo does not list Boat-seconds per task.</p>
-
-    <h2>v10.1 task table</h2>
-    <p>The README still publishes the per-task v10.1 table. On that run, 11 of 15 passed on the first try. One task, <code>bottle@3b9e865</code>, failed the check and was not rescued. Three tasks hit a 720 second writer timeout and were not retried.</p>
-    <div class="table-scroll" tabindex="0">
-      <table>
-        <thead>
-          <tr><th>Task</th><th>First try</th><th>Boats</th><th>Outcome</th></tr>
-        </thead>
-        <tbody>
-          <tr><td><code>bottle@3b9e865</code></td><td>FAIL (check failed)</td><td>6</td><td>rejected</td></tr>
-          <tr><td><code>markdown@6f825aa7</code></td><td>PASS</td><td>4</td><td>held</td></tr>
-          <tr><td><code>pyparsing@ebe7bb9b</code></td><td>PASS</td><td>4</td><td>held</td></tr>
-          <tr><td><code>lark@9ce40fea</code></td><td>PASS</td><td>4</td><td>held</td></tr>
-          <tr><td><code>dulwich@3cf451b5</code></td><td>PASS</td><td>4</td><td>held</td></tr>
-          <tr><td><code>dulwich@a3b21447</code></td><td>PASS</td><td>4</td><td>held</td></tr>
-          <tr><td><code>dulwich@56d88c6b</code></td><td>PASS</td><td>4</td><td>held</td></tr>
-          <tr><td><code>distlib@7d2829354b</code></td><td>PASS</td><td>4</td><td>held</td></tr>
-          <tr><td><code>dulwich@811512935c</code></td><td>PASS</td><td>4</td><td>held</td></tr>
-          <tr><td><code>dulwich@7897df75ee</code></td><td>PASS</td><td>4</td><td>held</td></tr>
-          <tr><td><code>distlib@c6270e3702</code></td><td>PASS</td><td>4</td><td>held</td></tr>
-          <tr><td><code>simplejson@b0fe1ef4cb</code></td><td>PASS</td><td>4</td><td>held</td></tr>
-          <tr><td><code>pyparsing@e2660437</code></td><td>FAIL (720s writer timeout)</td><td>1</td><td>rejected</td></tr>
-          <tr><td><code>simplejson@342cf5d027</code></td><td>FAIL (720s writer timeout)</td><td>1</td><td>rejected</td></tr>
-          <tr><td><code>simplejson@825100a7fc</code></td><td>FAIL (720s writer timeout)</td><td>1</td><td>rejected</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <h2>What is still unproven</h2>
-    <ul>
-      <li>How often extra attempts rescue a failed check.</li>
-      <li>Whether lessons from approved runs improve future fixes.</li>
-      <li>How well results carry over to other languages and larger changes.</li>
-      <li>Cost per approved patch. The runs lack model usage and total machine time.</li>
-    </ul>
+    <p>This page moved to the home page. <a href="../#results">Continue to Boat factory</a>.</p>
   </main>
-  <footer class="site">
-    <div class="wrap"><span>Boat factory by Yossi Eliaz</span>
-      <a href="https://github.com/zozo123/boat-factory">Source on GitHub ↗</a>
-      <a href="#top">Back to top ↑</a>
-    </div>
-  </footer>
   <script src="../js/site.js"></script>
 </body>
 </html>
