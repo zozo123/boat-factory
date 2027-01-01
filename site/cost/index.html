@@ -3,174 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Boat factory cost calculator | Plan a parallel run</title>
-  <meta name="description" content="Estimate virtual machine costs, Boat-seconds and run time. Compare parallel tasks with a single machine and copy a dry run command.">
+  <title>Cost | Boat factory</title>
+  <meta name="description" content="This Boat factory page now lives on the home page.">
   <meta name="author" content="Yossi Eliaz">
   <link rel="canonical" href="https://zozo123.github.io/boat-factory/cost/">
   <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
+  <meta http-equiv="refresh" content="0; url=../#results">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Boat factory cost calculator | Plan a parallel run">
-  <meta property="og:description" content="Estimate virtual machine costs, Boat-seconds and run time. Compare parallel tasks with a single machine and copy a dry run command.">
+  <meta property="og:title" content="Cost | Boat factory">
+  <meta property="og:description" content="This Boat factory page now lives on the home page.">
   <meta property="og:url" content="https://zozo123.github.io/boat-factory/cost/">
   <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Boat factory cost calculator | Plan a parallel run">
-  <meta name="twitter:description" content="Estimate virtual machine costs, Boat-seconds and run time. Compare parallel tasks with a single machine and copy a dry run command.">
+  <meta name="twitter:title" content="Cost | Boat factory">
+  <meta name="twitter:description" content="This Boat factory page now lives on the home page.">
   <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
-  <link rel="preload" href="../fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="../fonts/atkinson-hyperlegible-400-latin.woff2" as="font" type="font/woff2" crossorigin>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "WebPage",
-    "name": "Boat factory cost calculator | Plan a parallel run",
+    "name": "Cost | Boat factory",
     "url": "https://zozo123.github.io/boat-factory/cost/",
-    "description": "Estimate virtual machine costs, Boat-seconds and run time. Compare parallel tasks with a single machine and copy a dry run command.",
-    "isPartOf": { "@type": "WebSite", "name": "Boat factory", "url": "https://zozo123.github.io/boat-factory/" },
-    "author": { "@type": "Person", "name": "Yossi Eliaz" }
+    "description": "This Boat factory page now lives on the home page."
   }
   </script>
   <link rel="stylesheet" href="../css/site.css">
 </head>
-<body id="top">
+<body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="site">
+  <header class="site-header">
     <div class="wrap bar">
-      <a class="brand" href="../">
-        <svg viewBox="0 0 44 44" aria-hidden="true" fill="#f0b429">
-          <path d="M22 2 4 25l18-1zM25 8v16l13 1zM2 28l40-1-6 8H9z"/>
-          <path d="M3 39q5-4 10 0t10 0 10 0q4 3 8 0" fill="none" stroke="#fff" stroke-width="2.7" stroke-linecap="round"/>
-        </svg>
-        Boat factory
-      </a>
-      <button type="button" class="menu-btn" aria-controls="primary" aria-expanded="false" hidden>Menu</button>
-      <nav id="primary" class="primary" aria-label="Primary">
-        <a href="../">Home</a>
-        <a href="../demos/">Demos</a>
-        <a href="../how-it-works/">How it works</a>
-        <a href="../results/">Results</a>
-        <a href="./" aria-current="page">Cost</a>
-        <a href="../compare/">Compare</a>
-        <a href="../paradigms/">Paradigms</a>
-        <a href="../grid/">Grid</a>
-        <a href="../why/">Why</a>
-        <a href="../blog/launch/">Blog</a>
-      </nav>
-      <div class="actions">
-        <a class="github" href="https://github.com/zozo123/boat-factory" aria-label="Boat factory on GitHub"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M12 1C5.9 1 1 6 1 12.1c0 4.9 3.2 9.1 7.6 10.6.6.1.8-.2.8-.6v-2.2c-3.1.7-3.8-1.3-3.8-1.3-.5-1.3-1.2-1.6-1.2-1.6-1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1 1.7 2.6 1.2 3.2.9.1-.7.4-1.2.7-1.5-2.4-.3-5-1.3-5-5.5 0-1.2.4-2.2 1.1-3-.1-.3-.5-1.4.1-3 0 0 .9-.3 3.1 1.1 1.8-.5 3.6-.5 5.4 0 2.1-1.4 3.1-1.1 3.1-1.1.6 1.6.2 2.7.1 3 .7.8 1.1 1.8 1.1 3 0 4.2-2.6 5.2-5 5.5.4.4.7 1.1.7 2.1v3.1c0 .4.2.7.8.6A11.1 11.1 0 0 0 23 12.1C23 6 18.1 1 12 1Z"/></svg><span>GitHub</span></a>
-        <button class="theme-btn" type="button" data-theme-toggle aria-label="Dark mode" hidden>
-          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-            <path class="moon" d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>
-            <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></g>
-          </svg>
-        </button>
-      </div>
+      <a class="brand" href="../">Boat factory</a>
     </div>
   </header>
-  <div class="page-hero"><div class="wrap">
-    <h1>Cost calculator</h1>
-    <p class="lede">A Boat is a temporary virtual machine (VM). Choose how many tasks to run at once (parallelism) and compare the wait with a single machine.</p>
-  </div></div>
-  <main id="main" class="wrap">
-    <noscript><p class="note">Enable JavaScript for live estimates or use the formula and prices below.</p></noscript>
-    <section class="calculator" aria-label="Run calculator">
-      <form class="calc" data-cost-form>
-        <h2>Plan your run</h2>
-        <div class="slider">
-          <label for="tasks">Number of tasks</label>
-          <input type="number" id="tasks" name="tasks" min="1" max="20" value="8" required>
-          <input type="range" min="1" max="20" value="8" data-slider="tasks" aria-label="Number of tasks slider">
-        </div>
-        <div class="slider">
-          <label for="parallel">Parallelism <code>--parallel</code></label>
-          <input type="number" id="parallel" name="parallel" min="1" max="20" value="8" required>
-          <input type="range" min="1" max="20" value="8" data-slider="parallel" aria-label="Parallelism slider">
-        </div>
-        <div class="slider">
-          <label for="seconds">Average seconds per Boat</label>
-          <input type="number" id="seconds" name="seconds" min="30" max="300" value="90" required>
-          <input type="range" min="30" max="300" value="90" data-slider="seconds" aria-label="Average seconds per Boat slider">
-        </div>
-        <div class="selects">
-          <label>Boat size
-            <select name="size">
-              <option value="small" data-rate="0.018">small · $0.018/hr</option>
-              <option value="default" data-rate="0.036">default · $0.036/hr</option>
-              <option value="large" data-rate="0.072">large · $0.072/hr</option>
-              <option value="xlarge" data-rate="0.144">xlarge · $0.144/hr</option>
-            </select>
-          </label>
-          <label>Effort
-            <select name="effort">
-              <option value="fast" data-boats="4" data-flag="low">fast</option>
-              <option value="default" data-boats="6" selected>default</option>
-              <option value="deep" data-boats="34" data-flag="max">deep</option>
-            </select>
-          </label>
-        </div>
-        <p class="small muted" id="assumption"></p>
-      </form>
-      <div class="calc-out" data-cost-out role="status" aria-atomic="true">
-        <h2>Estimated VM cost <span>USD</span></h2>
-        <strong id="price">—</strong>
-        <dl class="totals">
-          <div><dt>Estimated Boats</dt><dd id="boats">—</dd></div>
-          <div><dt>Total Boat-seconds</dt><dd id="duration">—</dd></div>
-        </dl>
-        <dl class="times">
-          <div><dt>Wall-clock time</dt><dd id="wall">—</dd></div>
-          <div><dt>Single machine, sequential</dt><dd id="serial">—</dd></div>
-          <div><dt>Estimated speedup</dt><dd id="speed">—</dd></div>
-        </dl>
-      </div>
-      <div class="preview">
-        <h3>Dry run command</h3>
-        <div class="command">
-          <code id="preview">boatfactory run --tasks jobs.txt --workspace . --verify-cmd "pytest -q" --parallel 8 --size small --dry</code>
-          <button type="button" class="copy-btn" data-copy-target="preview" aria-label="Copy dry run command" hidden>Copy</button>
-        </div>
-        <p class="small muted" id="instructions">Save one task per line in <code>jobs.txt</code>. Replace <code>pytest -q</code> with your test command.</p>
-      </div>
-    </section>
-    <p class="note"><strong>VM time only.</strong> The model provider charges separately for API tokens, the pieces of text it processes. Check <a href="https://docs.boat.dev/pricing">boat.dev’s public hourly pricing</a> before you run.</p>
-    <h2>How the estimate works</h2>
-    <p>One <strong>Boat-second</strong> is one Boat running for one second. Multiply the number of tasks by the Boats per task and the average seconds per Boat. That total also gives the time for one machine working through every step in sequence.</p>
-    <p><strong>Parallelism</strong> is how many tasks can run at once. Wall-clock time is how long you wait. We round up to whole batches and assume equal tasks, with each task’s Boats running in sequence. Account limits, startup delays, early finishes and retries can change the result.</p>
-    <p>Effort sets the planning allowance per task. Fast counts a clean pass (4 Boats). Default allows a backup writer and checker (6). Deep allows eight attempts with backups and two final checks (34). The command uses <code>--effort low</code> for fast and <code>--effort max</code> for deep. Use <code>--dry</code> to check your actual budget without starting a Boat.</p>
-    <figure class="figure">
-      <picture data-diagram="cost">
-        <source media="(max-width: 720px) and (prefers-color-scheme: dark)" srcset="../diagrams/svg/cost-mobile-dark.svg" width="320" height="360">
-        <source media="(max-width: 720px)" srcset="../diagrams/svg/cost-mobile-light.svg" width="320" height="360">
-        <source media="(prefers-color-scheme: dark)" srcset="../diagrams/svg/cost-desktop-dark.svg" width="989" height="146">
-        <img src="../diagrams/svg/cost-desktop-light.svg" width="989" height="146" loading="lazy" alt="Boat-seconds divided by 3600, times the hourly rate, gives the VM cost.">
-      </picture>
-      <figcaption>Cost is Boat-seconds divided by 3600, times the hourly rate. Model API charges are extra.</figcaption>
-    </figure>
-
-    <h2>Hourly prices</h2>
-    <p>Boat charges by the second while a machine runs. The calculator uses $0.144/hour as a planning rate for <code>xlarge</code>. The <a href="https://docs.boat.dev/pricing">published rates</a> below list it at $0.200/hour. Check <a href="https://boat.dev/pricing">plan limits</a> for available sizes.</p>
-    <div class="table-scroll" tabindex="0">
-      <table>
-        <thead>
-          <tr><th>Size</th><th>Per hour</th><th>Processor cores</th><th>Memory</th><th>Disk</th></tr>
-        </thead>
-        <tbody>
-          <tr><td><code>small</code></td><td>$0.018</td><td>2</td><td>4 GB</td><td>51 GB</td></tr>
-          <tr><td><code>default</code></td><td>$0.036</td><td>4</td><td>8 GB</td><td>51 GB</td></tr>
-          <tr><td><code>large</code> ($100+ plan)</td><td>$0.072</td><td>8</td><td>16 GB</td><td>111 GB</td></tr>
-          <tr><td><code>xlarge</code> ($250+ plan)</td><td>$0.200</td><td>16</td><td>32 GB</td><td>251 GB</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <h2>Use your own measurements</h2>
-    <p>Look for <code>Cost:</code> on your receipt, the record of a finished run. Divide its Boat-seconds by the number of Boats for your average. The <a href="../results/">15-task benchmark</a> recorded elapsed time only, so it cannot tell you the cost per task.</p>
+  <main id="main" class="wrap redirect">
+    <h1>Cost</h1>
+    <p>This page moved to the home page. <a href="../#results">Continue to Boat factory</a>.</p>
   </main>
-  <footer class="site">
-    <div class="wrap"><span>Boat factory by Yossi Eliaz</span>
-      <a href="https://github.com/zozo123/boat-factory">Source on GitHub ↗</a>
-      <a href="#top">Back to top ↑</a>
-    </div>
-  </footer>
   <script src="../js/site.js"></script>
 </body>
 </html>

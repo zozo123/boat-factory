@@ -540,9 +540,6 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
         let (managed, lerr) = boat_list_managed()
         if lerr != "" {
             clean_err = lerr.clone()
-            for id in m.boats_created {
-                if !m.boats_stopped.contains(id) && !outstanding.contains(id) { outstanding.push(id.clone()) }
-            }
         } else {
             let live_ids: Vec<str> = []
             for b in managed {
@@ -559,19 +556,19 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
                 }
             }
             let _ = live_ids
-            for id in m.boats_created {
-                if boat_confirm_deleted(id) {
+        }
+        for id in m.boats_created {
+            if boat_confirm_deleted(id) {
+                if !m.boats_stopped.contains(id) { m.boats_stopped.push(id.clone()) }
+            } else {
+                let st = boat_stop_and_delete(id, true)
+                if st == "deleted" && boat_confirm_deleted(id) {
+                    if !cleaned_now.contains(id) { cleaned_now.push(id.clone()) }
                     if !m.boats_stopped.contains(id) { m.boats_stopped.push(id.clone()) }
                 } else {
-                    let st = boat_stop_and_delete(id, true)
-                    if st == "deleted" && boat_confirm_deleted(id) {
-                        if !cleaned_now.contains(id) { cleaned_now.push(id.clone()) }
-                        if !m.boats_stopped.contains(id) { m.boats_stopped.push(id.clone()) }
-                    } else {
-                        if !outstanding.contains(id) { outstanding.push(id.clone()) }
-                        if clean_err != "" { clean_err.push("; ") }
-                        clean_err.push("failed to confirm deletion of Boat ${id} (status=${st})")
-                    }
+                    if !outstanding.contains(id) { outstanding.push(id.clone()) }
+                    if clean_err != "" { clean_err.push("; ") }
+                    clean_err.push("failed to confirm deletion of Boat ${id} (status=${st})")
                 }
             }
         }

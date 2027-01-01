@@ -245,8 +245,9 @@ fn boat_followups_status(id: str) -> str needs { std.sys.Process, std.sys.Env } 
     "ok"
 }
 
-// Follow-up Boats are never deleted. If the label cannot be read, skip only Boats
-// this run did not create. A missing key must not block cleanup of this run's Boats.
+// Follow-up Boats are never deleted. If the label cannot be read, still try Boats
+// this run created, and skip only Boats this run did not create. Deletion still
+// needs BOAT_API_KEY; restore the key and run boatfactory stop again if it was missing.
 pub fn boat_delete_allowed(lookup: str, created_by_run: bool) -> bool {
     if lookup == "protected" || lookup == "gone" { return false }
     if lookup == "unknown" { return created_by_run }
