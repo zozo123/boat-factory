@@ -70,6 +70,36 @@ curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.s
 irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex
 ```
 
+### Docker
+
+The image is on GitHub Container Registry and includes `curl` and `git`. Mount your repository at `/workspace`:
+
+```sh
+docker run --rm ghcr.io/zozo123/boatfactory version
+docker run --rm -v "$PWD:/workspace" -e BOAT_API_KEY ghcr.io/zozo123/boatfactory run "fix a bug" --verify-cmd "npm test" --dry
+```
+
+### mise
+
+```sh
+mise use -g github:zozo123/boat-factory
+```
+
+mise holds back releases published in the last 24 hours by default. To get a brand-new release right away, pin it, for example `mise use -g github:zozo123/boat-factory@12.4.0`.
+
+### GitHub Actions
+
+```yaml
+- uses: zozo123/setup-boatfactory@v1
+  with:
+    version: latest # or a release such as v12.4.0
+- run: boatfactory version
+```
+
+### aqua
+
+A package for [aqua](https://aquaproj.github.io/) is proposed in [aqua-registry#67302](https://github.com/aquaproj/aqua-registry/pull/67302). After it is merged, add `zozo123/boat-factory` to `aqua.yaml`.
+
 winget is pending Microsoft review. The AUR package is prepared and not published yet.
 
 ## Check your setup and estimate cost
