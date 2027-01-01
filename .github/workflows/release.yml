@@ -326,9 +326,9 @@ jobs:
           fi
           # Verify the registry install once published.
           cd "$RUNNER_TEMP"
-          for i in 1 2 3 4 5 6; do
+          for i in $(seq 1 18); do
             if npx --yes "boatfactory@${RELEASE_TAG#v}" version | tee "$RUNNER_TEMP/npm-version" | grep -Fx "boatfactory $RELEASE_TAG"; then exit 0; fi
-            sleep 10
+            sleep 15
           done
           exit 1
 

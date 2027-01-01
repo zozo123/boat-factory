@@ -38,14 +38,14 @@ Terms used below:
 | --- | --- |
 | Homebrew (macOS, Linux) | `brew install zozo123/tap/boatfactory` |
 | WinGet (Windows; pending Microsoft review) | `winget install --id Zozo123.Boatfactory --exact` |
-| npm (not yet published; see below) | `npx boatfactory doctor` |
+| npm (macOS, Linux, Windows) | `npx boatfactory doctor` |
 | Scoop (Windows) | `scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket; scoop install boatfactory` |
 | Nix (macOS, Linux) | `nix run --no-write-lock-file github:zozo123/boat-factory -- version` |
 | AUR (Arch Linux; prepared, not yet published) | Build and install `PKGBUILD` from `packaging/aur` with `makepkg -si` |
 | One-line installer (macOS, Linux) | `curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh` |
 | One-line installer (Windows PowerShell) | `irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex` |
 
-The npm package is prepared in `packaging/npm` and will be published once the project has npm publishing access. Until then, use another channel. The WinGet submission becomes available after Microsoft merges it.
+The WinGet submission becomes available after Microsoft merges it.
 
 The one-line installer picks the right file for your system, checks it against `checksums.txt` (a list of file fingerprints that detect damaged or changed downloads), and installs it to `~/.local/bin` on macOS and Linux or `%LOCALAPPDATA%\boatfactory` on Windows, where it also adds that folder to your user `PATH`. It needs no administrator rights. On macOS and Linux, it tells you how to add `~/.local/bin` to your `PATH` if needed.
 

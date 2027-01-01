@@ -138,13 +138,13 @@ jobs:
           mkdir -p "$t"
           cd "$t"
           npm init -y >/dev/null
-          for i in 1 2 3; do
+          for i in $(seq 1 12); do
             if npm install --foreground-scripts "boatfactory@${EXPECTED#v}"; then
               npx --offline boatfactory version | tr -d '\r' | tee result.txt
               grep -Fx "boatfactory $EXPECTED" result.txt
               exit 0
             fi
-            if [ "$i" -lt 3 ]; then sleep 20; fi
+            if [ "$i" -lt 12 ]; then sleep 15; fi
           done
           echo "::error::npm installation of boatfactory@${EXPECTED#v} failed."
           exit 1
