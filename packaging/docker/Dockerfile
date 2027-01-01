@@ -15,6 +15,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 COPY boatfactory-linux-${TARGETARCH} /usr/local/bin/boatfactory
 RUN chmod 0755 /usr/local/bin/boatfactory && boatfactory version
+# The container runs as root while a mounted repository belongs to the host user.
+# Without this, git refuses to read it ("detected dubious ownership").
+RUN git config --system --add safe.directory '*'
 WORKDIR /workspace
 ENTRYPOINT ["boatfactory"]
 CMD ["--help"]
