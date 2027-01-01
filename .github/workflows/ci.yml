@@ -21,6 +21,8 @@ jobs:
           test -n "$pkg_ver" && test "$pkg_ver" = "$util_ver"
       - name: Command-table, engine-pin, tagline, and policy invariants
         run: sh scripts/verify-invariants.sh "" .
+      - name: Site pages, metadata, and local links
+        run: sh scripts/check-site.sh .
 
   linux:
     name: Linux (${{ matrix.asset }})

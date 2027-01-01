@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">Boat factory</title>
+  <desc id="desc">A harbor workshop at sunset, with a small boat and the Boat factory name.</desc>
+  <rect width="1200" height="360" fill="#e7f6f2"/>
+  <rect width="1200" height="360" fill="#0b3a4a"/>
+  <circle cx="980" cy="92" r="46" fill="#f0b429"/>
+  <path d="M0 250c140 28 280 28 420 0s280-28 420 0 280 28 360 8v102H0z" fill="#145566"/>
+  <path d="M0 292c160 22 320 22 480 0s320-22 480 0 200 16 240 8v60H0z" fill="#1a6a78"/>
+  <g fill="#f0b429">
+    <path d="M168 214h210l-28 52H196z"/>
+  </g>
+  <path d="M268 118v96" stroke="#e7f6f2" stroke-width="8"/>
+  <path d="M276 126l78 48h-78z" fill="#e7f6f2"/>
+  <rect x="78" y="168" width="92" height="70" rx="6" fill="#12343e"/>
+  <path d="M70 168h108l-18-28H88z" fill="#f0b429"/>
+  <text x="430" y="168" fill="#e7f6f2" font-family="Trebuchet MS, Segoe UI, sans-serif" font-size="72" font-weight="700">Boat factory</text>
+  <text x="430" y="222" fill="#f0b429" font-family="Trebuchet MS, Segoe UI, sans-serif" font-size="28" font-weight="700">Checked patches, held for a person</text>
+</svg>
