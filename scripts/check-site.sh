@@ -28,6 +28,7 @@ compare/index.html
 paradigms/index.html
 why/index.html
 grid/index.html
+blog/launch/index.html
 "
 
 for page in $pages; do
