@@ -73,6 +73,9 @@ pub fn check_limits(body: str, floor: i64) -> AccountCheck {
 }
 
 pub fn account_check(floor: i64) -> AccountCheck needs { std.sys.Process, std.sys.Env } {
+    if boat_key() == "" {
+        return AccountCheck { max_conc: 0, detail: "Wallet not checked", error: BOAT_KEY_MISSING_ERR, fix: "${BOAT_KEY_FIX} (or use run --dry or doctor --offline)." }
+    }
     let r = boat_call("GET", "/limits", "")
     if r.error == "" && r.status == 200 { return check_limits(r.body, floor) }
     AccountCheck {
@@ -130,6 +133,37 @@ pub fn valid_integer(raw: str) -> bool {
         let _ = std.num.parse_i64(raw.trim())?
         true
     } catch { std.Malformed { .. } => false, std.Overflow { .. } => false }
+}
+
+test "missing key points to signup and export for live calls, run, doctor and cleanup" {
+    provide { std.sys.Host, std.os.Libc } {
+        let root = std.path.join(scratch_temp_dir(), "bf-key-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
+        defer remove_tree_quiet(root)
+        provide { std.sys.Env.Test, std.sys.Stdio.Capture, std.sys.Clock.Test } {
+            std.sys.Env.Test.set("BOATFACTORY_HOME", root)
+            std.sys.Env.Test.set("BOAT_API_KEY", "  ")
+            std.sys.Stdio.Capture.set_tty(true)
+            assert account_check(0).fix.contains("https://boat.dev")
+            assert save_run_meta(empty_run_meta("no-key"))
+            let cases: Vec<Vec<str>> = [
+                ["doctor", "--json"], ["run", "Fix", "--verify-cmd", "sh test.sh", "--json"],
+                ["gc", "--json"], ["stop", "no-key", "--json"],
+            ]
+            for args in cases {
+                std.sys.Stdio.Capture.clear_stdout()
+                assert dispatch(args) != 0
+                let report = std.sys.Stdio.Capture.stdout_text()?
+                assert !report.contains("\u{1b}")
+                assert report.contains("https://boat.dev") && report.contains("export BOAT_API_KEY=")
+                if args[0] == "doctor" { assert report.contains("--offline") }
+                if args[0] == "run" { assert report.contains("--dry") }
+            }
+            std.sys.Stdio.Capture.clear_stdout()
+            assert cmd_doctor([]) == 1
+            let text = std.sys.Stdio.Capture.stdout_text()?
+            assert text.contains(c_green("PASS")) && text.contains(c_red("FAIL"))
+        }
+    }
 }
 
 test "parallel limits saturate at the endpoints and respect lower account limits" {

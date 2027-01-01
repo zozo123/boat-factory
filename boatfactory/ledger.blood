@@ -579,7 +579,7 @@ pub fn cmd_stop(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.P
         for id in m.boats_created {
             if !m.boats_stopped.contains(id) && !outstanding.contains(id) { outstanding.push(id.clone()) }
         }
-        clean_err = "BOAT_API_KEY is not set; cannot confirm Boats are deleted via API"
+        clean_err = "Cannot confirm Boat deletion. ${BOAT_KEY_MISSING_ERR} ${BOAT_KEY_FIX}"
     }
     m.status = "stopped"
     m.teardown_confirmed = clean_err == "" && outstanding.len() == 0 && all_boats_cleaned(m.boats_created, m.boats_stopped)

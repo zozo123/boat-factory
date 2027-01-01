@@ -1,5 +1,11 @@
 # Changelog
 
+## v12.5.0
+
+- Run `boatfactory` for a three-step quickstart. `boatfactory init` creates a tiny Git demo with a failing shell test, ready for a zero-spend `run --dry`.
+- Missing-key errors now explain where to get a key and how to set it. Terminal colors stay out of pipes and JSON.
+- Use `--json` with `init`, `version`, and `promote`. Approval still requires a verified receipt and `--human-ok`.
+
 ## v12.4.0
 
 - Measured live grid proof: 6 independent Python tasks with `--parallel 6 --size small --effort low --smoke` held 6/6 patches for human review in 52s wall time (264 Boat-seconds, 24 Boats created and 24 deleted with 404 verification, est. $0.00132 VM cost at $0.018/hr).

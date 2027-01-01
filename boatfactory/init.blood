@@ -1,0 +1,189 @@
+namespace boatfactory
+
+pub const DEMO_DIR: str = "./boatfactory-demo"
+pub const DEMO_TASK: str = "Fix add in math.sh"
+pub const DEMO_VERIFY: str = "sh test.sh"
+
+const DEMO_MATH: str = r#"#!/bin/sh
+add() { echo "$(($1 + $2 - 1))"; }
+add "$1" "$2"
+"#
+
+const DEMO_TEST: str = r#"#!/bin/sh
+[ "$(sh math.sh 2 3)" = 5 ] || { echo "Expected add 2 3 to return 5"; exit 1; }
+[ "$(sh math.sh 10 7)" = 17 ] || { echo "Expected add 10 7 to return 17"; exit 1; }
+"#
+
+const DEMO_README: str = r#"# Boat factory demo
+
+The add function in math.sh is off by one.
+Run sh test.sh to see the failing test.
+Fix add without changing the test, then run sh test.sh again.
+"#
+
+pub fn demo_command(dir: str, dry: bool) -> str {
+    let path = if dir == DEMO_DIR { dir.clone() } else { shell_quote(dir) }
+    let flags = if dry { "--dry" } else { "--size small --verify-cmd \"${DEMO_VERIFY}\"" }
+    "boatfactory run --workspace ${path} ${flags} \"${DEMO_TASK}\""
+}
+
+fn init_error(as_json: bool, code: u8, msg: str, fix: str) -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    if as_json {
+        out("{\"ok\":false,\"error\":${json_quote(msg)},\"fix\":${json_quote(fix)}}\n")
+    } else {
+        err("${c_red("init:")} ${msg}\n${c_cyan("Next:")} ${fix}")
+    }
+    code
+}
+
+fn create_demo_file(dir: str, name: str, content: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(std.path.join(dir, name), std.sys.OpenHow.CreateNew)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, content)?
+}
+
+pub fn cmd_init(args: Vec<str>) -> u8 needs { std.sys.Host } {
+    let as_json = args.contains("--json")
+    let usage = "boatfactory init [--dir <path>] [--json]"
+    let ferr = validate_flags("init", args, ["--json", "--help", "-h"], ["--dir"])
+    if ferr != "" { return init_error(as_json, 2, ferr, usage) }
+    let dir = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--dir" {
+            if dir != "" { return init_error(as_json, 2, "Specify --dir only once.", usage) }
+            dir = args[i + 1].clone()
+            if dir.trim() == "" || dir.starts_with("-") { return init_error(as_json, 2, "Missing path for --dir.", usage) }
+            i += 2
+        } else {
+            if !a.starts_with("-") || a == "--" { return init_error(as_json, 2, "Unexpected argument: ${a}", usage) }
+            i += 1
+        }
+    }
+    if dir == "" { dir = DEMO_DIR }
+    if args.contains("--help") || args.contains("-h") {
+        if as_json { out("{\"ok\":true,\"usage\":${json_quote(usage)}}\n") }
+        else { out("${usage}\nCreate a tiny Git demo in an empty directory (default: ${DEMO_DIR}). No Boats started.\n") }
+        return 0
+    }
+
+    let fix = "Choose a new or empty directory with boatfactory init --dir <path>."
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
+        if env_var(name) != "" { return init_error(as_json, 1, "${name} points Git outside the demo.", "Unset ${name} and retry.") }
+    }
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        let entries = std.sys.Fs.list(dir)?
+        if entries.len() != 0 { return init_error(as_json, 1, "Directory is not empty: ${dir}", fix) }
+        if !run("git", ["init", "-q"], dir).ok {
+            return init_error(as_json, 1, "Could not initialize Git in ${dir}.", "Check git --version and directory permissions.")
+        }
+        create_demo_file(dir, "math.sh", DEMO_MATH)?
+        create_demo_file(dir, "test.sh", DEMO_TEST)?
+        create_demo_file(dir, "README.md", DEMO_README)?
+    } catch { std.sys.IoError { .. } => return init_error(as_json, 1, "Cannot create the demo in ${dir}.", fix) }
+
+    if !run("git", ["add", "."], dir).ok
+        || !run("git", ["-c", "user.name=Boat Demo", "-c", "user.email=demo@boat.dev", "commit", "--no-gpg-sign", "-m", "initial demo with failing test"], dir).ok {
+        return init_error(as_json, 1, "Could not commit the demo in ${dir}.", "Check git --version and retry in a new directory with --dir.")
+    }
+    let key = boat_key() != ""
+    let dry = demo_command(dir, true)
+    let live = demo_command(dir, false)
+    if as_json {
+        out("{\"ok\":true,\"dir\":${json_quote(dir)},\"task\":${json_quote(DEMO_TASK)},\"verify_cmd\":${json_quote(DEMO_VERIFY)},\"has_api_key\":${key},\"dry_cmd\":${json_quote(dry)},\"live_cmd\":${json_quote(live)}}\n")
+        return 0
+    }
+    out("${c_green("Created")} ${dir} with one intentionally failing test (${DEMO_VERIFY}).\n")
+    out("\n${c_cyan("Preview cost")} (zero Boats, zero spend):\n  ${dry}\n")
+    if key {
+        out("\n${c_cyan("Run on small Boats:")}\n  ${live}\n")
+    } else {
+        out("\n${c_cyan("Next:")} ${BOAT_KEY_FIX}\n")
+    }
+    0
+}
+
+test "init makes a clean Git demo with a failing test and a working zero-Boat plan" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.path.join(scratch_temp_dir(), "bf-demo-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
+        defer remove_tree_quiet(dir)
+        provide { std.sys.Stdio.Capture, std.sys.Env.Test } {
+            std.sys.Stdio.Capture.set_tty(true)
+            assert dispatch(["init", "--dir", dir.clone(), "--json"]) == 0
+            let raw = std.sys.Stdio.Capture.stdout_text()?
+            assert !raw.contains("\u{1b}") && std.sys.Stdio.Capture.stderr_text()? == ""
+            let info = std.json.Cursor.new(std.bytes.of_str(raw))
+            assert info.bool_or("ok", false)? && !info.bool_or("has_api_key", true)?
+            assert info.str_or("dir", "")? == dir && info.str_or("task", "")? == "Fix add in math.sh"
+            assert info.str_or("verify_cmd", "")? == "sh test.sh"
+            assert info.str_or("dry_cmd", "")? == demo_command(dir, true)
+            assert info.str_or("live_cmd", "")?.contains("--size small --verify-cmd \"sh test.sh\"")
+            let ws = inspect_workspace(dir)
+            assert ws.ok && !ws.dirty
+            assert run("git", ["log", "-1", "--format=%an <%ae> %s"], dir).stdout.trim() == "Boat Demo <demo@boat.dev> initial demo with failing test"
+            assert read_or(std.path.join(dir, "README.md"), "").trim().split("\n").len() == 5
+            assert run("sh", ["test.sh"], dir).code == 1
+            std.sys.Stdio.Capture.clear_stdout()
+            assert dispatch(["run", "--workspace", dir.clone(), "--dry", DEMO_TASK, "--json"]) == 0
+            let plan = std.sys.Stdio.Capture.stdout_text()?
+            assert !plan.contains("\u{1b}") && json_str(plan, "verify_cmd") == "sh test.sh"
+            assert std.json.Cursor.new(std.bytes.of_str(plan)).i64_or("boats_created", -1)? == 0
+            let (protected, _) = is_protected_check_path("test.sh", [DEMO_VERIFY], [])
+            assert protected
+            let math = std.path.join(dir, "math.sh")
+            assert write_text_file(math, DEMO_MATH.replace(" - 1", ""))
+            assert run("sh", ["test.sh"], dir).ok
+            assert dispatch(["init", "--dir", dir.clone()]) == 1
+            assert std.sys.Stdio.Capture.stderr_text()?.contains("Next:")
+            assert run("sh", ["test.sh"], dir).ok
+        }
+    }
+}
+
+test "init handles empty directories and quoted paths, with and without a key" {
+    provide { std.sys.Host, std.os.Libc } {
+        let root = std.path.join(scratch_temp_dir(), "bf-init-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}")
+        defer remove_tree_quiet(root)
+        provide { std.sys.Stdio.Capture, std.sys.Env.Test } {
+            for key in ["", "fake-demo-key"] {
+                std.sys.Env.Test.set("BOAT_API_KEY", key)
+                for json in [true, false] {
+                    let dir = std.path.join(root, "café's demo ${json}-${key.len()}")
+                    ensure_dir(dir)
+                    let args: Vec<str> = ["--dir", dir.clone()]
+                    if json { args.push("--json") }
+                    std.sys.Stdio.Capture.clear_stdout()
+                    assert cmd_init(args) == 0
+                    let output = std.sys.Stdio.Capture.stdout_text()?
+                    assert !output.contains("fake-demo-key") && !output.contains("\u{1b}")
+                    if json {
+                        assert json_str(output, "dir") == dir
+                        assert std.json.Cursor.new(std.bytes.of_str(output)).bool_or("has_api_key", key == "")? == (key != "")
+                    } else {
+                        assert output.contains(demo_command(dir, true)) && output.contains("zero Boats, zero spend")
+                        if key == "" { assert output.contains("https://boat.dev") && output.contains("export BOAT_API_KEY=") }
+                        else { assert output.contains(demo_command(dir, false)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "init refuses even hidden contents and invalid paths without writing" {
+    provide { std.sys.Host } {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+            assert write_text_file("/demo/.keep", "original")
+            assert cmd_init(["--dir", "/demo", "--json"]) == 1
+            let refusal = std.sys.Stdio.Capture.stdout_text()?
+            assert json_str(refusal, "error").contains("not empty") && json_str(refusal, "fix").contains("--dir")
+            assert read_or("/demo/.keep", "") == "original" && !exists("/demo/math.sh")
+            assert cmd_init(["--dir"]) == 2 && cmd_init(["--dir", "--json"]) == 2
+            assert cmd_init(["--dir", ""]) == 2 && cmd_init(["unexpected"]) == 2
+            assert cmd_init(["--dir", "one", "--dir", "two"]) == 2
+            assert cmd_init(["--help"]) == 0 && !exists(DEMO_DIR)
+        }
+    }
+}

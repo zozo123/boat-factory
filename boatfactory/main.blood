@@ -15,15 +15,33 @@ pub fn examples() needs { std.sys.Stdio } {
     out("boatfactory run --tasks jobs.txt --parallel 8 --dry\n")
 }
 
-pub fn center() needs { std.sys.Stdio } {
-    out("boatfactory ${VERSION}\n")
+fn banner() needs { std.sys.Stdio, std.sys.Env } {
+    out("${c_bold("boatfactory ${VERSION}")}\n")
     out("  ${TAGLINE}\n")
+}
+
+fn quickstart() needs { std.sys.Stdio, std.sys.Env } {
+    banner()
+    out("\n${c_cyan("1) Check setup:")} boatfactory doctor --offline\n")
+    out("\n${c_cyan("2) Create a tiny demo and preview cost (zero spend):")}\n")
+    out("   boatfactory init && ${demo_command(DEMO_DIR, true)}\n")
+    out("\n${c_cyan("3) Run on Boats & approve after review:")}\n")
+    out("   export BOAT_API_KEY=<key from https://boat.dev>\n")
+    out("   ${demo_command(DEMO_DIR, false)}\n")
+    out("   boatfactory diff <run-id>\n")
+    out("   boatfactory promote <run-id> --human-ok\n")
+    out("\n${c_dim("Run 'boatfactory help' for all commands.")}\n")
+}
+
+pub fn center() needs { std.sys.Stdio, std.sys.Env } {
+    banner()
     explain_run()
     out("  Default engine: CrystalFab (see boatfactory engine for version details).\n\n")
-    out("Commands:\n")
+    out("${c_cyan("Commands:")}\n")
+    out("  boatfactory init [--dir <path>] [--json]              Create a tiny Git demo with a failing test\n")
     out("  boatfactory run --help                                Plan costs or run one task or a grid\n")
     out("  boatfactory diff <run-id|receipt.json>                Preview tested changes before approval\n")
-    out("  boatfactory promote <run-id|receipt.json> --human-ok  Verify and approve a completed run\n")
+    out("  boatfactory promote <run-id> --human-ok [--json]      Verify and approve a run ID or receipt.json\n")
     out("  boatfactory apply <run-id|receipt.json> --human-ok    Apply approved changes locally (never commits or pushes)\n")
     out("  boatfactory ps [--active] [--json]                    List recorded runs\n")
     out("  boatfactory logs <run-id> [-f]                        Show or follow a run log\n")
@@ -31,7 +49,9 @@ pub fn center() needs { std.sys.Stdio } {
     out("  boatfactory gc [--run <id>] [--include-running]       Clean up managed Boats\n")
     out("  boatfactory doctor --help                             Check tools, project and Boat wallet\n")
     out("  boatfactory engine [install]                          Show or install the fixed CrystalFab version\n")
-    out("  boatfactory version                                   Print version\n")
+    out("  boatfactory crystalfab [install]                      Alias for engine\n")
+    out("  boatfactory version [--json]                          Print version\n")
+    out("  boatfactory help                                      Show this command list\n")
     examples()
 }
 
@@ -46,7 +66,7 @@ pub fn cmd_tree_check(args: Vec<str>) -> u8 needs { std.sys.Host } {
 }
 
 pub fn public_commands() -> Vec<str> {
-    ["help", "run", "diff", "promote", "apply", "ps", "logs", "stop", "gc", "doctor", "engine", "crystalfab", "version"]
+    ["help", "init", "run", "diff", "promote", "apply", "ps", "logs", "stop", "gc", "doctor", "engine", "crystalfab", "version"]
 }
 
 pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock } {
@@ -54,13 +74,13 @@ pub fn cmd_promote(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.
 }
 
 pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
-    if args.len() == 0 { center(); return 0 }
+    if args.len() == 0 { quickstart(); return 0 }
     let cmd = args[0].clone()
     let rest = args.slice(1, args.len())
     let alias = cmd == "-h" || cmd == "--help" || cmd == "--version" || cmd == "-V"
     if !alias && !cmd.starts_with("__") && !public_commands().contains(cmd) {
         err("unknown command ${cmd}\n\n")
-        center()
+        if !args.contains("--json") { center() }
         return 2
     }
     match cmd {
@@ -69,6 +89,7 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             if ferr != "" { err("help: ${ferr}\n"); return 2 }
             center(); 0
         },
+        "init" => cmd_init(rest),
         "run" => cmd_run(rest),
         "promote" => cmd_promote(rest),
         "apply" => cmd_apply(rest),
@@ -80,14 +101,20 @@ pub fn dispatch(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
         "doctor" => cmd_doctor(rest),
         "engine" | "crystalfab" => cmd_crystalfab(rest),
         "version" | "--version" | "-V" => {
-            let ferr = validate_flags("version", rest, [], [])
-            if ferr != "" { err("version: ${ferr}\n"); return 2 }
-            out("boatfactory ${VERSION}\n"); 0
+            let ferr = validate_flags("version", rest, ["--json"], [])
+            if ferr != "" {
+                if rest.contains("--json") { out("{\"ok\":false,\"error\":${json_quote(ferr)}}\n") } else { err("version: ${ferr}") }
+                return 2
+            }
+            if rest.contains("--json") {
+                out("{\"version\":${json_quote(VERSION)},\"tagline\":${json_quote(TAGLINE)}}\n")
+            } else { out("boatfactory ${VERSION}\n") }
+            0
         },
         "__detach-launch" => cmd_detach_launch(rest),
         "__tree-check" => cmd_tree_check(rest),
         "__run-attempt" => cmd_run_attempt(rest),
-        _ => { err("unknown command ${cmd}\n\n"); center(); 2 },
+        _ => { err("unknown command ${cmd}"); 2 },
     }
 }
 
@@ -95,10 +122,57 @@ pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
     dispatch(std.os.args())
 }
 
+test "no args gives three steps; all help aliases give the full command table" {
+    provide { std.sys.Host, std.os.Libc } {
+        provide { std.sys.Stdio.Capture, std.sys.Env.Test } {
+            assert dispatch([]) == 0
+            let start = std.sys.Stdio.Capture.stdout_text()?
+            assert start.starts_with("boatfactory ${VERSION}\n  ${TAGLINE}\n")
+            assert start.contains("1) Check setup: boatfactory doctor --offline")
+            assert start.contains("2) ") && start.contains("zero spend")
+            assert start.contains("boatfactory init && boatfactory run --workspace ./boatfactory-demo --dry \"Fix add in math.sh\"")
+            assert start.contains("3) ") && start.contains("export BOAT_API_KEY=<key from https://boat.dev>")
+            assert start.contains(demo_command(DEMO_DIR, false)) && start.contains("boatfactory promote <run-id> --human-ok")
+            assert start.ends_with("Run 'boatfactory help' for all commands.\n")
+            assert !start.contains("Commands:") && !start.contains("\u{1b}")
+            for alias in ["help", "-h", "--help"] {
+                std.sys.Stdio.Capture.clear_stdout()
+                assert dispatch([alias.clone()]) == 0
+                let help = std.sys.Stdio.Capture.stdout_text()?
+                assert help.contains("Commands:") && !help.contains("\u{1b}")
+                for cmd in public_commands() { assert help.contains("  boatfactory ${cmd} ") }
+            }
+        }
+    }
+}
+
+test "version JSON stays plain on a color terminal and invalid script flags exit 2" {
+    provide { std.sys.Host, std.os.Libc } {
+        provide { std.sys.Stdio.Capture, std.sys.Env.Test } {
+            std.sys.Stdio.Capture.set_tty(true)
+            std.sys.Env.Test.set("FORCE_COLOR", "1")
+            for alias in ["version", "-V", "--version"] {
+                std.sys.Stdio.Capture.clear_stdout()
+                assert dispatch([alias.clone(), "--json"]) == 0
+                assert std.sys.Stdio.Capture.stdout_text()? == "{\"version\":\"${VERSION}\",\"tagline\":\"${TAGLINE}\"}\n"
+            }
+            for cmd in ["init", "promote", "version"] {
+                for bad in ["-x", "--unknown", "--json=yes"] {
+                    std.sys.Stdio.Capture.clear_stdout()
+                    assert dispatch([cmd.clone(), "--json", bad.clone()]) == 2
+                    let result = std.sys.Stdio.Capture.stdout_text()?
+                    assert json_str(result, "error").contains(bad) && !result.contains("\u{1b}")
+                }
+            }
+            assert std.sys.Stdio.Capture.stderr_text()? == ""
+        }
+    }
+}
+
 test "public_commands table covers every documented command and unknown commands exit 2" {
     provide { std.sys.Host, std.os.Libc } {
         let cmds = public_commands()
-        assert cmds.contains("run") && cmds.contains("promote") && cmds.contains("apply") && cmds.contains("diff")
+        assert cmds.contains("init") && cmds.contains("run") && cmds.contains("promote") && cmds.contains("apply") && cmds.contains("diff")
         assert cmds.contains("ps") && cmds.contains("logs") && cmds.contains("stop") && cmds.contains("gc")
         assert cmds.contains("doctor") && cmds.contains("engine") && cmds.contains("version") && cmds.contains("help")
         assert dispatch(["version"]) == 0

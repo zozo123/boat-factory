@@ -186,39 +186,56 @@ pub fn promote_verify_disk(text: str) -> str needs { std.sys.Fs, std.sys.Env } {
     ""
 }
 
+// Keep the original decision report; --json adds a consistent script interface.
+fn promote_fields(as_json: bool, rid: str, approved: bool, error: str, fix: str) -> str {
+    if !as_json { return "" }
+    "\"ok\":${approved},\"run_id\":${json_quote(rid)},\"approved\":${approved},\"error\":${json_quote(error)},\"fix\":${json_quote(fix)},"
+}
+
+fn promote_error(as_json: bool, code: u8, rid: str, path: str, msg: str, fix: str) -> u8 needs { std.sys.Stdio } {
+    if !as_json && code == 2 { err("promote: ${msg}\n${fix}"); return code }
+    let fields = promote_fields(as_json, rid, false, msg, fix)
+    out("{${fields}\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":${json_quote(msg)},\"boats_started\":0}\n")
+    code
+}
+
 pub fn promote_receipt(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock } {
-    let ferr = validate_flags("promote", args, ["--human-ok"], ["--receipt"])
-    if ferr != "" { err("promote: ${ferr}\n"); return 2 }
-    let path = flag_value(args, "--receipt").trim().clone()
+    let as_json = args.contains("--json")
+    let usage = "Usage: boatfactory promote <run-id|receipt.json> [--human-ok] [--json]\n       boatfactory promote --receipt <receipt.json> [--human-ok] [--json]"
+    let ferr = validate_flags("promote", args, ["--human-ok", "--json"], ["--receipt"])
+    if ferr != "" { return promote_error(as_json, 2, "", "", ferr, usage) }
     let human = args.contains("--human-ok")
-    if path == "" {
-        let i: u64 = 0
-        while i < args.len() {
-            let a = args[i].clone()
-            if a == "--receipt" { i += 2; continue }
-            if !a.starts_with("-") && path == "" { path = a.clone() }
-            i += 1
+    let path = ""
+    let rid = ""
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "--human-ok" || a == "--json" { continue }
+        if a == "--receipt" { a = args[i].clone(); i += 1 }
+        if path != "" || a.starts_with("-") || a.trim() == "" {
+            return promote_error(as_json, 2, "", "", "Unexpected argument: ${a}", usage)
         }
-        if path != "" && !exists(path) { path = ledger_receipt_json_path(path) }
+        path = a.trim().clone()
     }
-    if path == "" || path.starts_with("--") {
-        err("usage: boatfactory promote <run-id|receipt.json> [--human-ok]\n       boatfactory promote --receipt <receipt.json> [--human-ok]\n")
-        return 2
+    if path == "" { return promote_error(as_json, 2, "", "", "Specify a run ID or receipt.", usage) }
+    if !args.contains("--receipt") && !exists(path) {
+        rid = path.clone()
+        path = ledger_receipt_json_path(rid)
     }
     if !exists(path) {
-        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":\"receipt not found\",\"boats_started\":0}\n")
-        return 1
+        return promote_error(as_json, 1, rid, path, "receipt not found", "Check the path or find the run ID with boatfactory ps.")
     }
     let text = read_or(path, "")
     let f = receipt_facts(text)
+    let retry = "Use a held receipt from a successful live boatfactory run."
     if !f.readable {
-        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":\"receipt is not a JSON object\",\"boats_started\":0}\n")
-        return 1
+        return promote_error(as_json, 1, rid, path, "receipt is not a JSON object", retry)
     }
+    rid = json_str(text, "run_id")
     if !f.has_compute {
         let why = if f.evidence_reason != "" { f.evidence_reason.clone() } else { "receipt has no complete compute check result".clone() }
-        out("{\"receipt\":${json_quote(path)},\"allowed\":false,\"decision\":\"rejected\",\"reasons\":${json_quote(why)},\"boats_started\":0}\n")
-        return 1
+        return promote_error(as_json, 1, rid, path, why, retry)
     }
     let disk_err = if f.evidence_ok { promote_verify_disk(text) } else { "" }
     if disk_err != "" {
@@ -236,8 +253,10 @@ pub fn promote_receipt(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, 
         if !human { parts.push("missing human OK") }
         reasons = std.text.join(parts, ", ")
     }
-    out("{\"receipt\":${json_quote(path)},\"compute_ok\":${f.compute_ok},\"compute_source\":${json_quote(f.source)},\"evidence_ok\":${f.evidence_ok},\"human_ok\":${human},\"allowed\":${g.allowed},\"decision\":${json_quote(decision)},\"reasons\":${json_quote(reasons)},\"boats_started\":0}\n")
-    if g.allowed { brain_record_approval(json_str(text, "run_id")); return 0 }
+    let fix = if g.allowed { "" } else if passes { "Review the patch with boatfactory diff, then approve with --human-ok." } else { retry }
+    let fields = promote_fields(as_json, rid, g.allowed, if g.allowed { "" } else { reasons.clone() }, fix)
+    out("{${fields}\"receipt\":${json_quote(path)},\"compute_ok\":${f.compute_ok},\"compute_source\":${json_quote(f.source)},\"evidence_ok\":${f.evidence_ok},\"human_ok\":${human},\"allowed\":${g.allowed},\"decision\":${json_quote(decision)},\"reasons\":${json_quote(reasons)},\"boats_started\":0}\n")
+    if g.allowed { brain_record_approval(rid); return 0 }
     1
 }
 
@@ -303,10 +322,37 @@ test "promote accepts a valid kind=run receipt with human OK and holds it withou
         assert save_run_meta(meta)
         let rec = GOOD_RUN_RECEIPT.replace("\"run_id\":\"t-run\"", "\"run_id\":${json_quote(rid)}").replace("\"patch_sha256\":\"def\"", "\"patch_sha256\":${json_quote(sha256_text(content))},\"patch_path\":${json_quote(pf)}")
         assert receipt_passes(receipt_facts(rec))
-        let rp = std.path.join(dir, "receipt.json")
+        let rp = ledger_receipt_json_path(rid)
         assert write_text_file(rp, rec)
         assert promote_receipt(["--receipt", rp.clone()]) == 1
-        assert promote_receipt(["--receipt", rp, "--human-ok"]) == 0
+        assert promote_receipt(["--receipt", rp.clone(), "--human-ok"]) == 0
+        provide { std.sys.Stdio.Capture } {
+            std.sys.Stdio.Capture.set_tty(true)
+            for human in [false, true] {
+                std.sys.Stdio.Capture.clear_stdout()
+                let args: Vec<str> = if human { [rid.clone(), "--human-ok", "--json"] } else { ["--json", "--receipt", rp.clone()] }
+                assert cmd_promote(args) == (if human { 0 } else { 1 })
+                let raw = std.sys.Stdio.Capture.stdout_text()?
+                assert !raw.contains("\u{1b}")
+                let c = std.json.Cursor.new(std.bytes.of_str(raw))
+                assert c.str_or("run_id", "")? == rid && c.str_or("receipt", "")? == rp
+                assert c.bool_or("ok", !human)? == human && c.bool_or("approved", !human)? == human
+                if human {
+                    assert c.str_or("decision", "")? == "promoted" && c.str_or("error", "missing")? == ""
+                } else {
+                    assert c.str_or("decision", "")? == "held" && c.str_or("fix", "")?.contains("--human-ok")
+                }
+            }
+            assert write_text_file(pf, "tampered")
+            for target in [rid.clone(), "no-such-${rid}"] {
+                std.sys.Stdio.Capture.clear_stdout()
+                assert cmd_promote([target.clone(), "--human-ok", "--json"]) == 1
+                let result = std.sys.Stdio.Capture.stdout_text()?
+                assert json_str(result, "decision") == "rejected" && json_str(result, "run_id") == target
+                assert result.contains("\"approved\":false") && result.contains("\"ok\":false")
+                assert json_str(result, "error") != "" && json_str(result, "fix") != ""
+            }
+        }
         remove_tree_quiet(ledger_run_dir(rid))
         remove_tree_quiet(dir)
     }
@@ -368,6 +414,8 @@ test "promote rejects tampered patch SHA, missing patch file, and unknown ledger
 test "cmd_promote refuses flag-only calls without --receipt" {
     provide { std.sys.Host, std.os.Libc } {
         assert cmd_promote(["--compute-ok", "--proof-present", "--human-ok"]) == 2
+        assert cmd_promote(["--receipt", "--human-ok", "--json"]) == 2
+        assert cmd_promote(["--receipt", "one", "--receipt", "two", "--json"]) == 2
         assert cmd_promote([]) == 2
     }
 }

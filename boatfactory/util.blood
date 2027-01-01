@@ -1,6 +1,6 @@
 namespace boatfactory
 
-pub const VERSION: str = "v12.4.0"
+pub const VERSION: str = "v12.5.0"
 pub const TAGLINE: str = "Boat factory is your low-maintenance, affordable BFF"
 
 pub fn out(s: str) needs { std.sys.Stdio } {
@@ -81,6 +81,26 @@ pub fn env_var(name: str) -> str needs { std.sys.Env } {
     std.sys.Env.var(name) ?? ""
 }
 
+pub fn use_color() -> bool needs { std.sys.Env, std.sys.Stdio } {
+    if env_var("NO_COLOR") != "" || env_var("TERM") == "dumb" { return false }
+    let force = env_var("FORCE_COLOR")
+    if force != "" && force != "0" { return true }
+    std.sys.Stdio.is_tty(1)
+}
+
+fn ansi(code: str, text: str) -> str needs { std.sys.Env, std.sys.Stdio } {
+    // Even a forced color preference must not put escapes in a pipe or log.
+    if !use_color() || !std.sys.Stdio.is_tty(1) { return text.clone() }
+    "\u{1b}[${code}m${text}\u{1b}[0m"
+}
+
+pub fn c_bold(s: str) -> str needs { std.sys.Env, std.sys.Stdio } { ansi("1", s) }
+pub fn c_dim(s: str) -> str needs { std.sys.Env, std.sys.Stdio } { ansi("2", s) }
+pub fn c_red(s: str) -> str needs { std.sys.Env, std.sys.Stdio } { ansi("31", s) }
+pub fn c_green(s: str) -> str needs { std.sys.Env, std.sys.Stdio } { ansi("32", s) }
+pub fn c_yellow(s: str) -> str needs { std.sys.Env, std.sys.Stdio } { ansi("33", s) }
+pub fn c_cyan(s: str) -> str needs { std.sys.Env, std.sys.Stdio } { ansi("36", s) }
+
 pub fn now_utc() -> str needs { std.sys.Clock } {
     std.time.format_rfc3339(std.sys.Clock.wall())
 }
@@ -110,8 +130,8 @@ pub fn yes_no(b: bool) -> str {
     if b { "yes" } else { "no" }
 }
 
-pub fn mark(b: bool) -> str {
-    if b { "PASS" } else { "FAIL" }
+pub fn mark(b: bool) -> str needs { std.sys.Env, std.sys.Stdio } {
+    if b { c_green("PASS") } else { c_red("FAIL") }
 }
 
 pub fn exists(path: str) -> bool needs { std.sys.Fs } {
@@ -179,19 +199,8 @@ pub fn parse_i64_or(s: str, fallback: i64) -> i64 {
 }
 
 pub fn shell_quote(s: str) -> str {
-    let r = "'"
-    let i: u64 = 0
-    while i < s.len() {
-        let ch = s[i..i + 1]
-        if ch == "'" {
-            r.push("'\"'\"'")
-        } else {
-            r.push(ch)
-        }
-        i += 1
-    }
-    r.push("'")
-    r
+    let escaped = s.replace("'", "'\"'\"'")
+    "'${escaped}'"
 }
 
 pub fn sanitize_id(s: str) -> str {
@@ -344,6 +353,29 @@ pub fn kill_pid(pid: i64) -> bool needs { std.sys.Process } {
     if pid <= 0 { return false }
     if std.os.target() is .Windows { return native_signal(pid, 15) }
     run("sh", ["-c", "kill -TERM ${pid} 2>/dev/null || true"], "").ok
+}
+
+test "color preference respects NO_COLOR and TERM before FORCE_COLOR; pipes stay plain" {
+    provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
+        for tty in [false, true] {
+            std.sys.Stdio.Capture.set_tty(tty)
+            for no in ["", "0", "1"] {
+                std.sys.Env.Test.set("NO_COLOR", no)
+                for term in ["", "dumb", "xterm"] {
+                    std.sys.Env.Test.set("TERM", term)
+                    for force in ["", "0", "1", "always"] {
+                        std.sys.Env.Test.set("FORCE_COLOR", force)
+                        let enabled = no == "" && term != "dumb" && (tty || (force != "" && force != "0"))
+                        assert use_color() == enabled
+                        for label in [c_bold("x"), c_green("x"), c_red("x"), c_yellow("x"), c_cyan("x"), c_dim("x")] {
+                            if enabled && tty { assert label.starts_with("\u{1b}[") && label.ends_with("mx\u{1b}[0m") }
+                            else { assert label == "x" }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 test "sha256_text matches NIST vectors" {
