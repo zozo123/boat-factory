@@ -45,6 +45,7 @@ Every channel below installs the latest release. Run `boatfactory version` to ch
 | npm | `npx boatfactory` | Live |
 | Scoop (Windows) | `scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket` then `scoop install boatfactory` | Live |
 | Nix | `nix run --no-write-lock-file github:zozo123/boat-factory -- version` | Live |
+| [NUR](https://github.com/zozo123/nur-packages) (Nix User Repository) | `nix profile install --no-write-lock-file 'github:nix-community/NUR#repos.zozo123.boatfactory'` | Waiting for review |
 | macOS and Linux installer | `curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh \| sh` | Live |
 | Windows PowerShell installer | `irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 \| iex` | Live |
 | Docker | `docker run --rm ghcr.io/zozo123/boatfactory version` | Live |
