@@ -19,6 +19,9 @@ Boat factory v12.5.0 runs coding tasks from your terminal. A **Boat** is a tempo
 
 A **grid** runs independent tasks in parallel using the same `boatfactory run` command. **Shift-left preflight** means checking your setup before starting a Boat. See the [changelog](CHANGELOG.md) for release notes.
 
+
+![Boat factory v12.5.0 real terminal run: install, doctor, init, dry run, live small run passing in 41s on 4 Boats for $0.000195](docs/launch/demo.gif)
+
 ## Website
 
 - [Home](https://zozo123.github.io/boat-factory/)
@@ -30,6 +33,7 @@ A **grid** runs independent tasks in parallel using the same `boatfactory run` c
 - [Paradigms](https://zozo123.github.io/boat-factory/paradigms/)
 - [Grid](https://zozo123.github.io/boat-factory/grid/)
 - [Why it is worth it](https://zozo123.github.io/boat-factory/why/)
+- [Launch blog post (v12.5.0)](https://zozo123.github.io/boat-factory/blog/launch/)
 
 ## Install
 
