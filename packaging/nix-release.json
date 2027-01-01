@@ -1,9 +1,9 @@
 {
-  "version": "12.5.1",
+  "version": "12.6.0",
   "assets": {
-    "aarch64-darwin": { "file": "boatfactory-darwin-arm64", "sha256": "d080f679f387af4820b1c411b134a00ae99586587dddd7d172e9115b432e3212" },
-    "x86_64-darwin": { "file": "boatfactory-darwin-amd64", "sha256": "71c59f2257f32ef3be7a3bb212acc190c165dac8019a60733afdfd3cfee06387" },
-    "aarch64-linux": { "file": "boatfactory-linux-arm64", "sha256": "c0912a3b153b87f0cc3c68e5ed5e2ab4d438212df5ead99aecf331107b8ab0a3" },
-    "x86_64-linux": { "file": "boatfactory-linux-amd64", "sha256": "350f0c7c206e13aa3a824ef256e6b2b50f0b14abfafcdb9cc3a98c29967eb29f" }
+    "aarch64-darwin": { "file": "boatfactory-darwin-arm64", "sha256": "6fbfad980647b1b9e690b897fa3b9db56705d8ac174623bbbd3337e88a0adecc" },
+    "x86_64-darwin": { "file": "boatfactory-darwin-amd64", "sha256": "3a97684865bda3aeb53ca369b3fe2586dee5324fade9efe846a324dd81da1607" },
+    "aarch64-linux": { "file": "boatfactory-linux-arm64", "sha256": "a0881a16b7403228236e09381ea3829dbce68fc2768fb65101c29fc183c3a750" },
+    "x86_64-linux": { "file": "boatfactory-linux-amd64", "sha256": "8f3556ee3e43702cfde66ad4ce04965debd0505b642779e22855778d9e888085" }
   }
 }
