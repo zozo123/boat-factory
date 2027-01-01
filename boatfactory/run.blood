@@ -1302,17 +1302,27 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
     if all_tasks.len() == 0 || all_tasks.contains("") {
         return run_error(as_json, "Missing or empty task.", "Supply non-empty task text or a readable file with one task per line.")
     }
+    let swarm = args.contains("--swarm")
+    let (best_of, best_err) = parse_best_of(flag_value(args, "--best-of"))
+    if best_err != "" { return run_error(as_json, best_err, "Pass --best-of with a whole number from 2 to 8.") }
     for task in all_tasks {
-        if task.starts_with("-") { return run_error(as_json, "A task starts with a dash.", "Start each task with a word such as Fix.") }
+        if task.starts_with("-") {
+            if swarm && parse_listed_subtasks(task).len() >= 2 { continue }
+            return run_error(as_json, "A task starts with a dash.", "Start each task with a word such as Fix.")
+        }
     }
     if all_tasks.len() > 1 && detach {
         return run_error(as_json, "--detach is not supported with multiple tasks", "Remove --detach or run one task at a time.")
     }
-    let swarm = args.contains("--swarm")
-    let (best_of, best_err) = parse_best_of(flag_value(args, "--best-of"))
-    if best_err != "" { return run_error(as_json, best_err, "Pass --best-of with a whole number from 2 to 8.") }
     if (swarm || best_of > 1) && all_tasks.len() > 1 {
         return run_error(as_json, "--swarm and --best-of work on one task.", "Pass a single quoted task.")
+    }
+    if swarm {
+        let listed = parse_listed_subtasks(all_tasks[0])
+        if listed.len() >= 2 {
+            let (_, cerr) = cap_subtasks(listed)
+            if cerr != "" { return run_error(as_json, cerr, "List 2 to 5 numbered or bulleted subtasks.") }
+        }
     }
     let ws = inspect_workspace(ws_dir)
     if !ws.ok { return run_error(as_json, ws.error, WORKSPACE_FIX) }
@@ -1771,6 +1781,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             if fc1.sandbox_id != "" { boats_created.push(fc1.sandbox_id.clone()); if fc1.cleanup == "deleted" { boats_stopped.push(fc1.sandbox_id.clone()) } }
             let fc1_try: i64 = 1
             while fc1.infra_error && fc1.exit_code == -1 && fc1_try <= FINAL_RETRIES {
+                if (swarm || best_of > 1) && boats_created.len().to_i64() >= MAX_RUN_BOATS { break }
                 total_infra_retries += 1
                 sleep_s(3 * fc1_try)
                 let rt0 = now_unix_s()
@@ -1788,6 +1799,7 @@ pub fn cmd_run(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc } {
             if fc2.sandbox_id != "" { boats_created.push(fc2.sandbox_id.clone()); if fc2.cleanup == "deleted" { boats_stopped.push(fc2.sandbox_id.clone()) } }
             let fc2_try: i64 = 1
             while fc2.infra_error && fc2.exit_code == -1 && fc2_try <= FINAL_RETRIES {
+                if (swarm || best_of > 1) && boats_created.len().to_i64() >= MAX_RUN_BOATS { break }
                 total_infra_retries += 1
                 sleep_s(3 * fc2_try)
                 let rt0 = now_unix_s()
@@ -2161,5 +2173,12 @@ test "preflight rejects bad task and options before dispatching grid children" {
         assert cmd_run(["Fix A", "Fix B", "--swarm", "--dry", "--verify-cmd", "git status"]) == 2
         assert cmd_run(["Fix", "--best-of", "3", "--dry", "--verify-cmd", "git status --short", "--workspace", "."]) == 0
         assert cmd_run(["Fix add\n1. one\n2. two\n3. three", "--swarm", "--dry", "--verify-cmd", "git status --short", "--workspace", "."]) == 0
+        assert cmd_run(["Fix\n1. a\n2. b\n3. c\n4. d\n5. e\n6. f", "--swarm", "--dry", "--verify-cmd", "git status --short", "--workspace", "."]) == 2
+        let prompt_dir = std.path.join(scratch_temp_dir(), "bf-swarm-prompt-${std.sys.Process.pid()}")
+        ensure_dir(prompt_dir)
+        let prompt_path = std.path.join(prompt_dir, "task.txt")
+        assert write_text_file(prompt_path, "- one\n- two\n")
+        assert cmd_run(["--prompt", prompt_path, "--swarm", "--dry", "--verify-cmd", "git status --short", "--workspace", "."]) == 0
+        remove_tree_quiet(prompt_dir)
     }
 }

@@ -79,7 +79,9 @@ pub fn dry_plan(tasks: Vec<str>, rid: str, ws: WorkspaceInfo, verify: str, harne
     if swarm_boats > 0 {
         budget.first = swarm_boats
         if budget.scheduled < swarm_boats { budget.scheduled = swarm_boats }
+        budget.maximum = budget.scheduled + FINAL_GATE_BOATS * FINAL_RETRIES
         budget.low_s = budget.first * (if ttl < 60 { ttl } else { 60 })
+        budget.high_s = budget.maximum * ttl
     }
     let widths: Vec<str> = []
     for w in sched { widths.push("${w}") }

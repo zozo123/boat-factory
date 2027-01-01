@@ -68,21 +68,26 @@ pub fn parse_planner_subtasks(text: str) -> Vec<str> {
         }
     } catch { std.json.Bad { .. } => () }
     if items.len() >= 2 { return items }
-    let start: u64 = 0
+    let key_at: u64 = 0
     let found = false
-    try { start = text.find("{\"subtasks\"")?; found = true } catch { std.NotFound { .. } => () }
+    try { key_at = text.find("\"subtasks\"")?; found = true } catch { std.NotFound { .. } => () }
     if found {
-        let slice = text[start..text.len()].clone()
-        try {
-            let c = std.json.Cursor.new(std.bytes.of_str(slice))
-            if c.kind()? is std.json.Kind.Object {
-                let arr = parse_str_array(c, "subtasks")?
-                for s in arr {
-                    let t = s.trim().clone()
-                    if t != "" && !items.contains(t) { items.push(t) }
+        let start = key_at
+        let b = std.bytes.of_str(text)
+        while start > 0 && b[start] != 123 { start -= 1 }
+        if b[start] == 123 {
+            let slice = text[start..text.len()].clone()
+            try {
+                let c = std.json.Cursor.new(std.bytes.of_str(slice))
+                if c.kind()? is std.json.Kind.Object {
+                    let arr = parse_str_array(c, "subtasks")?
+                    for s in arr {
+                        let t = s.trim().clone()
+                        if t != "" && !items.contains(t) { items.push(t) }
+                    }
                 }
-            }
-        } catch { std.json.Bad { .. } => () }
+            } catch { std.json.Bad { .. } => () }
+        }
     }
     items
 }
@@ -130,19 +135,27 @@ pub fn planner_prompt(task: str) -> str {
     p
 }
 
-fn copy_ws_file(src: str, dst: str) -> bool needs { std.sys.Fs } {
+fn copy_ws_file(src: str, dst: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     ensure_parent(dst)
     let bytes = try { std.sys.Fs.read(src)? } catch { std.sys.IoError { .. } => return false }
     try {
         let fd = std.sys.Fs.open(dst, std.sys.OpenHow.Truncate)?
         defer std.sys.Fs.close_quiet(move fd)
         std.sys.Fs.write_all(fd, bytes)?
-        true
-    } catch { std.sys.IoError { .. } => false }
+    } catch { std.sys.IoError { .. } => return false }
+    if !(std.os.target() is .Windows) {
+        if run("test", ["-x", src.clone()], "").ok {
+            let _ = run("chmod", ["+x", dst.clone()], "")
+        }
+    }
+    true
 }
 
 fn seed_merge_tree(ws: str, dest: str) -> str needs { std.sys.Process, std.sys.Fs } {
     ensure_dir(dest)
+    if !(std.os.target() is .Windows) {
+        let _ = run("chmod", ["700", dest.clone()], "")
+    }
     let listed = run("git", ["-C", ws.clone(), "ls-files", "-co", "--exclude-standard"], "")
     if !listed.ok { return "could not list workspace files for merge" }
     for line in listed.stdout.split("\n") {
@@ -153,9 +166,13 @@ fn seed_merge_tree(ws: str, dest: str) -> str needs { std.sys.Process, std.sys.F
         if !copy_ws_file(src, std.path.join(dest, f)) { return "could not copy ${f} for merge" }
     }
     if !run("git", ["-C", dest.clone(), "init", "-q"], "").ok { return "could not init merge tree" }
+    ensure_dir(std.path.join(dest, ".git/info"))
+    let _ = write_text_file(std.path.join(dest, ".git/info/attributes"), "* -text\n* -working-tree-encoding\n")
     let _ = run("git", ["-C", dest.clone(), "config", "user.email", "boat@boatfactory"], "")
     let _ = run("git", ["-C", dest.clone(), "config", "user.name", "boatfactory"], "")
     let _ = run("git", ["-C", dest.clone(), "config", "core.autocrlf", "false"], "")
+    let _ = run("git", ["-C", dest.clone(), "config", "core.safecrlf", "false"], "")
+    let _ = run("git", ["-C", dest.clone(), "config", "core.eol", "lf"], "")
     if !run("git", ["-C", dest.clone(), "add", "-A"], "").ok { return "could not stage merge tree" }
     if !run("git", ["-C", dest.clone(), "commit", "-q", "--allow-empty", "-m", "swarm-base"], "").ok {
         return "could not commit merge tree"
@@ -168,23 +185,27 @@ pub fn merge_patches(ws: str, patches: Vec<str>) -> (str, str) needs { std.sys.P
     if patches.len() == 0 { return ("", "no patches to merge") }
     let stamp = "${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
     let dir = std.path.join(scratch_temp_dir(), "bf-swarm-merge-${stamp}")
+    let pdir = std.path.join(scratch_temp_dir(), "bf-swarm-patches-${stamp}")
     let err = seed_merge_tree(ws, dir)
     if err != "" { remove_tree_quiet(dir); return ("", err) }
+    ensure_dir(pdir)
     let i: u64 = 0
     while i < patches.len() {
         let p = patches[i].clone()
-        if p.trim() == "" { remove_tree_quiet(dir); return ("", "subtask ${i + 1} produced an empty patch") }
+        if p.trim() == "" { remove_tree_quiet(dir); remove_tree_quiet(pdir); return ("", "subtask ${i + 1} produced an empty patch") }
         let (clean, _) = strip_scratch_from_patch(p)
-        let pp = std.path.join(dir, "sub-${i + 1}.patch")
-        if !write_text_file(pp, clean) { remove_tree_quiet(dir); return ("", "could not write subtask patch") }
+        let pp = std.path.join(pdir, "sub-${i + 1}.patch")
+        if !write_text_file(pp, clean) { remove_tree_quiet(dir); remove_tree_quiet(pdir); return ("", "could not write subtask patch") }
         let chk = run("git", ["-C", dir.clone(), "apply", "--check", pp.clone()], "")
         if !chk.ok {
             remove_tree_quiet(dir)
+            remove_tree_quiet(pdir)
             return ("", "could not merge subtask ${i + 1}: ${chk.stderr.trim()}")
         }
         let ap = run("git", ["-C", dir.clone(), "apply", pp.clone()], "")
         if !ap.ok {
             remove_tree_quiet(dir)
+            remove_tree_quiet(pdir)
             return ("", "could not merge subtask ${i + 1}: ${ap.stderr.trim()}")
         }
         i += 1
@@ -192,6 +213,7 @@ pub fn merge_patches(ws: str, patches: Vec<str>) -> (str, str) needs { std.sys.P
     let _ = run("git", ["-C", dir.clone(), "add", "-A"], "")
     let diff = run("git", ["-C", dir.clone(), "diff", "--cached", "HEAD"], "")
     remove_tree_quiet(dir)
+    remove_tree_quiet(pdir)
     if !diff.ok { return ("", "could not read merged diff") }
     let (clean, _) = strip_scratch_from_patch(diff.stdout)
     if clean.trim() == "" { return ("", "merged patch is empty") }
@@ -199,7 +221,16 @@ pub fn merge_patches(ws: str, patches: Vec<str>) -> (str, str) needs { std.sys.P
 }
 
 pub fn boat_is_protected_followup(labels_json: str) -> bool {
-    labels_json.contains("\"job\"") && labels_json.contains(FOLLOWUPS_JOB)
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(labels_json))
+        let root = c
+        if c.get_field("sandbox")? is .Some(sb) { root = sb }
+        if root.get_field("labels")? is .Some(lb) {
+            return lb.str_or("job", "")? == FOLLOWUPS_JOB
+        }
+        return root.str_or("job", "")? == FOLLOWUPS_JOB
+    } catch { std.json.Bad { .. } => () }
+    false
 }
 
 pub fn run_planner_split(
@@ -261,6 +292,8 @@ test "listed swarm subtasks parse numbered and bullet lines and reject a single 
 test "planner JSON and best-of bounds stay inside the Boat cap" {
     let parsed = parse_planner_subtasks("{\"subtasks\": [\"fix add\", \"fix mul\", \"fix greet\"]}")
     assert parsed.len() == 3 && parsed[1] == "fix mul"
+    let pretty = parse_planner_subtasks("Plan:\n{\n  \"subtasks\": [\"fix add\", \"fix mul\"]\n}")
+    assert pretty.len() == 2 && pretty[0] == "fix add"
     let (n, e) = parse_best_of("3")
     assert e == "" && n == 3
     assert parse_best_of("1").1 != ""
@@ -308,12 +341,15 @@ test "merge_patches combines independent file edits into one diff" {
         let (merged, err) = merge_patches(dir, [p1, p2])
         assert err == ""
         assert merged.contains("ONE") && merged.contains("TWO")
+        assert !merged.contains("sub-1.patch") && !merged.contains("sub-2.patch")
         assert read_or(std.path.join(dir, "a.txt"), "") == "one\n"
         remove_tree_quiet(dir)
     }
 }
 
 test "followups-3225 label is treated as protected" {
-    assert boat_is_protected_followup("{\"job\":\"followups-3225\",\"managed-by\":\"boatfactory\"}")
+    assert boat_is_protected_followup("{\"labels\":{\"job\":\"followups-3225\",\"managed-by\":\"boatfactory\"}}")
+    assert boat_is_protected_followup("{\"sandbox\":{\"labels\":{\"job\":\"followups-3225\"}}}")
+    assert !boat_is_protected_followup("{\"labels\":{\"job\":\"followups-32250\"}}")
     assert !boat_is_protected_followup("{\"managed-by\":\"boatfactory\"}")
 }
