@@ -1,21 +1,93 @@
-# Boatfactory
+# Boat factory
 
-![Boatfactory banner](assets/banner.jpg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme-hero-dark.svg">
+  <img src="assets/readme-hero-light.svg" alt="Boat factory: a small boat at a harbor workshop, with the product name." width="1200" height="360">
+</picture>
 
 **Boat factory is your low-maintenance, affordable BFF**
 
+[![Release](https://img.shields.io/github/v/release/zozo123/boat-factory)](https://github.com/zozo123/boat-factory/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/zozo123/boat-factory/ci.yml?branch=main&label=CI)](https://github.com/zozo123/boat-factory/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/boatfactory)](https://www.npmjs.com/package/boatfactory)
+[![Homebrew](https://img.shields.io/badge/Homebrew-zozo123%2Ftap-FBB040?logo=homebrew&logoColor=white)](https://github.com/zozo123/homebrew-tap)
+[![License](https://img.shields.io/github/license/zozo123/boat-factory)](https://github.com/zozo123/boat-factory)
+
 Website: [https://zozo123.github.io/boat-factory/](https://zozo123.github.io/boat-factory/)
 
-[![Release](https://img.shields.io/github/v/release/zozo123/boat-factory)](https://github.com/zozo123/boat-factory/releases/latest) [![Homebrew](https://img.shields.io/badge/Homebrew-zozo123%2Ftap-FBB040?logo=homebrew&logoColor=white)](https://github.com/zozo123/homebrew-tap) [![npm](https://img.shields.io/npm/v/boatfactory)](https://www.npmjs.com/package/boatfactory)
+Boat factory is a command-line tool written in Blood, a systems language that compiles to a standalone native binary. It runs coding tasks in [Boat](https://boat.dev) sandboxes: disposable Linux machines with an API lifecycle. A **harness** is an AI coding agent CLI that runs inside a Boat. Boat factory has the harness write a patch in one Boat, checks that patch in separate Boats, and holds it until a person approves the exact version that passed.
 
-Boatfactory is a single command-line tool written entirely in Blood (a systems language that compiles to a standalone native binary) for [Boat](https://boat.dev) (hosted Linux sandboxes with instant snapshots and API-managed lifecycle). It runs on Windows, Mac, and Linux. Give it a repository, a task, and a test command. It runs an AI coding harness inside disposable Boat sandboxes, checks the resulting patch with two separate checker sandboxes that have no secrets, and holds the verified patch until a human approves it.
+## Website
+
+- [Home](https://zozo123.github.io/boat-factory/)
+- [Demos](https://zozo123.github.io/boat-factory/demos/)
+- [How it works](https://zozo123.github.io/boat-factory/how-it-works/)
+- [Results](https://zozo123.github.io/boat-factory/results/)
+- [Cost](https://zozo123.github.io/boat-factory/cost/)
+- [Compare](https://zozo123.github.io/boat-factory/compare/)
+- [Paradigms](https://zozo123.github.io/boat-factory/paradigms/)
+- [Grid](https://zozo123.github.io/boat-factory/grid/)
+- [Why it is worth it](https://zozo123.github.io/boat-factory/why/)
+
+## Install
+
+Homebrew, on macOS and Linux:
+
+```sh
+brew install zozo123/tap/boatfactory
+```
+
+npm:
+
+```sh
+npx boatfactory
+```
+
+Scoop, on Windows:
+
+```powershell
+scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket
+scoop install boatfactory
+```
+
+Nix:
+
+```sh
+nix run --no-write-lock-file github:zozo123/boat-factory -- version
+```
+
+macOS and Linux one-line installer:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh
+```
+
+Windows PowerShell one-line installer:
+
+```powershell
+irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex
+```
+
+winget is pending Microsoft review. The AUR package is prepared and not published yet.
+
+## 30-second quickstart
+
+In a git repository, replace `pytest -q` with that project's test command. `--dry` prints the plan and starts no Boats. A live run needs `git` and a `BOAT_API_KEY` from [boat.dev](https://boat.dev).
+
+```sh
+boatfactory doctor --offline
+boatfactory run "fix null handling in parser" --verify-cmd "pytest -q" --dry
+```
 
 ## How a run works
 
-```text
-goal → write → check → pass? → 2 checks → human OK
-                 │
-                 └─ fail → back to plan → next round
+```mermaid
+flowchart LR
+  task[Task] --> writer[Writer Boat]
+  writer --> checker[Checker Boat]
+  checker -->|fail| writer
+  checker -->|pass| final[Two final checks]
+  final --> person[Person approves]
 ```
 
 Terms used below:
@@ -32,20 +104,7 @@ Terms used below:
 - **Structured result**: the writer ends with a small JSON object (`summary`, `files`, `why`). If it is missing, Boatfactory sends one reminder. It is display-only and never gates a patch.
 - **Cost line**: every receipt records input/output tokens (when the harness API reports them), wall seconds, Boat-seconds (total time Boats were alive), and infra retries, summarized on one `Cost:` line in the evidence.
 
-## Install
-
-| Channel | Install command |
-| --- | --- |
-| Homebrew (macOS, Linux) | `brew install zozo123/tap/boatfactory` |
-| WinGet (Windows; pending Microsoft review) | `winget install --id Zozo123.Boatfactory --exact` |
-| npm (macOS, Linux, Windows) | `npx boatfactory doctor` |
-| Scoop (Windows) | `scoop bucket add zozo123 https://github.com/zozo123/scoop-bucket; scoop install boatfactory` |
-| Nix (macOS, Linux) | `nix run --no-write-lock-file github:zozo123/boat-factory -- version` |
-| AUR (Arch Linux; prepared, not yet published) | Build and install `PKGBUILD` from `packaging/aur` with `makepkg -si` |
-| One-line installer (macOS, Linux) | `curl -fsSL https://raw.githubusercontent.com/zozo123/boat-factory/main/install.sh | sh` |
-| One-line installer (Windows PowerShell) | `irm https://raw.githubusercontent.com/zozo123/boat-factory/main/install.ps1 | iex` |
-
-The WinGet submission becomes available after Microsoft merges it.
+## Manual download
 
 The one-line installer picks the right file for your system, checks it against `checksums.txt` (a list of file fingerprints that detect damaged or changed downloads), and installs it to `~/.local/bin` on macOS and Linux or `%LOCALAPPDATA%\boatfactory` on Windows, where it also adds that folder to your user `PATH`. It needs no administrator rights. On macOS and Linux, it tells you how to add `~/.local/bin` to your `PATH` if needed.
 
@@ -113,7 +172,18 @@ boatfactory run "refactor cache" --effort max --harnesses codex,claude --workspa
 
 Inspired by [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) (MIT, unproven here), a successful `promote <run-id> --human-ok` appends one lesson line to `~/.boatfactory/brain/<repo-key>.md`, and later writer prompts for that repo include the newest lessons up to 1,500 characters, fenced as untrusted notes; the oldest lines drop off past the cap, and deleting the file clears the saved lessons.
 
-## Benchmark (15 real Python bug-fix commits, v10.1 vs v12.0.0)
+## Benchmark (15 real Python bug-fix commits)
+
+v12.3.0 held 14 of 15 tasks. 14 passed on the first try. The run used 58 Boats and 1,042 seconds of total elapsed time. One real failure remains.
+
+| Metric | v12.0 | v12.3.0 |
+| --- | --- | --- |
+| Passed | 14 | 14 / 15 |
+| First-try passes | 4 | 14 |
+| Boats | 58 | 58 |
+| Total elapsed | 1,612 s | 1,042 s |
+
+Earlier comparison, v10.1.0 against v12.0.0:
 
 | Metric | v10.1.0 | v12.0.0 |
 | --- | --- | --- |
@@ -123,6 +193,10 @@ Inspired by [poteto/brainmaxxing](https://github.com/poteto/brainmaxxing) (MIT, 
 | Real failures | 1 (`bottle` UTF-8) + 3 timeouts | **1** (`bottle` UTF-8, `check_failed`) |
 | Boats created / cleaned | 53 / 53 | 58 / 58 (all verified HTTP 404) |
 | Structured result captured | — | 14 / 15 (100% of passes) |
+
+## Boat as a grid
+
+Many Boats, run in parallel, can act as a compute grid: each sandbox takes one independent job, such as a batch of prompts, a test shard, or one setting in a parameter sweep. Boat factory already schedules, retries, checks, and deletes the Boats for coding tasks. It has no `grid` command in v12.3.0. That use is a pattern, not a shipped feature. Details: [Grid](https://zozo123.github.io/boat-factory/grid/).
 
 ## How research ideas map to settings
 

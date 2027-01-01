@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boat as a grid | parallel sandboxes for inference and compute</title>
+  <meta name="description" content="Many disposable Boat sandboxes can run in parallel as a compute grid. Boat factory already schedules, retries, checks, and deletes Boats. A general grid mode is not a shipped command.">
+  <meta name="author" content="Yossi Eliaz">
+  <link rel="canonical" href="https://zozo123.github.io/boat-factory/grid/">
+  <link rel="icon" href="../img/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="../fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/atkinson-hyperlegible-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Boat as a grid for inference and compute">
+  <meta property="og:description" content="Parallel disposable Boats as a compute grid. What is shipped, what is a pattern, and how cost is estimated.">
+  <meta property="og:url" content="https://zozo123.github.io/boat-factory/grid/">
+  <meta property="og:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Boat as a grid for inference and compute">
+  <meta name="twitter:description" content="Parallel disposable Boats as a compute grid. What is shipped, what is a pattern, and how cost is estimated.">
+  <meta name="twitter:image" content="https://zozo123.github.io/boat-factory/img/social-card.png">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    "name": "Boat as a grid for inference and grid compute",
+    "url": "https://zozo123.github.io/boat-factory/grid/",
+    "description": "Many disposable Boat sandboxes, run in parallel, can act as a compute grid. Boat factory already schedules, retries, checks, and cleans up Boats. A general grid command is not shipped.",
+    "isPartOf": { "@type": "WebSite", "name": "Boat factory", "url": "https://zozo123.github.io/boat-factory/" },
+    "author": { "@type": "Person", "name": "Yossi Eliaz" }
+  }
+  </script>
+  <link rel="stylesheet" href="../css/site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site">
+    <div class="wrap bar">
+      <a class="brand" href="../">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#f0b429"/><path d="M10 40h44l-6 12H16z" fill="#0b3a4a"/><path d="M32 12v24" stroke="#0b3a4a" stroke-width="3"/><path d="M34 14l16 10H34z" fill="#0b3a4a"/></svg>
+        Boat factory
+      </a>
+      <nav class="primary" aria-label="Primary">
+        <a href="../">Home</a>
+        <a href="../demos/">Demos</a>
+        <a href="../how-it-works/">How it works</a>
+        <a href="../results/">Results</a>
+        <a href="../cost/">Cost</a>
+        <a href="../compare/">Compare</a>
+        <a href="../paradigms/">Paradigms</a>
+        <a href="./" aria-current="page">Grid</a>
+        <a href="../why/">Why it is worth it</a>
+        <button class="theme-btn" type="button" data-theme-toggle hidden>Dark mode</button>
+      </nav>
+    </div>
+  </header>
+  <div class="page-hero"><div class="wrap">
+    <h1>Boat as a grid</h1>
+    <p class="lede">A <strong>Boat</strong> is a disposable Linux sandbox hosted at boat.dev. Many Boats, started together and thrown away after the work, can act as a compute grid: a set of machines that each take one independent job.</p>
+  </div></div>
+  <main id="main" class="wrap">
+    <p class="warn"><strong>Not a shipped command.</strong> Boat factory v12.3.0 has no <code>grid</code> command. What follows is a pattern, and a possible later feature. The shipped CLI can already run several coding tasks at once, with a default of 2 and a cap of 4.</p>
+
+    <h2>What a grid means here</h2>
+    <p>A <strong>compute grid</strong> splits work that does not need the jobs to talk to each other. Each job runs on its own machine. When the job finishes, that machine can be deleted. This is often called <strong>embarrassingly parallel</strong> work: the jobs do not share memory, so adding machines adds capacity.</p>
+    <figure class="figure">
+      <img src="../img/grid-flow.svg" width="920" height="220" alt="A job queue fans out to several Boats. Results are collected, checked if needed, and the Boats are deleted.">
+      <figcaption>One job per Boat. Collect the results, then delete the Boats.</figcaption>
+    </figure>
+
+    <h2>Batch inference</h2>
+    <p><strong>Inference</strong> means asking a model for an answer. <strong>Batch inference</strong> means doing that for many prompts or eval cases. One pattern is to give each Boat a slice of the prompts. Inside the Boat, a program such as <strong>vLLM</strong> (a server that runs a model and answers requests) can serve that slice, or the Boat can call a model API. Boat factory does not ship a vLLM launcher or an eval fan-out command.</p>
+
+    <h2>Other parallel jobs</h2>
+    <p>The same shape fits tests, builds, data processing, and parameter sweeps. A <strong>parameter sweep</strong> runs the same program many times with different settings. Each Boat gets one setting, runs the job, and writes a result.</p>
+
+    <h2>What Boat factory already does</h2>
+    <p>Boat factory already treats Boats as short-lived workers for coding tasks:</p>
+    <ul>
+      <li>It schedules writer and checker Boats for a run.</li>
+      <li>It retries a writer on the same Boat after a limit, stall, crash, or timeout.</li>
+      <li>It checks a patch in separate Boats, so the writer cannot grade its own work.</li>
+      <li>It labels every Boat with the run ID and deletes those Boats when the run finishes.</li>
+      <li>It can run several tasks at once with <code>--parallel</code>.</li>
+    </ul>
+    <p>That is the same cleanup and retry loop a grid needs. It is not a general job scheduler for arbitrary programs.</p>
+    <p>Real command, from the CLI help. <code>--dry</code> prints the plan and starts no Boats:</p>
+    <pre><code>boatfactory run "fix parser crash" "tighten timeout" --workspace . --verify-cmd "pytest -q" --parallel 2 --dry</code></pre>
+
+    <h2>Cost model</h2>
+    <p><strong>Boat-seconds</strong> are the total time Boats stay alive. Boat bills that time per second. A simple estimate is:</p>
+    <pre><code>cost = (sum of Boat-seconds / 3600) × hourly rate</code></pre>
+    <p>The default Boat size is <code>small</code>, listed at $0.018 per hour on boat.dev’s public pricing pages, read on 31 December 2026. Model API charges are extra. See <a href="../cost/">Cost</a>.</p>
+    <p>Example only, not a measurement: 8 Boats alive for 90 seconds each is 720 Boat-seconds. At $0.018 per hour that is 720 / 3600 × 0.018 = $0.0036 of VM time.</p>
+    <p>Measured coding benchmark, not a grid run: v12.3.0 used 58 Boats and 1,042 seconds of total elapsed time on the 15-task Python benchmark. The repo does not publish Boat-seconds for that run, so this page does not turn those figures into a grid price.</p>
+
+    <h2>Compared with classic schedulers</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>System</th><th>What it schedules</th><th>How it differs from this pattern</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><a href="https://slurm.schedmd.com/overview.html">Slurm</a></td>
+            <td>Jobs on a shared HPC cluster.</td>
+            <td>Slurm places jobs on machines that stay in the cluster. A Boat is created for the job and deleted after.</td>
+          </tr>
+          <tr>
+            <td><a href="https://htcondor.readthedocs.io/en/latest/overview/index.html">HTCondor</a></td>
+            <td>High-throughput jobs, often on many loosely coupled machines.</td>
+            <td>HTCondor matches jobs to available machines. The Boat pattern starts a fresh sandbox per job.</td>
+          </tr>
+          <tr>
+            <td><a href="https://docs.ray.io/en/latest/ray-overview/index.html">Ray</a></td>
+            <td>Python tasks and actors across a cluster.</td>
+            <td>Ray keeps a running cluster and can share state between tasks. A Boat grid, as described here, keeps jobs separate.</td>
+          </tr>
+          <tr>
+            <td><a href="https://spark.apache.org/docs/latest/">Apache Spark</a></td>
+            <td>Data-parallel jobs, with retries from recorded lineage.</td>
+            <td>Spark reruns lost partitions from lineage. Boat factory records a receipt for a coding run and retries infra failures. It does not run Spark.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>These are different tools. The comparison is about the scheduling idea, not a claim that Boat factory replaces them.</p>
+  </main>
+  <footer class="site">
+    <div class="wrap">
+      <p>By Yossi Eliaz. <a href="../">Home</a></p>
+    </div>
+  </footer>
+  <script src="../js/site.js"></script>
+</body>
+</html>
