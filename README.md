@@ -11,7 +11,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/zozo123/boat-factory/ci.yml?branch=main&label=CI)](https://github.com/zozo123/boat-factory/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/boatfactory)](https://www.npmjs.com/package/boatfactory)
 [![Homebrew](https://img.shields.io/badge/Homebrew-zozo123%2Ftap-FBB040?logo=homebrew&logoColor=white)](https://github.com/zozo123/homebrew-tap)
-[![License](https://img.shields.io/github/license/zozo123/boat-factory)](https://github.com/zozo123/boat-factory)
+[![License: MIT](https://img.shields.io/github/license/zozo123/boat-factory)](LICENSE)
 
 Website: [https://zozo123.github.io/boat-factory/](https://zozo123.github.io/boat-factory/)
 

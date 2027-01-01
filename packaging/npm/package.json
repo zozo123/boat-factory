@@ -2,6 +2,7 @@
   "name": "boatfactory",
   "version": "12.3.0",
   "description": "Fix coding tasks in disposable Boat sandboxes",
+  "license": "MIT",
   "homepage": "https://github.com/zozo123/boat-factory",
   "repository": {
     "type": "git",
